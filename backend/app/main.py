@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.core.config import Settings
@@ -27,6 +28,12 @@ _SECURITY_HEADERS = {
     "x-frame-options": "DENY",
     "referrer-policy": "no-referrer",
     "cache-control": "no-store",
+    # The UI loads only its own bundled files; PDFs are previewed from blob: URLs.
+    "content-security-policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; frame-src blob:; object-src 'none'; connect-src 'self'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
 }
 
 
@@ -69,6 +76,9 @@ def create_app(
     app.include_router(export_router)
     app.include_router(tailor_router)
     app.include_router(rewrite_router)
+    if settings.ui_dir is not None and (settings.ui_dir / "index.html").is_file():
+        # Mounted last, so every /api route above takes precedence.
+        app.mount("/", StaticFiles(directory=settings.ui_dir, html=True), name="ui")
     # Added last so it runs first, before any routing or body parsing.
     app.add_middleware(GuardMiddleware, policy=GuardPolicy.for_port(settings.port, dev=settings.dev))
     return app

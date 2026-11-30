@@ -6,12 +6,14 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["Settings", "DEFAULT_PORT", "DEFAULT_HOME", "DEFAULT_AI_MODEL"]
+__all__ = ["DEFAULT_AI_MODEL", "DEFAULT_HOME", "DEFAULT_PORT", "DEFAULT_UI_DIR", "Settings"]
 
 DEFAULT_PORT = 8765
 # <repo>/private: git-ignored, so personal data is never committed.
 DEFAULT_HOME = Path(__file__).resolve().parents[3] / "private"
 DEFAULT_AI_MODEL = "claude-opus-5-5"
+# <repo>/frontend/dist: the built UI, served by the API when present.
+DEFAULT_UI_DIR = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
 
 @dataclass(frozen=True)
@@ -20,6 +22,7 @@ class Settings:
     port: int = DEFAULT_PORT
     dev: bool = False
     ai_model: str = DEFAULT_AI_MODEL
+    ui_dir: Path | None = DEFAULT_UI_DIR
 
     def __post_init__(self) -> None:
         if not 1 <= self.port <= 65535:
@@ -37,4 +40,5 @@ class Settings:
             port=port,
             dev=os.environ.get("TAILOR_DEV", "").lower() in {"1", "true", "yes"},
             ai_model=os.environ.get("TAILOR_AI_MODEL", "").strip() or DEFAULT_AI_MODEL,
+            ui_dir=Path(os.environ.get("TAILOR_UI_DIR", DEFAULT_UI_DIR)).expanduser().resolve(),
         )
