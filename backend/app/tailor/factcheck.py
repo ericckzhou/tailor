@@ -15,7 +15,7 @@ from app.lexicon import Lexicon
 from app.models.resume import Bullet, MetricClaim, ScopeClaim, ScopeLevel, TechClaim
 from app.profile.markup import markup_to_plain
 
-__all__ = ["Violation", "check_wording"]
+__all__ = ["Violation", "check_wording", "claimed_scope"]
 
 _SCOPE_RANK: dict[ScopeLevel, int] = {"contributed": 0, "built": 1, "owned": 2, "led": 3}
 
@@ -27,7 +27,7 @@ class Violation:
     message: str
 
 
-def _claimed_scope(bullet: Bullet) -> ScopeLevel:
+def claimed_scope(bullet: Bullet) -> ScopeLevel:
     levels = [c.level for c in bullet.claims if isinstance(c, ScopeClaim)]
     return max(levels, key=_SCOPE_RANK.__getitem__) if levels else "built"
 
@@ -48,7 +48,7 @@ def check_wording(bullet: Bullet, text: str, lexicon: Lexicon) -> tuple[Violatio
         for term in lexicon.find(plain)
         if term not in tech
     ]
-    claimed, stated = _claimed_scope(bullet), infer_scope(plain)
+    claimed, stated = claimed_scope(bullet), infer_scope(plain)
     if _SCOPE_RANK[stated] > _SCOPE_RANK[claimed]:
         violations.append(
             Violation("scope", stated, f"implies the work was {stated}, but it is recorded as {claimed}")

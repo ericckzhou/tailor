@@ -11,8 +11,11 @@ from app.core.security import GuardMiddleware, GuardPolicy
 from app.export.archive import ApplicationArchive
 from app.export.router import router as export_router
 from app.latex.compile import find_compiler
+from app.profile.editing import router as editing_router
 from app.profile.router import router as profile_router
 from app.profile.store import ProfileCorruptError, ProfileStore
+from app.rewrite.provider import Rewriter, find_rewriter
+from app.rewrite.router import router as rewrite_router
 from app.tailor.router import router as tailor_router
 from app.verify.reproduction import Compiler
 
@@ -27,14 +30,24 @@ _SECURITY_HEADERS = {
 }
 
 
-def create_app(settings: Settings | None = None, compiler: Compiler | None | object = _DEFAULT) -> FastAPI:
-    """Build the app. ``compiler=None`` disables PDF checks; omit it to auto-detect pdflatex."""
+def create_app(
+    settings: Settings | None = None,
+    compiler: Compiler | None | object = _DEFAULT,
+    rewriter: Rewriter | None | object = _DEFAULT,
+) -> FastAPI:
+    """Build the app.
+
+    ``compiler=None`` disables PDF checks; omit it to auto-detect pdflatex.
+    ``rewriter=None`` disables AI rewording; omit it to enable it when
+    ``ANTHROPIC_API_KEY`` is set.
+    """
     settings = settings or Settings.from_env()
     app = FastAPI(title="tailor", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.store = ProfileStore(settings.home)
     app.state.applications = ApplicationArchive(settings.home)
     app.state.compiler = find_compiler() if compiler is _DEFAULT else compiler
+    app.state.rewriter = find_rewriter(settings.ai_model) if rewriter is _DEFAULT else rewriter
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -52,8 +65,10 @@ def create_app(settings: Settings | None = None, compiler: Compiler | None | obj
         return {"status": "ok"}
 
     app.include_router(profile_router)
+    app.include_router(editing_router)
     app.include_router(export_router)
     app.include_router(tailor_router)
+    app.include_router(rewrite_router)
     # Added last so it runs first, before any routing or body parsing.
     app.add_middleware(GuardMiddleware, policy=GuardPolicy.for_port(settings.port, dev=settings.dev))
     return app

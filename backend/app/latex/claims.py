@@ -12,7 +12,7 @@ import re
 from app.lexicon import Lexicon
 from app.models.resume import Claim, MetricClaim, ScopeClaim, ScopeLevel, TechClaim
 
-__all__ = ["derive_claims", "extract_metrics", "infer_scope"]
+__all__ = ["SCOPE_VERBS", "derive_claims", "extract_metrics", "infer_scope"]
 
 # A number not glued to a preceding word ("x86", "v2" and "3.12" stay whole or
 # are skipped), with an optional sign/currency and a unit-like suffix.
@@ -29,6 +29,8 @@ _OWNED = frozenset({"owned", "architected", "founded", "spearheaded", "launched"
 _CONTRIBUTED = frozenset(
     {"contributed", "assisted", "helped", "supported", "participated", "collaborated", "aided"}
 )
+# Leading verbs that imply each non-default level ("built" is everything else).
+SCOPE_VERBS: dict[ScopeLevel, frozenset[str]] = {"led": _LED, "owned": _OWNED, "contributed": _CONTRIBUTED}
 
 
 def extract_metrics(plain: str) -> tuple[str, ...]:

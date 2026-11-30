@@ -10,7 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.latex.importer import TexImportError, import_resume
 from app.latex.render import render_resume
-from app.models.resume import Bullet, Resume
+from app.lexicon import default_lexicon
+from app.models.resume import Resume
+from app.profile.editing import bullet_view
 from app.profile.store import ProfileStore, profile_version
 from app.verify.reproduction import Compiler, verify_reproduction
 
@@ -108,27 +110,16 @@ def verify(request: Request) -> dict:
     return verify_reproduction(source, resume, _compiler(request)).to_dict()
 
 
-def _bullet(bullet: Bullet) -> dict:
-    variant = bullet.variants[0]
-    return {
-        "id": bullet.id,
-        "text": variant.text,
-        "approved": variant.is_approved,
-        "retired": bullet.retired,
-        "tags": list(bullet.tags),
-        "claims": [claim.model_dump(mode="json") for claim in bullet.claims],
-        "variant_count": len(bullet.variants),
-    }
-
-
 @router.get("/bullets")
 def bullets(request: Request) -> dict:
     resume = _require_profile(_store(request))
+    lexicon = default_lexicon()
+
+    def views(entry) -> list[dict]:
+        return [bullet_view(b, lexicon) for b in entry.bullets]
+
     entries = [
-        {"id": e.id, "kind": "experience", "title": e.title, "org": e.company, "bullets": [_bullet(b) for b in e.bullets]}
+        {"id": e.id, "kind": "experience", "title": e.title, "org": e.company, "bullets": views(e)}
         for e in resume.experience
-    ] + [
-        {"id": p.id, "kind": "project", "title": p.name, "org": None, "bullets": [_bullet(b) for b in p.bullets]}
-        for p in resume.projects
-    ]
-    return {"entries": entries}
+    ] + [{"id": p.id, "kind": "project", "title": p.name, "org": None, "bullets": views(p)} for p in resume.projects]
+    return {"profile_version": profile_version(resume), "entries": entries}

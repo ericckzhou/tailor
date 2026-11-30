@@ -1,0 +1,60 @@
+"""Rewrite API: AI-suggested wordings for one bullet. Never writes anything."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+
+from fastapi import APIRouter, HTTPException, Request, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.lexicon import default_lexicon
+from app.models.resume import ID_PATTERN
+from app.profile.store import ProfileStore
+from app.profile.variants import BulletNotFound, find_bullet
+from app.rewrite.provider import Rewriter, RewriterError
+from app.rewrite.service import MAX_SUGGESTIONS, suggest_rewrites
+from app.tailor.posting import MAX_POSTING_CHARS, analyze_posting
+
+__all__ = ["router"]
+
+router = APIRouter(prefix="/api/rewrite", tags=["rewrite"])
+
+
+class SuggestBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    bullet_id: str = Field(pattern=ID_PATTERN, max_length=200)
+    posting: str | None = Field(default=None, min_length=1, max_length=MAX_POSTING_CHARS)
+    count: int = Field(default=3, ge=1, le=MAX_SUGGESTIONS)
+
+
+def _rewriter(request: Request) -> Rewriter | None:
+    return request.app.state.rewriter
+
+
+@router.get("/status")
+def rewrite_status(request: Request) -> dict:
+    rewriter = _rewriter(request)
+    return {"available": rewriter is not None, "model": rewriter.model if rewriter else None}
+
+
+@router.post("/suggest")
+def suggest(body: SuggestBody, request: Request) -> dict:
+    rewriter = _rewriter(request)
+    if rewriter is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "AI rewording is off: set ANTHROPIC_API_KEY to enable it")
+    store: ProfileStore = request.app.state.store
+    resume = store.load()
+    if resume is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no profile has been imported")
+    try:
+        bullet = find_bullet(resume, body.bullet_id)
+    except BulletNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such bullet") from exc
+    lexicon = default_lexicon()
+    posting = analyze_posting(body.posting, lexicon) if body.posting else None
+    try:
+        suggestions = suggest_rewrites(bullet, posting, rewriter, lexicon, count=body.count)
+    except RewriterError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    return {"bullet_id": bullet.id, "model": rewriter.model, "suggestions": [asdict(s) for s in suggestions]}

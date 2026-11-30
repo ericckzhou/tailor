@@ -6,11 +6,12 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["Settings", "DEFAULT_PORT", "DEFAULT_HOME"]
+__all__ = ["Settings", "DEFAULT_PORT", "DEFAULT_HOME", "DEFAULT_AI_MODEL"]
 
 DEFAULT_PORT = 8765
 # <repo>/private: git-ignored, so personal data is never committed.
 DEFAULT_HOME = Path(__file__).resolve().parents[3] / "private"
+DEFAULT_AI_MODEL = "claude-opus-5-5"
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,7 @@ class Settings:
     home: Path = DEFAULT_HOME
     port: int = DEFAULT_PORT
     dev: bool = False
+    ai_model: str = DEFAULT_AI_MODEL
 
     def __post_init__(self) -> None:
         if not 1 <= self.port <= 65535:
@@ -34,4 +36,5 @@ class Settings:
             home=Path(os.environ.get("TAILOR_HOME", DEFAULT_HOME)).expanduser().resolve(),
             port=port,
             dev=os.environ.get("TAILOR_DEV", "").lower() in {"1", "true", "yes"},
+            ai_model=os.environ.get("TAILOR_AI_MODEL", "").strip() or DEFAULT_AI_MODEL,
         )

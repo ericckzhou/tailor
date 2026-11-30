@@ -12,6 +12,7 @@ dependencies = [
   "pypdf>=5.4,<6",
   "pypdfium2>=4.30,<5",
   "pillow>=11.1,<12",
+  "anthropic>=0.40,<1",
 ]
 
 [project.optional-dependencies]

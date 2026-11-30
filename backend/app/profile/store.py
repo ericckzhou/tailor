@@ -17,17 +17,26 @@ import json
 import os
 import tempfile
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from ruamel.yaml import YAML
 
 from app.models.resume import Resume
 
-__all__ = ["ProfileStore", "profile_version", "ProfileCorruptError"]
+__all__ = ["ProfileConflict", "ProfileCorruptError", "ProfileMissing", "ProfileStore", "profile_version"]
 
 
 class ProfileCorruptError(RuntimeError):
     """The stored profile exists but cannot be read as a valid resume."""
+
+
+class ProfileMissing(LookupError):
+    """No profile has been imported yet."""
+
+
+class ProfileConflict(RuntimeError):
+    """The profile changed since the caller last read it."""
 
 
 def profile_version(resume: Resume) -> str:
@@ -64,7 +73,7 @@ class ProfileStore:
         self.home = Path(home)
         self.resume_path = self.home / "profile" / "resume.yml"
         self.source_path = self.home / "profile" / "source" / "original.tex"
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
     def exists(self) -> bool:
         return self.resume_path.is_file()
@@ -92,3 +101,21 @@ class ProfileStore:
     def save_source(self, tex: str) -> None:
         with self._lock:
             _atomic_write(self.source_path, tex.encode("utf-8"))
+
+    def update(self, change: Callable[[Resume], Resume], *, expected_version: str) -> Resume:
+        """Apply ``change`` to the stored profile and save it, atomically.
+
+        ``expected_version`` must match the stored profile's version, so an
+        edit made from a stale view is refused instead of silently undoing a
+        newer one.
+        """
+        with self._lock:
+            current = self.load()
+            if current is None:
+                raise ProfileMissing("no profile has been imported")
+            if profile_version(current) != expected_version:
+                raise ProfileConflict("the profile changed since it was loaded; reload and try again")
+            updated = change(current)
+            if updated is not current:
+                self.save(updated)
+            return updated
