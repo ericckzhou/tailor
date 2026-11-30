@@ -44,5 +44,7 @@ export const tailored: TailorPreview = {
     dropped_bullets: [],
     rejected_variants: [],
     unverified_bullets: [],
+    reworded_bullets: [],
   },
+  job: { company: "Acme", role: "Backend Developer" },
 };

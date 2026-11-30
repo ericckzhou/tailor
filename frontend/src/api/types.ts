@@ -98,6 +98,26 @@ export interface TailorReport {
   dropped_bullets: string[];
   rejected_variants: { bullet_id: string; variant_id: string; violations: Violation[] }[];
   unverified_bullets: string[];
+  /** Bullets on the page that use a one-off rewording (Claude's) instead of an approved one. */
+  reworded_bullets: string[];
+}
+
+/** Bullet id -> wording used for this tailored resume only; never saved to the profile. */
+export type Rewordings = Record<string, string>;
+
+/** Claude's rewording of one bullet, fact-checked against that bullet. */
+export interface Reworded {
+  bullet_id: string;
+  original: string;
+  text: string;
+  ok: boolean;
+  violations: Violation[];
+  error: string | null;
+}
+
+export interface RewordResponse {
+  model: string;
+  rewordings: Reworded[];
 }
 
 export interface TailoredBullet {
@@ -106,11 +126,18 @@ export interface TailoredBullet {
   text: string;
 }
 
+/** The posting's company and role, guessed from its text; null when unsure. */
+export interface JobGuess {
+  company: string | null;
+  role: string | null;
+}
+
 export interface TailorPreview {
   profile_version: string;
   entries: Entry<TailoredBullet>[];
   skills: { id: string; label: string; items: string[] }[];
   report: TailorReport;
+  job: JobGuess;
 }
 
 export interface PdfPreview {
@@ -161,4 +188,5 @@ export interface NewApplication {
   posting: string | null;
   options: TailorOptions | null;
   fit_one_page: boolean;
+  rewordings?: Rewordings;
 }

@@ -9,5 +9,5 @@ export function PdfFrame({ blob, title }: { blob: Blob; title: string }) {
     return () => URL.revokeObjectURL(objectUrl);
   }, [blob]);
   if (!url) return null;
-  return <iframe className="pdf-frame" src={url} title={title} />;
+  return <iframe className="pdf-frame" src={`${url}#view=FitH`} title={title} />;
 }

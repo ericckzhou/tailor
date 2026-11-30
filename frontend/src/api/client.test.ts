@@ -40,3 +40,12 @@ describe("api client", () => {
     expect(errorMessage("plain")).toBe("plain");
   });
 });
+
+describe("withRewordings", () => {
+  it("adds rewordings only when there are any", async () => {
+    const { withRewordings } = await import("./endpoints");
+    expect(withRewordings({ a: 1 }, {})).toEqual({ a: 1 });
+    expect(withRewordings({ a: 1 }, undefined)).toEqual({ a: 1 });
+    expect(withRewordings({ a: 1 }, { b: "x" })).toEqual({ a: 1, rewordings: { b: "x" } });
+  });
+});

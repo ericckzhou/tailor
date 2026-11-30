@@ -14,8 +14,10 @@ from app.latex.compile import CompileError
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
 from app.profile.store import ProfileStore, profile_version
+from app.tailor.job import guess_job
 from app.tailor.plan import TailorOptions, tailor
 from app.tailor.posting import MAX_POSTING_CHARS
+from app.tailor.rewordings import Rewordings
 
 __all__ = ["router"]
 
@@ -27,6 +29,7 @@ class PreviewRequest(BaseModel):
 
     posting: str = Field(min_length=1, max_length=MAX_POSTING_CHARS)
     options: TailorOptions = TailorOptions()
+    rewordings: Rewordings = {}
 
 
 class PdfRequest(PreviewRequest):
@@ -54,12 +57,13 @@ def _profile(request: Request) -> Resume:
 @router.post("/preview")
 def preview(body: PreviewRequest, request: Request) -> dict:
     resume = _profile(request)
-    result = tailor(resume, body.posting, default_lexicon(), body.options)
+    result = tailor(resume, body.posting, default_lexicon(), body.options, rewordings=body.rewordings)
     return {
         "profile_version": profile_version(resume),
         "entries": _entries(result.resume),
         "skills": [{"id": c.id, "label": c.label, "items": list(c.items)} for c in result.resume.skills],
         "report": asdict(result.report),
+        "job": asdict(guess_job(body.posting)),
     }
 
 
@@ -76,7 +80,10 @@ def preview_pdf(body: PdfRequest, request: Request) -> Response:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "pdflatex is not installed or not on PATH")
     max_pages = 1 if body.fit_one_page else 10_000
     try:
-        fit = tailor_to_fit(resume, body.posting, default_lexicon(), body.options, compiler, max_pages=max_pages)
+        fit = tailor_to_fit(
+            resume, body.posting, default_lexicon(), body.options, compiler,
+            max_pages=max_pages, rewordings=body.rewordings,
+        )  # fmt: skip
     except CompileError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
     headers = {

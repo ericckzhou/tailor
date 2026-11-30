@@ -35,22 +35,37 @@ export function App() {
   }, []);
 
   return (
-    <div className="app">
-      <header>
-        <h1>tailor</h1>
-        <nav aria-label="Sections">
-          {TABS.map((t) => (
-            <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "page" : undefined}>
-              {t.label}
-            </a>
-          ))}
-        </nav>
-        <span className="hint ai-status">{rewrite.available ? `AI: ${rewrite.model}` : "AI off"}</span>
+    <div className={tab === "tailor" ? "app app-fixed" : "app"}>
+      <header className="topbar">
+        <div className="page topbar-inner">
+          <a className="brand" href="#profile" aria-label="tailor home">
+            <span className="brand-mark" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+                <path d="M3 4.5h10M3 8h7M3 11.5h4.5" />
+              </svg>
+            </span>
+            <h1 className="brand-name">Tailor</h1>
+          </a>
+          <nav className="nav" aria-label="Sections">
+            {TABS.map((t) => (
+              <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "page" : undefined}>
+                {t.label}
+              </a>
+            ))}
+          </nav>
+          <span className="ai-status" title={rewrite.available ? "AI rewording is available" : "AI rewording is off"}>
+            <span className={rewrite.available ? "dot dot-on" : "dot"} aria-hidden="true" />
+            {rewrite.available ? `AI: ${rewrite.model}` : "AI off"}
+          </span>
+        </div>
       </header>
-      <main>
+      <main className="page">
         {tab === "profile" && <ProfilePage />}
         {tab === "wordings" && <WordingsPage aiAvailable={rewrite.available} />}
-        {tab === "tailor" && <TailorPage aiAvailable={rewrite.available} />}
+        {/* Kept mounted so a posting and its results survive switching tabs. */}
+        <div className="tab-fill" hidden={tab !== "tailor"}>
+          <TailorPage aiAvailable={rewrite.available} />
+        </div>
         {tab === "applications" && <ApplicationsPage />}
       </main>
     </div>

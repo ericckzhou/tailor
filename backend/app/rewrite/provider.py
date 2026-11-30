@@ -6,7 +6,7 @@ import logging
 import os
 from typing import Any, Literal, Protocol
 
-from app.rewrite.prompt import TOOL, TOOL_NAME, RewriteRequest, system_prompt, user_prompt
+from app.rewrite.prompt import TOOL, RewriteRequest, system_prompt, user_prompt
 
 __all__ = [
     "DEFAULT_API_MODEL",
@@ -22,8 +22,8 @@ log = logging.getLogger(__name__)
 
 API_KEY_ENV = "ANTHROPIC_API_KEY"
 DEFAULT_API_MODEL = "claude-opus-5-5"
-TIMEOUT_SECONDS = 60.0
-MAX_TOKENS = 2048
+TIMEOUT_SECONDS = 180.0
+MAX_TOKENS = 8192
 
 Provider = Literal["auto", "anthropic", "claude-code", "off"]
 
@@ -36,6 +36,10 @@ class Rewriter(Protocol):
     model: str
 
     def propose(self, request: RewriteRequest) -> tuple[str, ...]: ...
+
+    def structured(self, system: str, user: str, tool: dict[str, Any]) -> Any:
+        """Ask once and return the arguments the model gave ``tool``."""
+        ...
 
 
 def parse_rewrites(data: Any, count: int) -> tuple[str, ...]:
@@ -56,21 +60,24 @@ class AnthropicRewriter:
         self.model = model
 
     def propose(self, request: RewriteRequest) -> tuple[str, ...]:
+        return parse_rewrites(self.structured(system_prompt(request), user_prompt(request), TOOL), request.count)
+
+    def structured(self, system: str, user: str, tool: dict[str, Any]) -> Any:
         try:
             message = self._client.messages.create(
                 model=self.model,
                 max_tokens=MAX_TOKENS,
-                system=system_prompt(request),
-                messages=[{"role": "user", "content": user_prompt(request)}],
-                tools=[TOOL],
-                tool_choice={"type": "tool", "name": TOOL_NAME},
+                system=system,
+                messages=[{"role": "user", "content": user}],
+                tools=[tool],
+                tool_choice={"type": "tool", "name": tool["name"]},
             )
         except Exception as exc:  # SDK errors vary by version; never echo the request
             log.warning("rewrite request failed: %s", type(exc).__name__)
             raise RewriterError(f"the AI service request failed ({type(exc).__name__})") from exc
         for block in getattr(message, "content", None) or ():
-            if getattr(block, "type", None) == "tool_use" and getattr(block, "name", None) == TOOL_NAME:
-                return parse_rewrites(getattr(block, "input", None), request.count)
+            if getattr(block, "type", None) == "tool_use" and getattr(block, "name", None) == tool["name"]:
+                return getattr(block, "input", None)
         raise RewriterError("the AI service returned an unexpected response")
 
 

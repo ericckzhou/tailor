@@ -119,3 +119,13 @@ def test_fit_one_page_needs_posting(client: TestClient) -> None:
 def test_sample_resume_fits_one_page_for_real(resume: Resume) -> None:
     fit = tailor_to_fit(resume, POSTING, default_lexicon(), TailorOptions(), compile_tex)
     assert fit.fits and fit.attempts == 1
+
+
+def test_tailored_pdf_uses_rewordings(home, sample_tex: str) -> None:
+    ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-11-30"))
+    compiler = pages_by_items(99)
+    client = TestClient(create_app(Settings(home=home, port=PORT), compiler=compiler, rewriter=None), base_url=f"http://127.0.0.1:{PORT}")
+    text = "Built a **FastAPI** service on AWS that cached PostgreSQL queries, cutting report time by 35%."
+    body = {"posting": POSTING, "fit_one_page": True, "rewordings": {"b.acme-analytics.1": text}}
+    assert client.post("/api/tailor/pdf", json=body, headers=UI).status_code == 200
+    assert "that cached PostgreSQL queries" in compiler.calls[-1]

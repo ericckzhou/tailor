@@ -9,6 +9,8 @@ import type {
   PdfPreview,
   ProfileStatus,
   Reproduction,
+  RewordResponse,
+  Rewordings,
   RewriteStatus,
   SuggestResponse,
   TailorOptions,
@@ -16,6 +18,11 @@ import type {
 } from "./types";
 
 const bullet = (id: string) => `/api/profile/bullets/${encodeURIComponent(id)}`;
+
+/** Adds ``rewordings`` to a request body only when there are any. */
+export function withRewordings<T extends object>(body: T, rewordings: Rewordings | undefined): T & { rewordings?: Rewordings } {
+  return rewordings && Object.keys(rewordings).length > 0 ? { ...body, rewordings } : body;
+}
 
 export const api = {
   profile: () => getJson<ProfileStatus>("/api/profile"),
@@ -39,10 +46,19 @@ export const api = {
   suggest: (bulletId: string, posting: string | null, count = 3) =>
     postJson<SuggestResponse>("/api/rewrite/suggest", { bullet_id: bulletId, posting, count }),
 
-  tailorPreview: (posting: string, options: TailorOptions) =>
-    postJson<TailorPreview>("/api/tailor/preview", { posting, options }),
-  tailorPdf: async (posting: string, options: TailorOptions, fitOnePage: boolean): Promise<PdfPreview> => {
-    const response = await postForResponse("/api/tailor/pdf", { posting, options, fit_one_page: fitOnePage });
+  rewordResume: (posting: string, options: TailorOptions) =>
+    postJson<RewordResponse>("/api/rewrite/resume", { posting, options }),
+
+  tailorPreview: (posting: string, options: TailorOptions, rewordings: Rewordings = {}) =>
+    postJson<TailorPreview>("/api/tailor/preview", withRewordings({ posting, options }, rewordings)),
+  tailorPdf: async (
+    posting: string,
+    options: TailorOptions,
+    fitOnePage: boolean,
+    rewordings: Rewordings = {},
+  ): Promise<PdfPreview> => {
+    const body = withRewordings({ posting, options, fit_one_page: fitOnePage }, rewordings);
+    const response = await postForResponse("/api/tailor/pdf", body);
     return {
       blob: await response.blob(),
       pages: Number(response.headers.get("x-tailor-pages") ?? "0"),
@@ -52,7 +68,8 @@ export const api = {
   },
 
   applications: () => getJson<{ applications: ApplicationRecord[] }>("/api/applications"),
-  createApplication: (application: NewApplication) => postJson<ApplicationRecord>("/api/applications", application),
+  createApplication: (application: NewApplication) =>
+    postJson<ApplicationRecord>("/api/applications", withRewordings(application, application.rewordings)),
 };
 
 export const links = {

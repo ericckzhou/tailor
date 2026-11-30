@@ -122,3 +122,21 @@ def test_profile_pdf_compile_failure_is_reported(home, sample_tex: str) -> None:
     response = make_client(home, broken).get("/api/profile/resume.pdf")
     assert response.status_code == 500
     assert "Missing $ inserted" in response.json()["detail"]
+
+
+def test_application_uses_rewordings_and_records_them(client: TestClient, home) -> None:
+    import json
+
+    text = "Built a **FastAPI** service on AWS that cached PostgreSQL queries, cutting report time by 35%."
+    body = {**APPLICATION, "posting": "Requirements: FastAPI", "rewordings": {"b.acme-analytics.1": text}}
+    created = client.post("/api/applications", json=body, headers=UI)
+    assert created.status_code == 201
+    folder = home / "applications" / created.json()["id"]
+    report = json.loads((folder / "tailoring.json").read_text(encoding="utf-8"))
+    assert report["reworded_bullets"] == ["b.acme-analytics.1"]
+    assert json.loads((folder / "rewordings.json").read_text(encoding="utf-8")) == {"b.acme-analytics.1": text}
+
+
+def test_rewordings_need_a_posting(client: TestClient) -> None:
+    body = {**APPLICATION, "rewordings": {"b.acme-analytics.1": "Built a thing."}}
+    assert client.post("/api/applications", json=body, headers=UI).status_code == 422

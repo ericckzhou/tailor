@@ -12,7 +12,7 @@ from app.latex.claims import SCOPE_VERBS
 from app.models.resume import Bullet, MetricClaim, ScopeLevel, TechClaim
 from app.tailor.factcheck import claimed_scope
 
-__all__ = ["TOOL", "TOOL_NAME", "RewriteRequest", "build_request", "system_prompt", "user_prompt"]
+__all__ = ["TOOL", "TOOL_NAME", "RewriteRequest", "build_request", "scope_rule", "system_prompt", "user_prompt"]
 
 TOOL_NAME = "submit_rewrites"
 _LENGTH_SLACK = 1.2
@@ -48,7 +48,7 @@ def _list(values: tuple[str, ...]) -> str:
     return ", ".join(values) if values else "(none)"
 
 
-def _scope_rule(scope: ScopeLevel) -> str:
+def scope_rule(scope: ScopeLevel) -> str:
     forbidden = set(SCOPE_VERBS["led"])
     if scope in ("built", "contributed"):
         forbidden |= SCOPE_VERBS["owned"]
@@ -71,7 +71,7 @@ Hard rules, all mandatory:
 1. Use only what the original bullet says. Do not add numbers, technologies, tools, team sizes, users, outcomes or responsibilities.
 2. Numbers: the only numbers you may write are these, exactly as written: {_list(request.metrics)}. You may leave any of them out.
 3. Technologies: the only technologies, languages, frameworks or tools you may name are: {_list(request.tech)}. You may leave any of them out.
-4. {_scope_rule(request.scope)}
+4. {scope_rule(request.scope)}
 5. One sentence in the past tense, starting with an action verb, no "I", at most {request.max_chars} characters.
 6. Plain text only. You may bold a few key words with **double asterisks**; no other formatting, no LaTeX, no backslashes, no links.
 

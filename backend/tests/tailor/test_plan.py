@@ -142,3 +142,36 @@ def test_options_validation() -> None:
     with pytest.raises(ValueError):
         TailorOptions(max_projects=-1)
     assert TailorOptions(max_projects=0).max_projects == 0
+
+
+AI_A1 = "Built a **FastAPI** service on AWS that cached PostgreSQL queries, cutting report time by 35%."
+
+
+def test_rewordings_replace_text_only_when_they_pass_fact_check(resume: Resume) -> None:
+    rewordings = {
+        "b.acme-analytics.1": AI_A1,
+        "b.acme-analytics.2": "Led a Kubernetes migration for 40 analysts.",
+        "b.not-a-bullet": "ignored",
+    }
+    result = tailor(resume, "Requirements: FastAPI", default_lexicon(), rewordings=rewordings)
+    texts = {b.id: b.variants[0].text for b in result.resume.all_bullets()}
+    assert texts["b.acme-analytics.1"] == AI_A1
+    assert texts["b.acme-analytics.2"].startswith("Built a C#/ASP.NET")
+    assert result.report.reworded_bullets == ("b.acme-analytics.1",)
+    rejected = {r.bullet_id: r.variant_id for r in result.report.rejected_variants}
+    assert rejected == {"b.acme-analytics.2": "ai"}
+
+
+def test_rewordings_count_toward_relevance_and_dropped_ones_are_not_reported(resume: Resume) -> None:
+    # A reworded bullet the limits leave out is not reported as reworded.
+    rewordings = {"b.acme-analytics.1": "Cut report time by 35% with a cache on AWS."}
+    result = tailor(
+        resume, "Requirements: AWS", default_lexicon(), TailorOptions(max_bullets_per_entry=1), rewordings=rewordings
+    )
+    acme = result.resume.experience[0]
+    assert [b.id for b in acme.bullets] == ["b.acme-analytics.1"]
+    assert result.report.reworded_bullets == ("b.acme-analytics.1",)
+    dropped = tailor(
+        resume, "Requirements: C#", default_lexicon(), TailorOptions(max_bullets_per_entry=1), rewordings=rewordings
+    )
+    assert dropped.report.reworded_bullets == ()

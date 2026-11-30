@@ -1,4 +1,4 @@
-"""Rewrite API: AI-suggested wordings for one bullet. Never writes anything."""
+"""Rewrite API: AI-suggested wordings for one bullet or a whole tailored resume. Never writes anything."""
 
 from __future__ import annotations
 
@@ -12,7 +12,10 @@ from app.models.resume import ID_PATTERN
 from app.profile.store import ProfileStore
 from app.profile.variants import BulletNotFound, find_bullet
 from app.rewrite.provider import Rewriter, RewriterError
+from app.rewrite.resume import reword_resume
 from app.rewrite.service import MAX_SUGGESTIONS, suggest_rewrites
+from app.tailor.job import guess_job
+from app.tailor.plan import TailorOptions, tailor
 from app.tailor.posting import MAX_POSTING_CHARS, analyze_posting
 
 __all__ = ["router"]
@@ -28,8 +31,25 @@ class SuggestBody(BaseModel):
     count: int = Field(default=3, ge=1, le=MAX_SUGGESTIONS)
 
 
+class ResumeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    posting: str = Field(min_length=1, max_length=MAX_POSTING_CHARS)
+    options: TailorOptions = TailorOptions()
+
+
+_AI_OFF = "AI rewording is off: install and log in to Claude Code, or set ANTHROPIC_API_KEY"
+
+
 def _rewriter(request: Request) -> Rewriter | None:
     return request.app.state.rewriter
+
+
+def _required_rewriter(request: Request) -> Rewriter:
+    rewriter = _rewriter(request)
+    if rewriter is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _AI_OFF)
+    return rewriter
 
 
 @router.get("/status")
@@ -40,9 +60,7 @@ def rewrite_status(request: Request) -> dict:
 
 @router.post("/suggest")
 def suggest(body: SuggestBody, request: Request) -> dict:
-    rewriter = _rewriter(request)
-    if rewriter is None:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "AI rewording is off: install and log in to Claude Code, or set ANTHROPIC_API_KEY")
+    rewriter = _required_rewriter(request)
     store: ProfileStore = request.app.state.store
     resume = store.load()
     if resume is None:
@@ -58,3 +76,21 @@ def suggest(body: SuggestBody, request: Request) -> dict:
     except RewriterError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
     return {"bullet_id": bullet.id, "model": rewriter.model, "suggestions": [asdict(s) for s in suggestions]}
+
+
+@router.post("/resume")
+def reword_tailored_resume(body: ResumeBody, request: Request) -> dict:
+    """Claude's rewording of every bullet the posting's tailoring keeps, each fact-checked."""
+    rewriter = _required_rewriter(request)
+    store: ProfileStore = request.app.state.store
+    resume = store.load()
+    if resume is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no profile has been imported")
+    lexicon = default_lexicon()
+    result = tailor(resume, body.posting, lexicon, body.options)
+    bullets = tuple(result.resume.all_bullets())
+    try:
+        rewordings = reword_resume(bullets, result.posting, guess_job(body.posting).role, rewriter, lexicon)
+    except RewriterError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    return {"model": rewriter.model, "rewordings": [asdict(r) for r in rewordings]}

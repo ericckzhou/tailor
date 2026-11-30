@@ -13,6 +13,7 @@ or listed in the report as unverified.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -24,6 +25,7 @@ from app.tailor.factcheck import Violation, check_wording
 from app.tailor.posting import Posting, analyze_posting
 
 __all__ = [
+    "REWORDING_ID",
     "RejectedVariant",
     "TailorOptions",
     "TailorReport",
@@ -31,6 +33,9 @@ __all__ = [
     "TermMatch",
     "tailor",
 ]
+
+
+REWORDING_ID = "ai"  # variant id given to a one-off rewording on the tailored page
 
 
 class TailorOptions(BaseModel):
@@ -64,6 +69,7 @@ class TailorReport:
     dropped_bullets: tuple[str, ...]
     rejected_variants: tuple[RejectedVariant, ...]
     unverified_bullets: tuple[str, ...]  # no approved, fact-checked wording; first wording used as-is
+    reworded_bullets: tuple[str, ...] = ()  # on the page with a one-off rewording (e.g. Claude's)
 
 
 @dataclass(frozen=True)
@@ -80,10 +86,14 @@ class _Scored:
 
 
 class _Tailor:
-    def __init__(self, posting: Posting, lexicon: Lexicon, options: TailorOptions) -> None:
+    def __init__(
+        self, posting: Posting, lexicon: Lexicon, options: TailorOptions, rewordings: Mapping[str, str]
+    ) -> None:
         self.posting = posting
         self.lexicon = lexicon
         self.options = options
+        self.rewordings = rewordings
+        self.reworded: list[str] = []
         self.rejected: list[RejectedVariant] = []
         self.unverified: list[str] = []
         self.dropped_bullets: list[str] = []
@@ -92,7 +102,24 @@ class _Tailor:
     def text_score(self, text: str) -> float:
         return sum(self.posting.weight(t) for t in self.lexicon.find(markup_to_plain(text)))
 
+    def reworded_variant(self, bullet: Bullet) -> _Scored | None:
+        """The one-off rewording for ``bullet``, if it has one that passes fact-check."""
+        text = self.rewordings.get(bullet.id)
+        if text is None:
+            return None
+        violations = check_wording(bullet, text, self.lexicon)
+        if violations:
+            self.rejected.append(RejectedVariant(bullet.id, REWORDING_ID, violations))
+            return None
+        self.reworded.append(bullet.id)
+        taken = {v.id for v in bullet.variants}
+        variant_id = next(i for i in (REWORDING_ID, *(f"{REWORDING_ID}-{n}" for n in range(2, 100))) if i not in taken)
+        variant = Variant(id=variant_id, text=text)
+        return _Scored(bullet.model_copy(update={"variants": (variant, *bullet.variants)}), self.text_score(text))
+
     def choose_variant(self, bullet: Bullet) -> _Scored:
+        if (reworded := self.reworded_variant(bullet)) is not None:
+            return reworded
         best: tuple[float, int, Variant] | None = None
         for index, variant in enumerate(bullet.variants):
             if not variant.is_approved:
@@ -175,12 +202,22 @@ def _report(resume: Resume, posting: Posting, lexicon: Lexicon, state: _Tailor) 
         dropped_bullets=tuple(state.dropped_bullets),
         rejected_variants=tuple(state.rejected),
         unverified_bullets=tuple(state.unverified),
+        reworded_bullets=tuple(b.id for b in resume.all_bullets() if b.id in state.reworded),
     )
 
 
-def tailor(resume: Resume, posting_text: str, lexicon: Lexicon, options: TailorOptions | None = None) -> TailorResult:
+def tailor(
+    resume: Resume,
+    posting_text: str,
+    lexicon: Lexicon,
+    options: TailorOptions | None = None,
+    *,
+    rewordings: Mapping[str, str] | None = None,
+) -> TailorResult:
+    """Tailor ``resume`` to a posting. ``rewordings`` (bullet id -> wording) are
+    used in place of the approved wordings when they pass fact-check."""
     posting = analyze_posting(posting_text, lexicon)
-    state = _Tailor(posting, lexicon, options or TailorOptions())
+    state = _Tailor(posting, lexicon, options or TailorOptions(), rewordings or {})
     tailored = resume.model_copy(
         update={
             "experience": tuple(state.experience(e) for e in resume.experience),

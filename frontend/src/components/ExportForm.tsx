@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
-import type { ApplicationRecord, TailorOptions } from "../api/types";
+import type { ApplicationRecord, Rewordings, TailorOptions } from "../api/types";
 import { ErrorNotice } from "./Notice";
 
 export function today(): string {
@@ -13,16 +13,23 @@ export function today(): string {
 interface Props {
   posting: string;
   options: TailorOptions;
+  fitOnePage: boolean;
+  /** One-off wordings (Claude's) used on this resume. */
+  rewordings?: Rewordings;
+  company: string;
+  role: string;
+  onCompanyChange: (value: string) => void;
+  onRoleChange: (value: string) => void;
+  /** True when company or role were filled in from the posting, not typed. */
+  guessed?: boolean;
   onCreated?: (record: ApplicationRecord) => void;
 }
 
 /** Archive this tailored resume as an application and offer the PDF to send. */
-export function ExportForm({ posting, options, onCreated }: Props) {
-  const [company, setCompany] = useState("");
-  const [role, setRole] = useState("");
+export function ExportForm(props: Props) {
+  const { posting, options, fitOnePage, rewordings, company, role, onCompanyChange, onRoleChange, guessed, onCreated } = props;
   const [date, setDate] = useState(today());
   const [jobUrl, setJobUrl] = useState("");
-  const [fit, setFit] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [record, setRecord] = useState<ApplicationRecord | null>(null);
@@ -39,7 +46,8 @@ export function ExportForm({ posting, options, onCreated }: Props) {
         job_url: jobUrl.trim() || null,
         posting,
         options,
-        fit_one_page: fit,
+        fit_one_page: fitOnePage,
+        rewordings,
       });
       setRecord(created);
       onCreated?.(created);
@@ -53,14 +61,15 @@ export function ExportForm({ posting, options, onCreated }: Props) {
   return (
     <form className="card" onSubmit={submit}>
       <h3>Save application and export PDF</h3>
+      {guessed && <p className="hint">Company and role were filled in from the posting. Check them before saving.</p>}
       <div className="grid">
         <label>
           Company
-          <input value={company} onChange={(e) => setCompany(e.target.value)} required maxLength={200} />
+          <input value={company} onChange={(e) => onCompanyChange(e.target.value)} required maxLength={200} />
         </label>
         <label>
           Role
-          <input value={role} onChange={(e) => setRole(e.target.value)} required maxLength={200} />
+          <input value={role} onChange={(e) => onRoleChange(e.target.value)} required maxLength={200} />
         </label>
         <label>
           Date
@@ -71,9 +80,6 @@ export function ExportForm({ posting, options, onCreated }: Props) {
           <input type="url" value={jobUrl} onChange={(e) => setJobUrl(e.target.value)} placeholder="https://…" />
         </label>
       </div>
-      <label className="check">
-        <input type="checkbox" checked={fit} onChange={(e) => setFit(e.target.checked)} /> Keep it to one page
-      </label>
       <div className="row">
         <button type="submit" className="primary" disabled={busy || !company.trim() || !role.trim()}>
           {busy ? "Exporting…" : "Save and export"}

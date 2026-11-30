@@ -50,7 +50,7 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 META_FILE = "application.json"
-ATTACHMENTS = frozenset({"posting.txt", "tailoring.json"})
+ATTACHMENTS = frozenset({"posting.txt", "tailoring.json", "rewordings.json"})
 _ID_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}_[a-z0-9-]+_[a-z0-9-]+$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 

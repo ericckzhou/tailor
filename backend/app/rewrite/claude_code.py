@@ -23,9 +23,8 @@ __all__ = ["DEFAULT_LABEL", "ClaudeCodeRewriter", "find_claude_cli"]
 
 log = logging.getLogger(__name__)
 
-TIMEOUT_SECONDS = 180
+TIMEOUT_SECONDS = 300
 DEFAULT_LABEL = "Claude Code (default model)"
-_SCHEMA = json.dumps(TOOL["input_schema"], separators=(",", ":"))
 _MAX_ERROR_CHARS = 300
 
 Runner = Callable[..., subprocess.CompletedProcess]
@@ -54,13 +53,13 @@ class ClaudeCodeRewriter:
         self._run = run
         self.model = model or DEFAULT_LABEL
 
-    def _args(self, request: RewriteRequest) -> list[str]:
+    def _args(self, system: str, tool: dict[str, Any]) -> list[str]:
         args = [
             str(self.executable),
             "--print",
             "--output-format", "json",
-            "--json-schema", _SCHEMA,
-            "--system-prompt", system_prompt(request),
+            "--json-schema", json.dumps(tool["input_schema"], separators=(",", ":")),
+            "--system-prompt", system,
             "--tools", "",
             "--setting-sources", "",
             "--strict-mcp-config",
@@ -72,11 +71,14 @@ class ClaudeCodeRewriter:
         return args
 
     def propose(self, request: RewriteRequest) -> tuple[str, ...]:
+        return parse_rewrites(self.structured(system_prompt(request), user_prompt(request), TOOL), request.count)
+
+    def structured(self, system: str, user: str, tool: dict[str, Any]) -> Any:
         try:
             with tempfile.TemporaryDirectory(prefix="tailor-claude-") as workdir:
                 completed = self._run(
-                    self._args(request),
-                    input=user_prompt(request),
+                    self._args(system, tool),
+                    input=user,
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
@@ -88,10 +90,10 @@ class ClaudeCodeRewriter:
             raise RewriterError(f"Claude Code did not answer within {TIMEOUT_SECONDS}s") from exc
         except OSError as exc:
             raise RewriterError(f"could not start Claude Code ({type(exc).__name__})") from exc
-        return _parse_output(completed, request.count)
+        return _parse_output(completed)
 
 
-def _parse_output(completed: subprocess.CompletedProcess, count: int) -> tuple[str, ...]:
+def _parse_output(completed: subprocess.CompletedProcess) -> Any:
     try:
         output: Any = json.loads(completed.stdout or "")
     except json.JSONDecodeError:
@@ -102,4 +104,4 @@ def _parse_output(completed: subprocess.CompletedProcess, count: int) -> tuple[s
     if output.get("is_error") or completed.returncode != 0:
         message = str(output.get("result") or f"exit {completed.returncode}")[:_MAX_ERROR_CHARS]
         raise RewriterError(f"Claude Code failed: {message}")
-    return parse_rewrites(output.get("structured_output"), count)
+    return output.get("structured_output")

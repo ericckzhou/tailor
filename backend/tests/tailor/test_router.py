@@ -32,6 +32,13 @@ def test_preview(client: TestClient, home) -> None:
     assert [b["id"] for b in acme["bullets"]] == ["b.acme-analytics.2", "b.acme-analytics.1"]
     assert acme["bullets"][0]["text"].startswith("Built a C#/ASP.NET")
     assert not (home / "applications").exists()
+    assert body["job"] == {"company": None, "role": None}
+
+
+def test_preview_guesses_company_and_role(client: TestClient) -> None:
+    posting = "Backend Developer\nat Initech\n\n" + POSTING
+    body = client.post("/api/tailor/preview", json={"posting": posting}, headers=UI).json()
+    assert body["job"] == {"company": "Initech", "role": "Backend Developer"}
 
 
 def test_preview_with_options(client: TestClient) -> None:
@@ -83,3 +90,25 @@ def test_untailored_application_has_no_posting_files(client: TestClient, home) -
 def test_options_without_posting_is_rejected(client: TestClient) -> None:
     payload = {"company": "Acme", "role": "Backend", "options": {"max_projects": 1}}
     assert client.post("/api/applications", json=payload, headers=UI).status_code == 422
+
+
+AI_A1 = "Built a **FastAPI** service on AWS that cached PostgreSQL queries, cutting report time by 35%."
+
+
+def test_preview_uses_fact_checked_rewordings(client: TestClient) -> None:
+    rewordings = {"b.acme-analytics.1": AI_A1}
+    body = client.post(
+        "/api/tailor/preview", json={"posting": POSTING, "rewordings": rewordings}, headers=UI
+    ).json()
+    texts = {b["id"]: b["text"] for e in body["entries"] for b in e["bullets"]}
+    assert texts["b.acme-analytics.1"] == AI_A1
+    assert body["report"]["reworded_bullets"] == ["b.acme-analytics.1"]
+
+
+@pytest.mark.parametrize(
+    "rewordings",
+    [{"B.Bad Id": "x"}, {"b.acme-analytics.1": "   "}, {"b.acme-analytics.1": "x" * 601}, {f"b.x{i}": "x" for i in range(61)}],
+)
+def test_preview_rejects_malformed_rewordings(client: TestClient, rewordings: dict) -> None:
+    response = client.post("/api/tailor/preview", json={"posting": POSTING, "rewordings": rewordings}, headers=UI)
+    assert response.status_code == 422

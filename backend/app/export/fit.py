@@ -13,7 +13,7 @@ profile, posting and options always give the same result.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 
 from app.export.archive import export_document
@@ -76,6 +76,7 @@ def tailor_to_fit(
     compiler: Compiler,
     *,
     max_pages: int = 1,
+    rewordings: Mapping[str, str] | None = None,
 ) -> FitResult:
     """Tailor, then tighten limits until the PDF has at most ``max_pages`` pages.
 
@@ -85,7 +86,7 @@ def tailor_to_fit(
     attempts = 0
     for candidate in _candidates(resume, options):
         attempts += 1
-        result = tailor(resume, posting, lexicon, candidate)
+        result = tailor(resume, posting, lexicon, candidate, rewordings=rewordings)
         tex = export_document(result.resume).tex
         pdf = compiler(tex)
         pages = page_count(pdf)

@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { App, tabFromHash } from "./App";
 import { mockApi } from "./test/mockApi";
@@ -27,6 +28,28 @@ describe("App", () => {
     });
     expect(await screen.findByText(/No applications yet/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Applications" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("keeps the Tailor page's posting when switching tabs", async () => {
+    mockApi({
+      "GET /api/profile": { body: { exists: false } },
+      "GET /api/applications": { body: { applications: [] } },
+    });
+    const go = async (hash: string) =>
+      act(async () => {
+        window.location.hash = hash;
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+    window.location.hash = "#tailor";
+    render(<App />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Job posting"), "Senior Go Developer");
+    await go("#applications");
+    expect(await screen.findByText(/No applications yet/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Job posting")).not.toBeVisible();
+    await go("#tailor");
+    expect(screen.getByLabelText("Job posting")).toBeVisible();
+    expect(screen.getByLabelText("Job posting")).toHaveValue("Senior Go Developer");
   });
 
   it("treats an unreachable rewrite status as AI off", async () => {
