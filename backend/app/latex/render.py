@@ -8,6 +8,8 @@ whitespace (see ``app.latex.normalize``). Every text field passes through
 
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from app.models.resume import (
@@ -24,9 +26,23 @@ from app.models.resume import (
 )
 from app.profile.markup import markup_to_tex
 
-__all__ = ["PREAMBLE", "render_resume", "RenderError"]
+__all__ = ["PREAMBLE", "PdfMetadata", "render_resume", "RenderError"]
 
 PREAMBLE = (Path(__file__).parent / "templates" / "preamble.tex").read_text(encoding="utf-8")
+_BEGIN_DOCUMENT = "\\begin{document}"
+_PDF_STRING_ESCAPES = {
+    "\\": r"\textbackslash{}",
+    "{": r"\{",
+    "}": r"\}",
+    "%": r"\%",
+    "#": r"\#",
+    "&": r"\&",
+    "_": r"\_",
+    "$": r"\$",
+    "~": r"\textasciitilde{}",
+    "^": r"\textasciicircum{}",
+}
+_WHITESPACE = re.compile(r"\s+")
 
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _URL_ESCAPES = (("%", "\\%"), ("#", "\\#"))
@@ -34,6 +50,23 @@ _URL_ESCAPES = (("%", "\\%"), ("#", "\\#"))
 
 class RenderError(ValueError):
     """The resume contains a value that cannot be rendered safely."""
+
+
+@dataclass(frozen=True)
+class PdfMetadata:
+    """Document info written into the PDF (what viewers show as its title)."""
+
+    title: str
+    author: str
+
+
+def _pdf_string(text: str) -> str:
+    """Escape for a hyperref PDF-info value; Unicode passes through as-is."""
+    return "".join(_PDF_STRING_ESCAPES.get(ch, ch) for ch in _WHITESPACE.sub(" ", text).strip())
+
+
+def _hypersetup(meta: PdfMetadata) -> str:
+    return f"\\hypersetup{{pdftitle={{{_pdf_string(meta.title)}}}, pdfauthor={{{_pdf_string(meta.author)}}}}}\n"
 
 
 def _tex(markup: str) -> str:
@@ -147,9 +180,19 @@ def _section_order(resume: Resume) -> tuple[SectionKey, ...]:
     return (*resume.section_order, *missing)
 
 
-def render_resume(resume: Resume) -> str:
-    """Full LaTeX document. Retired bullets and empty sections are omitted."""
-    chunks = [PREAMBLE, "\n", _header(resume.header)]
+def _preamble(meta: PdfMetadata | None) -> str:
+    if meta is None:
+        return PREAMBLE
+    return PREAMBLE.replace(_BEGIN_DOCUMENT, _hypersetup(meta) + _BEGIN_DOCUMENT, 1)
+
+
+def render_resume(resume: Resume, *, pdf_meta: PdfMetadata | None = None) -> str:
+    """Full LaTeX document. Retired bullets and empty sections are omitted.
+
+    Without ``pdf_meta`` the output is byte-for-byte what reproduction
+    verification compares against the imported source.
+    """
+    chunks = [_preamble(pdf_meta), "\n", _header(resume.header)]
     for key in _section_order(resume):
         if not getattr(resume, key):
             continue

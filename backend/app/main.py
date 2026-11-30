@@ -8,6 +8,8 @@ from fastapi.responses import JSONResponse
 from app import __version__
 from app.core.config import Settings
 from app.core.security import GuardMiddleware, GuardPolicy
+from app.export.archive import ApplicationArchive
+from app.export.router import router as export_router
 from app.latex.compile import find_compiler
 from app.profile.router import router as profile_router
 from app.profile.store import ProfileCorruptError, ProfileStore
@@ -30,6 +32,7 @@ def create_app(settings: Settings | None = None, compiler: Compiler | None | obj
     app = FastAPI(title="tailor", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.store = ProfileStore(settings.home)
+    app.state.applications = ApplicationArchive(settings.home)
     app.state.compiler = find_compiler() if compiler is _DEFAULT else compiler
 
     @app.middleware("http")
@@ -48,6 +51,7 @@ def create_app(settings: Settings | None = None, compiler: Compiler | None | obj
         return {"status": "ok"}
 
     app.include_router(profile_router)
+    app.include_router(export_router)
     # Added last so it runs first, before any routing or body parsing.
     app.add_middleware(GuardMiddleware, policy=GuardPolicy.for_port(settings.port, dev=settings.dev))
     return app

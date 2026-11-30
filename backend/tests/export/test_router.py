@@ -1,0 +1,124 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import Settings
+from app.latex.compile import CompileError
+from app.latex.importer import import_resume
+from app.main import create_app
+from app.profile.store import ProfileStore
+
+PORT = 8765
+UI = {"X-Tailor-Client": "ui"}
+FAKE_PDF = b"%PDF-1.5 fake"
+APPLICATION = {"company": "Acme, Inc.", "role": "Software Engineer", "date": "2026-11-30"}
+
+
+def make_client(home, compiler) -> TestClient:
+    app = create_app(Settings(home=home, port=PORT), compiler=compiler)
+    return TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
+
+
+def seed_profile(home, sample_tex: str) -> None:
+    ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-11-30"))
+
+
+@pytest.fixture
+def client(home, sample_tex: str) -> TestClient:
+    seed_profile(home, sample_tex)
+    return make_client(home, lambda tex: FAKE_PDF)
+
+
+def test_profile_pdf_download_uses_agreed_filename(client: TestClient) -> None:
+    response = client.get("/api/profile/resume.pdf")
+    assert response.status_code == 200
+    assert response.content == FAKE_PDF
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["content-disposition"] == 'attachment; filename="Alex-Example-Resume.pdf"'
+
+
+def test_create_application(client: TestClient, home) -> None:
+    response = client.post("/api/applications", json=APPLICATION, headers=UI)
+    assert response.status_code == 201
+    body = response.json()
+    assert body["id"] == "2026-11-30_acme-inc_software-engineer"
+    assert body["pdf_filename"] == "Alex-Example-Resume.pdf"
+    assert (home / "applications" / body["id"] / "Alex-Example-Resume.pdf").read_bytes() == FAKE_PDF
+    assert "path" not in body  # never expose absolute local paths
+
+
+def test_date_defaults_to_today(client: TestClient) -> None:
+    from datetime import date
+
+    body = client.post("/api/applications", json={"company": "Acme", "role": "SWE"}, headers=UI).json()
+    assert body["date"] == date.today().isoformat()
+
+
+def test_list_and_download_application(client: TestClient) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    listing = client.get("/api/applications").json()
+    assert [a["id"] for a in listing["applications"]] == [created["id"]]
+
+    pdf = client.get(f"/api/applications/{created['id']}/resume.pdf")
+    assert pdf.status_code == 200
+    assert pdf.content == FAKE_PDF
+    assert pdf.headers["content-disposition"] == 'attachment; filename="Alex-Example-Resume.pdf"'
+
+
+def test_download_unknown_application_is_404(client: TestClient) -> None:
+    assert client.get("/api/applications/2026-01-01_nope_nope/resume.pdf").status_code == 404
+    assert client.get("/api/applications/..%2Fprofile/resume.pdf").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"company": "", "role": "SWE"},
+        {"company": "Acme"},
+        {"company": "Acme", "role": "SWE", "job_url": "javascript:alert(1)"},
+        {"company": "Acme", "role": "SWE", "date": "30/11/2026"},
+        {"company": "Acme", "role": "SWE", "extra": 1},
+    ],
+)
+def test_create_application_validates_input(client: TestClient, body: dict) -> None:
+    assert client.post("/api/applications", json=body, headers=UI).status_code == 422
+
+
+def test_create_application_requires_ui_header(client: TestClient) -> None:
+    assert client.post("/api/applications", json=APPLICATION).status_code == 403
+
+
+def test_requires_a_profile(home) -> None:
+    client = make_client(home, lambda tex: FAKE_PDF)
+    assert client.post("/api/applications", json=APPLICATION, headers=UI).status_code == 404
+    assert client.get("/api/profile/resume.pdf").status_code == 404
+
+
+def test_requires_pdflatex(home, sample_tex: str) -> None:
+    seed_profile(home, sample_tex)
+    client = make_client(home, None)
+    response = client.post("/api/applications", json=APPLICATION, headers=UI)
+    assert response.status_code == 503
+    assert "pdflatex" in response.json()["detail"]
+    assert client.get("/api/profile/resume.pdf").status_code == 503
+
+
+def test_compile_failure_is_reported(home, sample_tex: str) -> None:
+    def broken(tex: str) -> bytes:
+        raise CompileError("pdflatex failed (exit 1):\n! Undefined control sequence.")
+
+    seed_profile(home, sample_tex)
+    client = make_client(home, broken)
+    response = client.post("/api/applications", json=APPLICATION, headers=UI)
+    assert response.status_code == 500
+    assert "Undefined control sequence" in response.json()["detail"]
+    assert client.get("/api/applications").json() == {"applications": []}
+
+
+def test_profile_pdf_compile_failure_is_reported(home, sample_tex: str) -> None:
+    def broken(tex: str) -> bytes:
+        raise CompileError("pdflatex failed (exit 1):\n! Missing $ inserted.")
+
+    seed_profile(home, sample_tex)
+    response = make_client(home, broken).get("/api/profile/resume.pdf")
+    assert response.status_code == 500
+    assert "Missing $ inserted" in response.json()["detail"]
