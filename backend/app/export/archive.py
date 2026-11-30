@@ -30,8 +30,10 @@ from pathlib import Path
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pypdf.errors import PyPdfError
 
 from app.export.naming import application_dir_name, pdf_filename, pdf_title
+from app.export.pages import page_count
 from app.latex.render import PdfMetadata, render_resume
 from app.models.resume import Resume
 from app.profile.store import _yaml, profile_version
@@ -99,6 +101,7 @@ class ApplicationRecord(BaseModel):
     pdf_filename: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]+\.pdf$")]
     pdf_title: str
     pdf_sha256: str
+    pages: int | None = None  # None for records archived before page counts were kept
     tailored: bool = False
 
 
@@ -122,6 +125,14 @@ def export_document(resume: Resume) -> ExportDocument:
     title = pdf_title(name)
     tex = render_resume(resume, pdf_meta=PdfMetadata(title=title, author=name))
     return ExportDocument(tex=tex, filename=pdf_filename(name), title=title)
+
+
+def _pages_or_none(pdf: bytes) -> int | None:
+    try:
+        return page_count(pdf)
+    except (PyPdfError, ValueError) as exc:  # the PDF is still archived; only the count is unknown
+        log.warning("could not count pages of the exported PDF: %s", exc)
+        return None
 
 
 def _yaml_bytes(resume: Resume) -> bytes:
@@ -172,6 +183,7 @@ class ApplicationArchive:
             pdf_filename=doc.filename,
             pdf_title=doc.title,
             pdf_sha256=hashlib.sha256(pdf).hexdigest(),
+            pages=_pages_or_none(pdf),
             tailored=tailored,
         )
         meta = json.dumps(record.model_dump(exclude={"id"}), indent=2, ensure_ascii=False) + "\n"

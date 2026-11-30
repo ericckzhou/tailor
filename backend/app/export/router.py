@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import Field, model_validator
 
 from app.export.archive import ApplicationArchive, ApplicationNotFound, ApplicationRequest, export_document
+from app.export.fit import FitResult, tailor_to_fit
 from app.latex.compile import CompileError
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
@@ -28,12 +29,27 @@ class CreateApplicationBody(ApplicationRequest):
 
     posting: str | None = Field(default=None, min_length=1, max_length=MAX_POSTING_CHARS)
     options: TailorOptions | None = None
+    fit_one_page: bool = False
 
     @model_validator(mode="after")
     def _options_need_posting(self) -> "CreateApplicationBody":
-        if self.options is not None and self.posting is None:
-            raise ValueError("options only apply when a posting is given")
+        if (self.options is not None or self.fit_one_page) and self.posting is None:
+            raise ValueError("options and fit_one_page only apply when a posting is given")
         return self
+
+
+def layout_info(fit: FitResult) -> dict:
+    return {
+        "pages": fit.pages,
+        "fits": fit.fits,
+        "options": fit.options.model_dump(),
+        "attempts": fit.attempts,
+    }
+
+
+def _reuse(tex: str, pdf: bytes, compiler: Compiler) -> Compiler:
+    """A compiler that returns ``pdf`` for ``tex`` without compiling it again."""
+    return lambda source: pdf if source == tex else compiler(source)
 
 
 def _profile(request: Request) -> Resume:
@@ -76,12 +92,19 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
     resume = _profile(request)
     compiler = _compiler(request)
     attachments: dict[str, bytes] = {}
-    if body.posting is not None:
-        result = tailor(resume, body.posting, default_lexicon(), body.options)
-        resume = result.resume
-        report = json.dumps(asdict(result.report), indent=2, ensure_ascii=False) + "\n"
-        attachments = {"posting.txt": body.posting.encode("utf-8"), "tailoring.json": report.encode("utf-8")}
     try:
+        if body.posting is not None:
+            options = body.options or TailorOptions()
+            details: dict = {}
+            if body.fit_one_page:
+                fit = tailor_to_fit(resume, body.posting, default_lexicon(), options, compiler)
+                result, compiler = fit.result, _reuse(fit.tex, fit.pdf, compiler)
+                details["layout"] = layout_info(fit)
+            else:
+                result = tailor(resume, body.posting, default_lexicon(), options)
+            resume = result.resume
+            report = json.dumps({**asdict(result.report), **details}, indent=2, ensure_ascii=False) + "\n"
+            attachments = {"posting.txt": body.posting.encode("utf-8"), "tailoring.json": report.encode("utf-8")}
         record = _archive(request).create(
             resume, body, compiler, tailored=body.posting is not None, attachments=attachments
         )

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
 
 from fastapi import APIRouter, HTTPException, Request, status
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.export.fit import tailor_to_fit
+from app.latex.compile import CompileError
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
 from app.profile.store import ProfileStore, profile_version
@@ -25,6 +29,10 @@ class PreviewRequest(BaseModel):
     options: TailorOptions = TailorOptions()
 
 
+class PdfRequest(PreviewRequest):
+    fit_one_page: bool = False
+
+
 def _entries(resume: Resume) -> list[dict]:
     def bullets(entry) -> list[dict]:
         return [{"id": b.id, "variant_id": b.variants[0].id, "text": b.variants[0].text} for b in entry.bullets]
@@ -35,12 +43,17 @@ def _entries(resume: Resume) -> list[dict]:
     ] + [{"id": p.id, "kind": "project", "title": p.name, "org": None, "bullets": bullets(p)} for p in resume.projects]
 
 
-@router.post("/preview")
-def preview(body: PreviewRequest, request: Request) -> dict:
+def _profile(request: Request) -> Resume:
     store: ProfileStore = request.app.state.store
     resume = store.load()
     if resume is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no profile has been imported")
+    return resume
+
+
+@router.post("/preview")
+def preview(body: PreviewRequest, request: Request) -> dict:
+    resume = _profile(request)
     result = tailor(resume, body.posting, default_lexicon(), body.options)
     return {
         "profile_version": profile_version(resume),
@@ -48,3 +61,28 @@ def preview(body: PreviewRequest, request: Request) -> dict:
         "skills": [{"id": c.id, "label": c.label, "items": list(c.items)} for c in result.resume.skills],
         "report": asdict(result.report),
     }
+
+
+@router.post("/pdf")
+def preview_pdf(body: PdfRequest, request: Request) -> Response:
+    """The tailored PDF, with its page count in ``X-Tailor-Pages``.
+
+    With ``fit_one_page`` the least relevant content is dropped until it fits
+    one page; ``X-Tailor-Options`` holds the limits that were used.
+    """
+    resume = _profile(request)
+    compiler = request.app.state.compiler
+    if compiler is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "pdflatex is not installed or not on PATH")
+    max_pages = 1 if body.fit_one_page else 10_000
+    try:
+        fit = tailor_to_fit(resume, body.posting, default_lexicon(), body.options, compiler, max_pages=max_pages)
+    except CompileError as exc:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
+    headers = {
+        "x-tailor-pages": str(fit.pages),
+        "x-tailor-fits": "true" if fit.pages <= 1 else "false",
+        "x-tailor-options": json.dumps(fit.options.model_dump(), separators=(",", ":")),
+        "content-disposition": "inline",
+    }
+    return Response(fit.pdf, media_type="application/pdf", headers=headers)
