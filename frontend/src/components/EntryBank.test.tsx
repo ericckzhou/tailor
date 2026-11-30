@@ -1,0 +1,150 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { BankChange, BulletResult } from "../api/types";
+import { bank, bullet, VERSION } from "../test/fixtures";
+import { mockApi } from "../test/mockApi";
+import { EntryBank, formatDates } from "./EntryBank";
+import { splitBullets, splitList } from "./EntryForm";
+
+const NEW_TEXT = "Built a FastAPI cache, cutting report time by 35%.";
+const NEXT_VERSION = "fedcba9876543210";
+
+function withVariant(): BulletResult {
+  return {
+    profile_version: NEXT_VERSION,
+    bullet: {
+      ...bullet,
+      variants: [...bullet.variants, { id: "v2", text: NEW_TEXT, approved: true, approved_by: "user", violations: [] }],
+    },
+  };
+}
+
+const withProject: BankChange = {
+  profile_version: NEXT_VERSION,
+  created_id: "proj.tracker",
+  entries: [
+    ...bank.entries,
+    {
+      id: "proj.tracker",
+      kind: "project",
+      title: "Tracker",
+      org: null,
+      location: null,
+      url: "https://example.com",
+      tech: ["Python", "Redis"],
+      dates: { start: "2026-01", end: "present" },
+      bullets: [{ ...bullet, id: "b.tracker.1", text: "Built a Redis cache." }],
+    },
+  ],
+};
+
+describe("EntryBank helpers", () => {
+  it("splits bullets and lists", () => {
+    expect(splitBullets("- one\n\n• two\n  * three  ")).toEqual(["one", "two", "three"]);
+    expect(splitList(" Python, ,React ")).toEqual(["Python", "React"]);
+    expect(formatDates({ start: "2024-05", end: "present" })).toBe("May 2024 – Present");
+  });
+});
+
+describe("EntryBank", () => {
+  it("shows entries with their details", async () => {
+    mockApi({ "GET /api/profile/bullets": { body: bank } });
+    render(<EntryBank aiAvailable={false} />);
+    const entry = await screen.findByRole("article", { name: "Engineer" });
+    expect(within(entry).getByText("Acme")).toBeInTheDocument();
+    expect(within(entry).getByText("May 2024 – Present")).toBeInTheDocument();
+    expect(within(entry).getByText("1 bullet")).toBeInTheDocument();
+  });
+
+  it("edits a bullet's wordings in place", async () => {
+    const calls = mockApi({
+      "GET /api/profile/bullets": { body: bank },
+      "POST /api/profile/bullets/b.acme.1/variants/check": {
+        body: { ok: true, text: NEW_TEXT, error: null, violations: [] },
+      },
+      "POST /api/profile/bullets/b.acme.1/variants": { status: 201, body: { ...withVariant(), variant_id: "v2" } },
+    });
+    const user = userEvent.setup();
+    render(<EntryBank aiAvailable={false} />);
+    await user.click(await screen.findByRole("button", { name: "Edit wordings" }));
+    await user.type(screen.getByLabelText("New wording for b.acme.1"), NEW_TEXT);
+    expect(await screen.findByText("Passes fact-check")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add wording" }));
+    expect(await screen.findByText("Approved by user")).toBeInTheDocument();
+    const add = calls.find((c) => c.path.endsWith("/variants") && c.method === "POST");
+    expect(add?.body).toEqual({ text: NEW_TEXT, profile_version: VERSION });
+  });
+
+  it("adds a project with bullets", async () => {
+    const onChanged = vi.fn();
+    const calls = mockApi({
+      "GET /api/profile/bullets": { body: bank },
+      "POST /api/profile/entries/projects": { status: 201, body: withProject },
+    });
+    const user = userEvent.setup();
+    render(<EntryBank aiAvailable={false} onChanged={onChanged} />);
+    await user.click(await screen.findByRole("button", { name: "+ Add project" }));
+    const form = screen.getByRole("form", { name: "New project" });
+    await user.type(within(form).getByLabelText("Project name"), "Tracker");
+    await user.type(within(form).getByLabelText("Technologies (comma separated)"), "Python, Redis");
+    await user.type(within(form).getByLabelText("Start"), "2026-01");
+    await user.click(within(form).getByLabelText("Still ongoing"));
+    await user.type(within(form).getByLabelText("Bullets (one per line)"), "- Built a Redis cache.");
+    await user.click(within(form).getByRole("button", { name: "Add project" }));
+
+    expect(await screen.findByRole("article", { name: "Tracker" })).toBeInTheDocument();
+    const post = calls.find((c) => c.path === "/api/profile/entries/projects");
+    expect(post?.body).toEqual({
+      name: "Tracker",
+      url: null,
+      tech: ["Python", "Redis"],
+      start: "2026-01",
+      end: "present",
+      bullets: ["Built a Redis cache."],
+      profile_version: VERSION,
+    });
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("adds a bullet and removes an entry after confirming", async () => {
+    const afterBullet: BankChange = {
+      profile_version: NEXT_VERSION,
+      created_id: "b.acme.2",
+      entries: [{ ...bank.entries[0]!, bullets: [bullet, { ...bullet, id: "b.acme.2", text: "Wrote tests." }] }],
+    };
+    const calls = mockApi({
+      "GET /api/profile/bullets": { body: bank },
+      "POST /api/profile/entries/exp.acme/bullets": { status: 201, body: afterBullet },
+      "POST /api/profile/entries/exp.acme/remove": { body: { profile_version: "1111111111111111", entries: [] } },
+    });
+    const user = userEvent.setup();
+    render(<EntryBank aiAvailable={false} />);
+    await user.click(await screen.findByRole("button", { name: "+ Add bullet" }));
+    await user.type(screen.getByLabelText("New bullet for Engineer"), "Wrote tests.");
+    await user.click(screen.getByRole("button", { name: "Add bullet" }));
+    expect(await screen.findByText("2 bullets")).toBeInTheDocument();
+    expect(calls.find((c) => c.path.endsWith("/bullets") && c.method === "POST")?.body).toEqual({
+      text: "Wrote tests.",
+      profile_version: VERSION,
+    });
+
+    await user.click(screen.getByRole("button", { name: "Remove experience" }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(screen.queryByRole("article", { name: "Engineer" })).not.toBeInTheDocument());
+    expect(calls.find((c) => c.path.endsWith("/remove"))?.body).toEqual({ profile_version: NEXT_VERSION });
+  });
+
+  it("reloads on a conflict and says so", async () => {
+    mockApi({
+      "GET /api/profile/bullets": { body: bank },
+      "POST /api/profile/entries/exp.acme/bullets": { status: 409, body: { detail: "stale" } },
+    });
+    const user = userEvent.setup();
+    render(<EntryBank aiAvailable={false} />);
+    await user.click(await screen.findByRole("button", { name: "+ Add bullet" }));
+    await user.type(screen.getByLabelText("New bullet for Engineer"), "Wrote tests.");
+    await user.click(screen.getByRole("button", { name: "Add bullet" }));
+    expect(await screen.findByText(/changed elsewhere and has been reloaded/)).toBeInTheDocument();
+  });
+});

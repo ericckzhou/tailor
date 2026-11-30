@@ -21,7 +21,19 @@ export const bullet: BulletView = {
 
 export const bank: BulletsResponse = {
   profile_version: VERSION,
-  entries: [{ id: "exp.acme", kind: "experience", title: "Engineer", org: "Acme", bullets: [bullet] }],
+  entries: [
+    {
+      id: "exp.acme",
+      kind: "experience",
+      title: "Engineer",
+      org: "Acme",
+      location: "Toronto, ON",
+      url: null,
+      tech: [],
+      dates: { start: "2024-05", end: "present" },
+      bullets: [bullet],
+    },
+  ],
 };
 
 export const tailored: TailorPreview = {
@@ -45,6 +57,8 @@ export const tailored: TailorPreview = {
     rejected_variants: [],
     unverified_bullets: [],
     reworded_bullets: [],
+    edited_skills: [],
   },
+  baseline_coverage: null,
   job: { company: "Acme", role: "Backend Developer" },
 };

@@ -140,3 +140,21 @@ def test_application_uses_rewordings_and_records_them(client: TestClient, home) 
 def test_rewordings_need_a_posting(client: TestClient) -> None:
     body = {**APPLICATION, "rewordings": {"b.acme-analytics.1": "Built a thing."}}
     assert client.post("/api/applications", json=body, headers=UI).status_code == 422
+
+
+def test_application_uses_skill_edits_and_records_them(client: TestClient, home) -> None:
+    import json
+
+    skills = {"skill.tools-cloud": ["Kubernetes", "Docker"]}
+    body = {**APPLICATION, "posting": "Requirements: Kubernetes", "skills": skills}
+    created = client.post("/api/applications", json=body, headers=UI)
+    assert created.status_code == 201
+    folder = home / "applications" / created.json()["id"]
+    report = json.loads((folder / "tailoring.json").read_text(encoding="utf-8"))
+    assert report["edited_skills"] == ["skill.tools-cloud"]
+    assert json.loads((folder / "skills.json").read_text(encoding="utf-8")) == skills
+
+
+def test_skill_edits_need_a_posting(client: TestClient) -> None:
+    body = {**APPLICATION, "skills": {"skill.tools-cloud": ["Docker"]}}
+    assert client.post("/api/applications", json=body, headers=UI).status_code == 422

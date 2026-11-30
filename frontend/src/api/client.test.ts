@@ -41,11 +41,12 @@ describe("api client", () => {
   });
 });
 
-describe("withRewordings", () => {
-  it("adds rewordings only when there are any", async () => {
-    const { withRewordings } = await import("./endpoints");
-    expect(withRewordings({ a: 1 }, {})).toEqual({ a: 1 });
-    expect(withRewordings({ a: 1 }, undefined)).toEqual({ a: 1 });
-    expect(withRewordings({ a: 1 }, { b: "x" })).toEqual({ a: 1, rewordings: { b: "x" } });
+describe("withEdits", () => {
+  it("adds rewordings and skills only when there are any", async () => {
+    const { withEdits } = await import("./endpoints");
+    expect(withEdits({ a: 1 })).toEqual({ a: 1 });
+    expect(withEdits({ a: 1 }, { rewordings: {}, skills: {} })).toEqual({ a: 1 });
+    expect(withEdits({ a: 1 }, { rewordings: { b: "x" }, skills: {} })).toEqual({ a: 1, rewordings: { b: "x" } });
+    expect(withEdits({ a: 1 }, { skills: { s: [] } })).toEqual({ a: 1, skills: { s: [] } });
   });
 });

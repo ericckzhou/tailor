@@ -10,9 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.latex.importer import TexImportError, import_resume
 from app.latex.render import render_resume
-from app.lexicon import default_lexicon
 from app.models.resume import Resume
-from app.profile.editing import bullet_view
+from app.profile.editing import bank_view
 from app.profile.store import ProfileStore, profile_version
 from app.verify.reproduction import Compiler, verify_reproduction
 
@@ -112,14 +111,4 @@ def verify(request: Request) -> dict:
 
 @router.get("/bullets")
 def bullets(request: Request) -> dict:
-    resume = _require_profile(_store(request))
-    lexicon = default_lexicon()
-
-    def views(entry) -> list[dict]:
-        return [bullet_view(b, lexicon) for b in entry.bullets]
-
-    entries = [
-        {"id": e.id, "kind": "experience", "title": e.title, "org": e.company, "bullets": views(e)}
-        for e in resume.experience
-    ] + [{"id": p.id, "kind": "project", "title": p.name, "org": None, "bullets": views(p)} for p in resume.projects]
-    return {"profile_version": profile_version(resume), "entries": entries}
+    return bank_view(_require_profile(_store(request)))

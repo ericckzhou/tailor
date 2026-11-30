@@ -1,0 +1,8 @@
+/* Tailor theme layer. Loaded after styles.css: it re-points the design tokens
+   and refines components without changing any class names. */
+@import "@fontsource-variable/inter/index.css";
+@import "@fontsource-variable/source-serif-4/index.css";
+@import "./tokens.css";
+@import "./shell.css";
+@import "./components.css";
+@import "./pages.css";

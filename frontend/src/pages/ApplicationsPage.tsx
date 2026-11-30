@@ -10,7 +10,7 @@ export function ApplicationsPage() {
   const companies = new Set(applications.map((a) => a.company.trim().toLowerCase())).size;
   return (
     <section>
-      <PageHeader step="Step 4 · Track" title="Applications">
+      <PageHeader step="Step 3 · Track" title="Applications">
         {applications.length > 0 && (
           <Stats
             items={[

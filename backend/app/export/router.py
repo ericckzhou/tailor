@@ -18,6 +18,7 @@ from app.profile.store import ProfileStore
 from app.tailor.plan import TailorOptions, tailor
 from app.tailor.posting import MAX_POSTING_CHARS
 from app.tailor.rewordings import Rewordings
+from app.tailor.skill_edits import SkillEdits
 from app.verify.reproduction import Compiler
 
 __all__ = ["router"]
@@ -32,11 +33,13 @@ class CreateApplicationBody(ApplicationRequest):
     options: TailorOptions | None = None
     fit_one_page: bool = False
     rewordings: Rewordings = {}
+    skills: SkillEdits = {}
 
     @model_validator(mode="after")
     def _options_need_posting(self) -> "CreateApplicationBody":
-        if (self.options is not None or self.fit_one_page or self.rewordings) and self.posting is None:
-            raise ValueError("options, fit_one_page and rewordings only apply when a posting is given")
+        tailoring = self.options is not None or self.fit_one_page or self.rewordings or self.skills
+        if tailoring and self.posting is None:
+            raise ValueError("options, fit_one_page, rewordings and skills only apply when a posting is given")
         return self
 
 
@@ -100,18 +103,24 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
             details: dict = {}
             if body.fit_one_page:
                 fit = tailor_to_fit(
-                    resume, body.posting, default_lexicon(), options, compiler, rewordings=body.rewordings
-                )
+                    resume, body.posting, default_lexicon(), options, compiler,
+                    rewordings=body.rewordings, skills=body.skills,
+                )  # fmt: skip
                 result, compiler = fit.result, _reuse(fit.tex, fit.pdf, compiler)
                 details["layout"] = layout_info(fit)
             else:
-                result = tailor(resume, body.posting, default_lexicon(), options, rewordings=body.rewordings)
+                result = tailor(
+                    resume, body.posting, default_lexicon(), options, rewordings=body.rewordings, skills=body.skills
+                )
             resume = result.resume
             report = json.dumps({**asdict(result.report), **details}, indent=2, ensure_ascii=False) + "\n"
             attachments = {"posting.txt": body.posting.encode("utf-8"), "tailoring.json": report.encode("utf-8")}
             if body.rewordings:
                 used = {k: v for k, v in body.rewordings.items() if k in result.report.reworded_bullets}
                 attachments["rewordings.json"] = (json.dumps(used, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+            if body.skills:
+                edited = {k: v for k, v in body.skills.items() if k in result.report.edited_skills}
+                attachments["skills.json"] = (json.dumps(edited, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
         record = _archive(request).create(
             resume, body, compiler, tailored=body.posting is not None, attachments=attachments
         )

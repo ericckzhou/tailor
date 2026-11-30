@@ -11,6 +11,8 @@ export interface BulletActions {
   add: (bulletId: string, text: string) => Promise<void>;
   remove: (bulletId: string, variantId: string) => Promise<void>;
   retire: (bulletId: string, retired: boolean) => Promise<void>;
+  /** Delete the bullet from the bank entirely (optional). */
+  delete?: (bulletId: string) => Promise<void>;
 }
 
 function claimLabel(claim: Claim): string {
@@ -101,7 +103,17 @@ export function BulletCard({ bullet, actions, aiAvailable }: Props) {
             <button type="button" className="small" disabled={busy} onClick={() => run(() => actions.retire(bullet.id, !bullet.retired))}>
               {bullet.retired ? "Bring back" : "Retire bullet"}
             </button>
-            <span className="hint">Retired bullets are never printed.</span>
+            {actions.delete && (
+              <button
+                type="button"
+                className="small danger"
+                disabled={busy}
+                onClick={() => run(() => actions.delete!(bullet.id))}
+              >
+                Delete bullet
+              </button>
+            )}
+            <span className="hint">Retired bullets are kept but never printed.</span>
           </div>
           <ErrorNotice error={error} />
         </div>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
 import type { ImportPreview, ProfileSummary, Reproduction } from "../api/types";
+import { EntryBank } from "../components/EntryBank";
 import { ErrorNotice } from "../components/Notice";
 import { PageHeader, plural, Stats } from "../components/PageHeader";
 import { useLoad } from "../components/useLoad";
@@ -131,7 +132,7 @@ function ImportPanel({ replacing, onImported }: { replacing: boolean; onImported
   );
 }
 
-export function ProfilePage() {
+export function ProfilePage({ aiAvailable = false }: { aiAvailable?: boolean }) {
   const status = useLoad(api.profile);
   const [verification, setVerification] = useState<Reproduction | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -154,7 +155,10 @@ export function ProfilePage() {
   return (
     <section>
       <PageHeader step="Step 1 · Source" title="Profile">
-        <p className="lead">Your resume, imported from LaTeX. Everything tailor prints comes from here.</p>
+        <p className="lead">
+          Your resume and everything else you could put on it. Import it from LaTeX, then grow the bank below and edit
+          each bullet's wordings. Everything tailor prints comes from here.
+        </p>
       </PageHeader>
       <ErrorNotice error={status.error ?? error} />
       {profile?.exists && (
@@ -178,6 +182,7 @@ export function ProfilePage() {
           {verification && <ReproductionReport report={verification} />}
         </div>
       )}
+      {profile?.exists && <EntryBank aiAvailable={aiAvailable} onChanged={() => void status.reload()} />}
       {profile && (
         <ImportPanel
           replacing={profile.exists}

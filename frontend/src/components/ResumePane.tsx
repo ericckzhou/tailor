@@ -30,6 +30,7 @@ export function ResumePane({ pdf, fitted, compiling, error }: Props) {
             )}{" "}
             <span className="muted">
               {pdf.options.max_bullets_per_entry ?? "all"} bullets per entry, {pdf.options.max_projects ?? "all"} projects
+              {pdf.options.max_experience != null && `, ${pdf.options.max_experience} jobs`}
             </span>
           </p>
           <PdfFrame blob={pdf.blob} title="Tailored resume preview" />

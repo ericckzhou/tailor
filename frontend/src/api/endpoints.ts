@@ -1,16 +1,20 @@
-import { getJson, postForResponse, postJson } from "./client";
+import { getJson, postForResponse, postJson, putJson } from "./client";
 import type {
+  AiProviderId,
   ApplicationRecord,
+  BankChange,
   BulletResult,
   BulletsResponse,
   CheckResult,
   ImportPreview,
   NewApplication,
+  NewExperience,
+  NewProject,
   PdfPreview,
   ProfileStatus,
   Reproduction,
+  ResumeEdits,
   RewordResponse,
-  Rewordings,
   RewriteStatus,
   SuggestResponse,
   TailorOptions,
@@ -18,10 +22,16 @@ import type {
 } from "./types";
 
 const bullet = (id: string) => `/api/profile/bullets/${encodeURIComponent(id)}`;
+const entryPath = (id: string) => `/api/profile/entries/${encodeURIComponent(id)}`;
 
-/** Adds ``rewordings`` to a request body only when there are any. */
-export function withRewordings<T extends object>(body: T, rewordings: Rewordings | undefined): T & { rewordings?: Rewordings } {
-  return rewordings && Object.keys(rewordings).length > 0 ? { ...body, rewordings } : body;
+const NO_EDITS: ResumeEdits = { rewordings: {}, skills: {} };
+
+/** Adds the one-off ``rewordings`` and ``skills`` to a request body, each only when there are any. */
+export function withEdits<T extends object>(body: T, edits: Partial<ResumeEdits> = {}): T & Partial<ResumeEdits> {
+  const out: T & Partial<ResumeEdits> = { ...body };
+  if (edits.rewordings && Object.keys(edits.rewordings).length > 0) out.rewordings = edits.rewordings;
+  if (edits.skills && Object.keys(edits.skills).length > 0) out.skills = edits.skills;
+  return out;
 }
 
 export const api = {
@@ -41,23 +51,35 @@ export const api = {
     }),
   retire: (bulletId: string, retired: boolean, version: string) =>
     postJson<BulletResult>(`${bullet(bulletId)}/retire`, { retired, profile_version: version }),
+  deleteBullet: (bulletId: string, version: string) =>
+    postJson<BankChange>(`${bullet(bulletId)}/remove`, { profile_version: version }),
+
+  addExperience: (entry: NewExperience, version: string) =>
+    postJson<BankChange>("/api/profile/entries/experience", { ...entry, profile_version: version }),
+  addProject: (entry: NewProject, version: string) =>
+    postJson<BankChange>("/api/profile/entries/projects", { ...entry, profile_version: version }),
+  addBullet: (entryId: string, text: string, version: string) =>
+    postJson<BankChange>(`${entryPath(entryId)}/bullets`, { text, profile_version: version }),
+  removeEntry: (entryId: string, version: string) =>
+    postJson<BankChange>(`${entryPath(entryId)}/remove`, { profile_version: version }),
 
   rewriteStatus: () => getJson<RewriteStatus>("/api/rewrite/status"),
+  setAiProvider: (provider: AiProviderId) => putJson<RewriteStatus>("/api/rewrite/provider", { provider }),
   suggest: (bulletId: string, posting: string | null, count = 3) =>
     postJson<SuggestResponse>("/api/rewrite/suggest", { bullet_id: bulletId, posting, count }),
 
   rewordResume: (posting: string, options: TailorOptions) =>
     postJson<RewordResponse>("/api/rewrite/resume", { posting, options }),
 
-  tailorPreview: (posting: string, options: TailorOptions, rewordings: Rewordings = {}) =>
-    postJson<TailorPreview>("/api/tailor/preview", withRewordings({ posting, options }, rewordings)),
+  tailorPreview: (posting: string, options: TailorOptions, edits: ResumeEdits = NO_EDITS) =>
+    postJson<TailorPreview>("/api/tailor/preview", withEdits({ posting, options }, edits)),
   tailorPdf: async (
     posting: string,
     options: TailorOptions,
     fitOnePage: boolean,
-    rewordings: Rewordings = {},
+    edits: ResumeEdits = NO_EDITS,
   ): Promise<PdfPreview> => {
-    const body = withRewordings({ posting, options, fit_one_page: fitOnePage }, rewordings);
+    const body = withEdits({ posting, options, fit_one_page: fitOnePage }, edits);
     const response = await postForResponse("/api/tailor/pdf", body);
     return {
       blob: await response.blob(),
@@ -68,8 +90,8 @@ export const api = {
   },
 
   applications: () => getJson<{ applications: ApplicationRecord[] }>("/api/applications"),
-  createApplication: (application: NewApplication) =>
-    postJson<ApplicationRecord>("/api/applications", withRewordings(application, application.rewordings)),
+  createApplication: ({ rewordings, skills, ...application }: NewApplication) =>
+    postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills })),
 };
 
 export const links = {

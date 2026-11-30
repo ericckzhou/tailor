@@ -62,6 +62,16 @@ def test_max_projects_drops_least_relevant(resume: Resume) -> None:
     assert "proj.notebook" in result.report.dropped_entries
 
 
+def test_max_experience_keeps_most_relevant_in_date_order(resume: Resume) -> None:
+    jobs = [e.id for e in resume.experience]
+    assert len(jobs) >= 2
+    everything = run(resume, BACKEND, max_experience=len(jobs))
+    assert [e.id for e in everything.resume.experience] == jobs
+    one = run(resume, "Requirements\n- C# and ASP.NET\n", max_experience=1)
+    assert [e.id for e in one.resume.experience] == ["exp.acme-analytics"]
+    assert set(jobs[1:]) <= set(one.report.dropped_entries)
+
+
 def test_max_bullets_per_entry(resume: Resume) -> None:
     result = run(resume, BACKEND, max_bullets_per_entry=1)
     assert [b.id for b in result.resume.experience[0].bullets] == ["b.acme-analytics.1"]
@@ -175,3 +185,22 @@ def test_rewordings_count_toward_relevance_and_dropped_ones_are_not_reported(res
         resume, "Requirements: C#", default_lexicon(), TailorOptions(max_bullets_per_entry=1), rewordings=rewordings
     )
     assert dropped.report.reworded_bullets == ()
+
+
+def test_skill_edits_replace_items_as_given_and_count_toward_coverage(resume: Resume) -> None:
+    posting = "Requirements\n- Kubernetes\n- Docker\n"
+    plain = tailor(resume, posting, default_lexicon())
+    edits = {"skill.tools-cloud": ("Git", "Kubernetes", "Docker"), "skill.unknown": ("Rust",)}
+    result = tailor(resume, posting, default_lexicon(), skills=edits)
+    by_id = {s.id: s.items for s in result.resume.skills}
+    assert by_id["skill.tools-cloud"] == ("Git", "Kubernetes", "Docker")  # kept in the user's order
+    assert by_id["skill.languages"] == ("Python", "TypeScript", "C#", "SQL")
+    assert result.report.edited_skills == ("skill.tools-cloud",)
+    assert plain.report.edited_skills == ()
+    assert result.report.coverage > plain.report.coverage
+
+
+def test_skill_edit_with_no_items_leaves_the_category_out(resume: Resume) -> None:
+    result = tailor(resume, "We value kindness.", default_lexicon(), skills={"skill.databases": ()})
+    assert [s.id for s in result.resume.skills] == ["skill.languages", "skill.frameworks-apis", "skill.tools-cloud"]
+    assert result.report.edited_skills == ("skill.databases",)

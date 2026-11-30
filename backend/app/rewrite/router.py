@@ -11,6 +11,7 @@ from app.lexicon import default_lexicon
 from app.models.resume import ID_PATTERN
 from app.profile.store import ProfileStore
 from app.profile.variants import BulletNotFound, find_bullet
+from app.rewrite.choice import AiChoice, Choice, ChoiceUnavailable
 from app.rewrite.provider import Rewriter, RewriterError
 from app.rewrite.resume import reword_resume
 from app.rewrite.service import MAX_SUGGESTIONS, suggest_rewrites
@@ -38,11 +39,21 @@ class ResumeBody(BaseModel):
     options: TailorOptions = TailorOptions()
 
 
-_AI_OFF = "AI rewording is off: install and log in to Claude Code, or set ANTHROPIC_API_KEY"
+class ProviderBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Choice
+
+
+_AI_OFF = "AI rewording is off: choose Claude or a local model in the top right"
+
+
+def _ai(request: Request) -> AiChoice:
+    return request.app.state.ai
 
 
 def _rewriter(request: Request) -> Rewriter | None:
-    return request.app.state.rewriter
+    return _ai(request).current()
 
 
 def _required_rewriter(request: Request) -> Rewriter:
@@ -54,8 +65,18 @@ def _required_rewriter(request: Request) -> Rewriter:
 
 @router.get("/status")
 def rewrite_status(request: Request) -> dict:
-    rewriter = _rewriter(request)
-    return {"available": rewriter is not None, "model": rewriter.model if rewriter else None}
+    """Which AI rewords now, and whether Claude and the local model are each usable."""
+    return _ai(request).status()
+
+
+@router.put("/provider")
+def choose_provider(body: ProviderBody, request: Request) -> dict:
+    """Switch rewording between Claude and the local model; saved for the next start."""
+    try:
+        _ai(request).select(body.provider)
+    except ChoiceUnavailable as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    return _ai(request).status()
 
 
 @router.post("/suggest")
@@ -80,7 +101,7 @@ def suggest(body: SuggestBody, request: Request) -> dict:
 
 @router.post("/resume")
 def reword_tailored_resume(body: ResumeBody, request: Request) -> dict:
-    """Claude's rewording of every bullet the posting's tailoring keeps, each fact-checked."""
+    """The chosen AI's rewording of every bullet the posting's tailoring keeps, each fact-checked."""
     rewriter = _required_rewriter(request)
     store: ProfileStore = request.app.state.store
     resume = store.load()

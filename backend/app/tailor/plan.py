@@ -3,17 +3,19 @@
 What changes:
 * each bullet shows its best-matching approved wording that passes fact-check;
 * bullets within an entry, and projects, are ordered by relevance (ties keep
-  the original order); optional limits drop the least relevant;
-* skills that the posting asks for move to the front of their category.
+  the original order); optional limits drop the least relevant bullets,
+  projects and experience entries (kept experience stays in date order);
+* skills that the posting asks for move to the front of their category,
+  unless the user edited that category's skills for this resume.
 
-What never changes: experience and education order, any text, any claim.
+What never changes: the order of experience and education, any text, any claim.
 Every wording on the page is either user/import-approved and fact-checked,
 or listed in the report as unverified.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -43,6 +45,7 @@ class TailorOptions(BaseModel):
 
     max_bullets_per_entry: int | None = Field(default=None, ge=1, le=20)
     max_projects: int | None = Field(default=None, ge=0, le=20)
+    max_experience: int | None = Field(default=None, ge=1, le=20)
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,7 @@ class TailorReport:
     rejected_variants: tuple[RejectedVariant, ...]
     unverified_bullets: tuple[str, ...]  # no approved, fact-checked wording; first wording used as-is
     reworded_bullets: tuple[str, ...] = ()  # on the page with a one-off rewording (e.g. Claude's)
+    edited_skills: tuple[str, ...] = ()  # skill categories the user edited for this resume
 
 
 @dataclass(frozen=True)
@@ -87,12 +91,19 @@ class _Scored:
 
 class _Tailor:
     def __init__(
-        self, posting: Posting, lexicon: Lexicon, options: TailorOptions, rewordings: Mapping[str, str]
+        self,
+        posting: Posting,
+        lexicon: Lexicon,
+        options: TailorOptions,
+        rewordings: Mapping[str, str],
+        skill_edits: Mapping[str, Sequence[str]],
     ) -> None:
         self.posting = posting
         self.lexicon = lexicon
         self.options = options
         self.rewordings = rewordings
+        self.skill_edits = skill_edits
+        self.edited_skills: list[str] = []
         self.reworded: list[str] = []
         self.rejected: list[RejectedVariant] = []
         self.unverified: list[str] = []
@@ -146,9 +157,18 @@ class _Tailor:
         self.dropped_bullets += [s.bullet.id for s in dropped]
         return tuple(s.bullet for s in kept), sum(s.score for s in kept)
 
-    def experience(self, entry: Experience) -> Experience:
-        bullets, _ = self.bullets(entry.bullets)
-        return entry.model_copy(update={"bullets": bullets})
+    def experience(self, entries: tuple[Experience, ...]) -> tuple[Experience, ...]:
+        """Tailor each entry; over the limit, drop the least relevant but keep date order."""
+        scored: list[tuple[float, int, Experience]] = []
+        for index, entry in enumerate(entries):
+            bullets, score = self.bullets(entry.bullets)
+            scored.append((score, index, entry.model_copy(update={"bullets": bullets})))
+        limit = self.options.max_experience
+        if limit is None or limit >= len(scored):
+            return tuple(e for _, _, e in scored)
+        ranked = sorted(scored, key=lambda s: (-s[0], s[1]))
+        self.dropped_entries += [e.id for _, _, e in ranked[limit:]]
+        return tuple(e for _, _, e in sorted(ranked[:limit], key=lambda s: s[1]))
 
     def projects(self, projects: tuple[Project, ...]) -> tuple[Project, ...]:
         scored: list[tuple[float, int, Project]] = []
@@ -163,9 +183,19 @@ class _Tailor:
             ranked = ranked[:limit]
         return tuple(ranked)
 
-    def skills(self, category: SkillCategory) -> SkillCategory:
-        order = sorted(enumerate(category.items), key=lambda p: (-self.text_score(p[1]), p[0]))
-        return category.model_copy(update={"items": tuple(item for _, item in order)})
+    def skills(self, categories: tuple[SkillCategory, ...]) -> tuple[SkillCategory, ...]:
+        """Matched skills first; a category the user edited for this job keeps their items and order."""
+        kept: list[SkillCategory] = []
+        for category in categories:
+            if category.id in self.skill_edits:
+                self.edited_skills.append(category.id)
+                items = tuple(self.skill_edits[category.id])
+            else:
+                order = sorted(enumerate(category.items), key=lambda p: (-self.text_score(p[1]), p[0]))
+                items = tuple(item for _, item in order)
+            if items:  # an edit that removes every item leaves the category out
+                kept.append(category.model_copy(update={"items": items}))
+        return tuple(kept)
 
 
 def _evidence(resume: Resume, lexicon: Lexicon) -> dict[str, list[str]]:
@@ -203,6 +233,7 @@ def _report(resume: Resume, posting: Posting, lexicon: Lexicon, state: _Tailor) 
         rejected_variants=tuple(state.rejected),
         unverified_bullets=tuple(state.unverified),
         reworded_bullets=tuple(b.id for b in resume.all_bullets() if b.id in state.reworded),
+        edited_skills=tuple(state.edited_skills),
     )
 
 
@@ -213,16 +244,19 @@ def tailor(
     options: TailorOptions | None = None,
     *,
     rewordings: Mapping[str, str] | None = None,
+    skills: Mapping[str, Sequence[str]] | None = None,
 ) -> TailorResult:
     """Tailor ``resume`` to a posting. ``rewordings`` (bullet id -> wording) are
-    used in place of the approved wordings when they pass fact-check."""
+    used in place of the approved wordings when they pass fact-check.
+    ``skills`` (category id -> items) are the user's own skill lists for this
+    resume, used as given; unknown categories are ignored."""
     posting = analyze_posting(posting_text, lexicon)
-    state = _Tailor(posting, lexicon, options or TailorOptions(), rewordings or {})
+    state = _Tailor(posting, lexicon, options or TailorOptions(), rewordings or {}, skills or {})
     tailored = resume.model_copy(
         update={
-            "experience": tuple(state.experience(e) for e in resume.experience),
+            "experience": state.experience(resume.experience),
             "projects": state.projects(resume.projects),
-            "skills": tuple(state.skills(c) for c in resume.skills),
+            "skills": state.skills(resume.skills),
         }
     )
     # Re-validate: the tailored resume must satisfy every schema invariant.

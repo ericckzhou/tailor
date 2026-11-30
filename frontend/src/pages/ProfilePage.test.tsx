@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { VERSION } from "../test/fixtures";
+import { bank, VERSION } from "../test/fixtures";
 import { mockApi } from "../test/mockApi";
 import { ProfilePage } from "./ProfilePage";
 
@@ -60,10 +60,21 @@ describe("ProfilePage", () => {
     mockApi({
       "GET /api/profile": { body: { exists: true, summary, profile_version: VERSION } },
       "GET /api/profile/verify": { status: 404, body: { detail: "the original LaTeX source is missing" } },
+      "GET /api/profile/bullets": { body: bank },
     });
     const user = userEvent.setup();
     render(<ProfilePage />);
     await user.click(await screen.findByRole("button", { name: "Verify against original" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("the original LaTeX source is missing");
+  });
+
+  it("shows the experience and project bank for an imported profile", async () => {
+    mockApi({
+      "GET /api/profile": { body: { exists: true, summary, profile_version: VERSION } },
+      "GET /api/profile/bullets": { body: bank },
+    });
+    render(<ProfilePage />);
+    expect(await screen.findByRole("region", { name: "Experience and project bank" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Edit wordings" })).toBeInTheDocument();
   });
 });

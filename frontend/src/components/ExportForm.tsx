@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
-import type { ApplicationRecord, Rewordings, TailorOptions } from "../api/types";
+import type { ApplicationRecord, ResumeEdits, TailorOptions } from "../api/types";
 import { ErrorNotice } from "./Notice";
 
 export function today(): string {
@@ -14,8 +14,8 @@ interface Props {
   posting: string;
   options: TailorOptions;
   fitOnePage: boolean;
-  /** One-off wordings (Claude's) used on this resume. */
-  rewordings?: Rewordings;
+  /** One-off wordings and skills (Claude's or the user's edits) used on this resume. */
+  edits?: ResumeEdits;
   company: string;
   role: string;
   onCompanyChange: (value: string) => void;
@@ -27,7 +27,7 @@ interface Props {
 
 /** Archive this tailored resume as an application and offer the PDF to send. */
 export function ExportForm(props: Props) {
-  const { posting, options, fitOnePage, rewordings, company, role, onCompanyChange, onRoleChange, guessed, onCreated } = props;
+  const { posting, options, fitOnePage, edits, company, role, onCompanyChange, onRoleChange, guessed, onCreated } = props;
   const [date, setDate] = useState(today());
   const [jobUrl, setJobUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,7 +47,8 @@ export function ExportForm(props: Props) {
         posting,
         options,
         fit_one_page: fitOnePage,
-        rewordings,
+        rewordings: edits?.rewordings,
+        skills: edits?.skills,
       });
       setRecord(created);
       onCreated?.(created);

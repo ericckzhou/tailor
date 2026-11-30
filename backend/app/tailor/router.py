@@ -18,6 +18,7 @@ from app.tailor.job import guess_job
 from app.tailor.plan import TailorOptions, tailor
 from app.tailor.posting import MAX_POSTING_CHARS
 from app.tailor.rewordings import Rewordings
+from app.tailor.skill_edits import SkillEdits
 
 __all__ = ["router"]
 
@@ -30,6 +31,7 @@ class PreviewRequest(BaseModel):
     posting: str = Field(min_length=1, max_length=MAX_POSTING_CHARS)
     options: TailorOptions = TailorOptions()
     rewordings: Rewordings = {}
+    skills: SkillEdits = {}
 
 
 class PdfRequest(PreviewRequest):
@@ -56,13 +58,25 @@ def _profile(request: Request) -> Resume:
 
 @router.post("/preview")
 def preview(body: PreviewRequest, request: Request) -> dict:
+    """The tailored content and its match report.
+
+    With ``rewordings``, ``baseline_coverage`` is the coverage the same limits
+    and skills give with the user's saved wordings, so the two can be compared.
+    """
     resume = _profile(request)
-    result = tailor(resume, body.posting, default_lexicon(), body.options, rewordings=body.rewordings)
+    lexicon = default_lexicon()
+    result = tailor(resume, body.posting, lexicon, body.options, rewordings=body.rewordings, skills=body.skills)
+    baseline = (
+        tailor(resume, body.posting, lexicon, body.options, skills=body.skills).report.coverage
+        if body.rewordings
+        else None
+    )
     return {
         "profile_version": profile_version(resume),
         "entries": _entries(result.resume),
         "skills": [{"id": c.id, "label": c.label, "items": list(c.items)} for c in result.resume.skills],
         "report": asdict(result.report),
+        "baseline_coverage": baseline,
         "job": asdict(guess_job(body.posting)),
     }
 
@@ -82,7 +96,7 @@ def preview_pdf(body: PdfRequest, request: Request) -> Response:
     try:
         fit = tailor_to_fit(
             resume, body.posting, default_lexicon(), body.options, compiler,
-            max_pages=max_pages, rewordings=body.rewordings,
+            max_pages=max_pages, rewordings=body.rewordings, skills=body.skills,
         )  # fmt: skip
     except CompileError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc

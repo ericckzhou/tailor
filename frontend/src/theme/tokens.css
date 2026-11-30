@@ -1,0 +1,114 @@
+/* Tailor theme tokens: a bespoke-workshop palette.
+   Navy carries action, brass marks the one thing that matters on a screen,
+   warm linen grounds the page. Sage, brick and amber are reserved for
+   fact-check and fit state. Every text/background pair here is >= 4.5:1. */
+
+:root {
+  /* ground */
+  --paper: #f6f4ef;
+  --surface: #ffffff;
+  --sunken: #f0ede6;
+  --hover: #f3f0e9;
+
+  /* text */
+  --ink: #17202e;
+  --muted: #545c6b;
+  --faint: #646b78;
+
+  /* rules */
+  --line: #e3dfd5;
+  --line-strong: #d1ccbf;
+  --line-faint: #edeae2;
+
+  /* navy: action */
+  --accent: #1f3a5f;
+  --accent-hover: #172d4a;
+  --accent-soft: #e7ecf3;
+  --on-accent: #ffffff;
+
+  /* brass: emphasis */
+  --brass: #b08544;
+  --brass-text: #83602a;
+  --brass-soft: #f4ead8;
+
+  /* state */
+  --pos: #2d6a49;
+  --pos-soft: #e5efe8;
+  --neg: #9e3b30;
+  --neg-soft: #f7e7e3;
+  --warn: #80520d;
+  --warn-soft: #f8eed9;
+
+  /* depth */
+  --shadow-card: 0 1px 2px rgba(23, 32, 46, 0.05), 0 4px 12px -6px rgba(23, 32, 46, 0.08);
+  --shadow-raised: 0 2px 4px rgba(23, 32, 46, 0.06), 0 12px 28px -12px rgba(23, 32, 46, 0.18);
+  --shadow-btn: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(23, 32, 46, 0.08);
+  --shadow-primary: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 2px rgba(23, 32, 46, 0.24);
+  --ring: 0 0 0 3px rgba(31, 58, 95, 0.2);
+
+  /* shape */
+  --r-card: 12px;
+  --r-control: 8px;
+  --r-item: 6px;
+
+  /* type */
+  --sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --serif: "Source Serif 4 Variable", "Iowan Old Style", Charter, Georgia, serif;
+
+  font-family: var(--sans);
+  font-feature-settings: "cv11", "ss01";
+  color: var(--ink);
+  background: var(--paper);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0e131b;
+    --surface: #151c27;
+    --sunken: #111720;
+    --hover: #1b2433;
+
+    --ink: #ebe7df;
+    --muted: #a7aebb;
+    --faint: #8a92a1;
+
+    --line: #243042;
+    --line-strong: #324056;
+    --line-faint: #1b2432;
+
+    --accent: #9db8de;
+    --accent-hover: #b6cbe8;
+    --accent-soft: #1b2a40;
+    --on-accent: #0d1522;
+
+    --brass: #c99d58;
+    --brass-text: #d6ae6b;
+    --brass-soft: #2c2416;
+
+    --pos: #7cc39c;
+    --pos-soft: #16291f;
+    --neg: #eb9a8c;
+    --neg-soft: #34201c;
+    --warn: #ddb062;
+    --warn-soft: #2e2513;
+
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-raised: 0 2px 4px rgba(0, 0, 0, 0.35), 0 12px 28px -12px rgba(0, 0, 0, 0.6);
+    --shadow-btn: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-primary: 0 1px 2px rgba(0, 0, 0, 0.45);
+    --ring: 0 0 0 3px rgba(157, 184, 222, 0.3);
+  }
+}
+
+body { background: var(--paper); }
+::selection { background: var(--brass-soft); color: var(--ink); }
+
+/* Display type: serif for titles, so pages read like a tailor's label. */
+.page-title, .profile-name, .brand-name, .coverage-figure, .empty h3 {
+  font-family: var(--serif);
+}
+.page-title { font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -0.01em; }
+.profile-name { font-size: 21px; line-height: 28px; font-weight: 600; }
+h2 { letter-spacing: -0.005em; }
+h3 { letter-spacing: -0.003em; }
+.eyebrow { color: var(--brass-text); letter-spacing: 0.1em; }

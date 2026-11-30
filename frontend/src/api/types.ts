@@ -40,9 +40,44 @@ export interface Entry<B> {
   bullets: B[];
 }
 
+export interface DateRange {
+  start: string; // YYYY-MM
+  end: string; // YYYY-MM or "present"
+}
+
+/** An experience or project in the bank, with every bullet and its wordings. */
+export interface BankEntry extends Entry<BulletView> {
+  dates: DateRange;
+  location: string | null;
+  url: string | null;
+  tech: string[];
+}
+
 export interface BulletsResponse {
   profile_version: string;
-  entries: Entry<BulletView>[];
+  entries: BankEntry[];
+}
+
+export interface BankChange extends BulletsResponse {
+  created_id?: string;
+}
+
+interface NewEntryBase {
+  start: string;
+  end: string;
+  bullets: string[];
+}
+
+export interface NewExperience extends NewEntryBase {
+  title: string;
+  company: string;
+  location: string;
+}
+
+export interface NewProject extends NewEntryBase {
+  name: string;
+  url: string | null;
+  tech: string[];
 }
 
 export interface BulletResult {
@@ -81,6 +116,7 @@ export interface ImportPreview {
 export interface TailorOptions {
   max_bullets_per_entry: number | null;
   max_projects: number | null;
+  max_experience?: number | null;
 }
 
 export interface TermMatch {
@@ -98,12 +134,23 @@ export interface TailorReport {
   dropped_bullets: string[];
   rejected_variants: { bullet_id: string; variant_id: string; violations: Violation[] }[];
   unverified_bullets: string[];
-  /** Bullets on the page that use a one-off rewording (Claude's) instead of an approved one. */
+  /** Bullets on the page that use a one-off rewording (Claude's or the user's edit) instead of an approved one. */
   reworded_bullets: string[];
+  /** Skill categories the user edited for this resume. */
+  edited_skills: string[];
 }
 
 /** Bullet id -> wording used for this tailored resume only; never saved to the profile. */
 export type Rewordings = Record<string, string>;
+
+/** Skill category id -> the skills to list on this tailored resume only; [] leaves the category out. */
+export type SkillEdits = Record<string, string[]>;
+
+/** Everything changed for this one tailored resume, on top of the profile. */
+export interface ResumeEdits {
+  rewordings: Rewordings;
+  skills: SkillEdits;
+}
 
 /** Claude's rewording of one bullet, fact-checked against that bullet. */
 export interface Reworded {
@@ -137,6 +184,8 @@ export interface TailorPreview {
   entries: Entry<TailoredBullet>[];
   skills: { id: string; label: string; items: string[] }[];
   report: TailorReport;
+  /** Coverage with the user's own wordings, when one-off wordings were sent; null otherwise. */
+  baseline_coverage: number | null;
   job: JobGuess;
 }
 
@@ -160,9 +209,21 @@ export interface SuggestResponse {
   suggestions: Suggestion[];
 }
 
+export type AiProviderId = "claude" | "local";
+
+export interface AiProvider {
+  id: AiProviderId;
+  label: string;
+  available: boolean;
+  model: string | null;
+}
+
 export interface RewriteStatus {
   available: boolean;
   model: string | null;
+  /** Which AI rewords now; null when none is configured. */
+  provider: AiProviderId | null;
+  providers: AiProvider[];
 }
 
 export interface ApplicationRecord {
@@ -189,4 +250,5 @@ export interface NewApplication {
   options: TailorOptions | null;
   fit_one_page: boolean;
   rewordings?: Rewordings;
+  skills?: SkillEdits;
 }

@@ -2,6 +2,7 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from helpers.pdf import make_pdf
 
 from app.core.config import Settings
 from app.latex.importer import import_resume
@@ -105,10 +106,76 @@ def test_preview_uses_fact_checked_rewordings(client: TestClient) -> None:
     assert body["report"]["reworded_bullets"] == ["b.acme-analytics.1"]
 
 
+def test_preview_scores_own_wordings_for_comparison(client: TestClient) -> None:
+    plain = client.post("/api/tailor/preview", json={"posting": POSTING}, headers=UI).json()
+    assert plain["baseline_coverage"] is None
+    reworded = client.post(
+        "/api/tailor/preview",
+        json={"posting": POSTING, "rewordings": {"b.acme-analytics.1": AI_A1}},
+        headers=UI,
+    ).json()
+    assert reworded["baseline_coverage"] == plain["report"]["coverage"]
+
+
 @pytest.mark.parametrize(
     "rewordings",
     [{"B.Bad Id": "x"}, {"b.acme-analytics.1": "   "}, {"b.acme-analytics.1": "x" * 601}, {f"b.x{i}": "x" for i in range(61)}],
 )
 def test_preview_rejects_malformed_rewordings(client: TestClient, rewordings: dict) -> None:
     response = client.post("/api/tailor/preview", json={"posting": POSTING, "rewordings": rewordings}, headers=UI)
+    assert response.status_code == 422
+
+
+SKILLS = {"skill.tools-cloud": ["Kubernetes", "Docker"]}
+
+
+def test_preview_uses_skill_edits(client: TestClient) -> None:
+    plain = client.post("/api/tailor/preview", json={"posting": POSTING}, headers=UI).json()
+    body = client.post("/api/tailor/preview", json={"posting": POSTING, "skills": SKILLS}, headers=UI).json()
+    tools = next(s for s in body["skills"] if s["id"] == "skill.tools-cloud")
+    assert tools["items"] == ["Kubernetes", "Docker"]
+    assert body["report"]["edited_skills"] == ["skill.tools-cloud"]
+    assert "Kubernetes" in [m["term"] for m in body["report"]["matched"]]
+    assert body["report"]["coverage"] > plain["report"]["coverage"]
+    assert body["baseline_coverage"] is None
+
+
+def test_baseline_keeps_skill_edits_and_drops_only_rewordings(client: TestClient) -> None:
+    edited = client.post("/api/tailor/preview", json={"posting": POSTING, "skills": SKILLS}, headers=UI).json()
+    both = client.post(
+        "/api/tailor/preview",
+        json={"posting": POSTING, "skills": SKILLS, "rewordings": {"b.acme-analytics.1": AI_A1}},
+        headers=UI,
+    ).json()
+    assert both["baseline_coverage"] == edited["report"]["coverage"]
+
+
+def test_pdf_uses_skill_edits(home, sample_tex: str) -> None:
+    ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-11-30"))
+    seen: list[str] = []
+
+    def compiler(tex: str) -> bytes:
+        seen.append(tex)
+        return make_pdf(["resume"])
+
+    app = create_app(Settings(home=home, port=PORT), compiler=compiler)
+    client = TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
+    body = {"posting": POSTING, "skills": {"skill.tools-cloud": ["Kubernetes", "Docker"]}}
+    assert client.post("/api/tailor/pdf", json=body, headers=UI).status_code == 200
+    assert "Kubernetes, Docker" in seen[-1]
+
+
+@pytest.mark.parametrize(
+    "skills",
+    [
+        {"Bad Id": ["x"]},
+        {"skill.tools-cloud": ["  "]},
+        {"skill.tools-cloud": ["Docker, Git"]},
+        {"skill.tools-cloud": ["x" * 81]},
+        {"skill.tools-cloud": ["**Docker"]},
+        {"skill.tools-cloud": ["x"] * 41},
+    ],
+)
+def test_preview_rejects_malformed_skill_edits(client: TestClient, skills: dict) -> None:
+    response = client.post("/api/tailor/preview", json={"posting": POSTING, "skills": skills}, headers=UI)
     assert response.status_code == 422

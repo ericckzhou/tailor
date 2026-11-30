@@ -13,8 +13,11 @@ from app.export.archive import ApplicationArchive
 from app.export.router import router as export_router
 from app.latex.compile import find_compiler
 from app.profile.editing import router as editing_router
+from app.profile.entries_router import router as entries_router
 from app.profile.router import router as profile_router
 from app.profile.store import ProfileCorruptError, ProfileStore
+from app.rewrite.choice import AiChoice, initial_choice, load_saved
+from app.rewrite.local import LocalRewriter
 from app.rewrite.provider import Rewriter, find_rewriter
 from app.rewrite.router import router as rewrite_router
 from app.tailor.router import router as tailor_router
@@ -41,12 +44,15 @@ def create_app(
     settings: Settings | None = None,
     compiler: Compiler | None | object = _DEFAULT,
     rewriter: Rewriter | None | object = _DEFAULT,
+    local: Rewriter | None | object = _DEFAULT,
 ) -> FastAPI:
     """Build the app.
 
     ``compiler=None`` disables PDF checks; omit it to auto-detect pdflatex.
-    ``rewriter=None`` disables AI rewording; omit it to pick one from settings
-    (Anthropic API key, else a logged-in Claude Code CLI).
+    ``rewriter`` is the Claude backend: ``None`` disables it; omit it to pick
+    one from settings (Anthropic API key, else a logged-in Claude Code CLI).
+    ``local`` is the local-model backend: omit it to use the configured
+    OpenAI-compatible server, unless ``rewriter`` was given (then it is off).
     """
     settings = settings or Settings.from_env()
     app = FastAPI(title="tailor", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
@@ -54,7 +60,7 @@ def create_app(
     app.state.store = ProfileStore(settings.home)
     app.state.applications = ApplicationArchive(settings.home)
     app.state.compiler = find_compiler() if compiler is _DEFAULT else compiler
-    app.state.rewriter = find_rewriter(settings.ai_provider, settings.ai_model) if rewriter is _DEFAULT else rewriter
+    app.state.ai = _ai_choice(settings, rewriter, local)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -73,6 +79,7 @@ def create_app(
 
     app.include_router(profile_router)
     app.include_router(editing_router)
+    app.include_router(entries_router)
     app.include_router(export_router)
     app.include_router(tailor_router)
     app.include_router(rewrite_router)
@@ -82,6 +89,22 @@ def create_app(
     # Added last so it runs first, before any routing or body parsing.
     app.add_middleware(GuardMiddleware, policy=GuardPolicy.for_port(settings.port, dev=settings.dev))
     return app
+
+
+def _ai_choice(settings: Settings, rewriter: object, local: object) -> AiChoice:
+    provider = settings.ai_provider
+    claude_given = rewriter is not _DEFAULT
+    if not claude_given:
+        claude_provider = provider if provider in ("anthropic", "claude-code", "off") else "auto"
+        rewriter = find_rewriter(claude_provider, settings.ai_model)  # type: ignore[arg-type]
+    if local is _DEFAULT:
+        # Tests that inject a Claude backend never reach for a real local server.
+        configured = provider != "off" and not claude_given
+        local = LocalRewriter(settings.local_llm_url, settings.local_llm_model) if configured else None
+    claude: Rewriter | None = rewriter  # type: ignore[assignment]
+    local_rewriter: Rewriter | None = local  # type: ignore[assignment]
+    active = initial_choice(provider, load_saved(settings.home), claude, local_rewriter)
+    return AiChoice(claude, local_rewriter, active, home=settings.home)
 
 
 def main() -> None:

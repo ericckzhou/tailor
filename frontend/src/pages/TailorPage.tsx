@@ -1,7 +1,19 @@
 import { useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
-import type { JobGuess, PdfPreview, Reworded, RewordResponse, Rewordings, TailorOptions, TailorPreview } from "../api/types";
+import type {
+  JobGuess,
+  PdfPreview,
+  ResumeEdits,
+  Reworded,
+  RewordResponse,
+  Rewordings,
+  SkillEdits,
+  TailorOptions,
+  TailorPreview,
+  TailorReport,
+} from "../api/types";
+import { useAiName } from "../components/aiContext";
 import { ExportForm } from "../components/ExportForm";
 import { ErrorNotice } from "../components/Notice";
 import { ResumePane } from "../components/ResumePane";
@@ -35,18 +47,49 @@ export function typeInto(value: string): Guessable {
   return { value, typed: value.trim() !== "" };
 }
 
-/** Claude's fact-checked wordings, minus the bullets the user switched back to their own. */
+/** The AI's fact-checked wordings, minus the bullets the user switched back to their own. */
 export function activeRewordings(ai: RewordResponse | null, declined: ReadonlySet<string>): Rewordings {
   if (!ai) return {};
   return Object.fromEntries(ai.rewordings.filter((r) => r.ok && !declined.has(r.bullet_id)).map((r) => [r.bullet_id, r.text]));
 }
 
-type Busy = "reword" | "tailor" | "pdf";
+/** What this resume uses on top of the profile: the AI's wordings, overridden by the user's own edits. */
+export function combineEdits(
+  ai: RewordResponse | null,
+  declined: ReadonlySet<string>,
+  bulletEdits: Rewordings,
+  skills: SkillEdits,
+): ResumeEdits {
+  return { rewordings: { ...activeRewordings(ai, declined), ...bulletEdits }, skills };
+}
+
+const NO_EDITS: ResumeEdits = { rewordings: {}, skills: {} };
+
+export function sameLimits(a: TailorOptions, b: TailorOptions): boolean {
+  return (a.max_bullets_per_entry ?? null) === (b.max_bullets_per_entry ?? null) && (a.max_projects ?? null) === (b.max_projects ?? null);
+}
+
+/** How well the resume on the page matches the posting. */
+export interface Score {
+  report: TailorReport;
+  baseline: number | null;
+}
+
+const scoreOf = (preview: TailorPreview): Score => ({ report: preview.report, baseline: preview.baseline_coverage ?? null });
+
+/** The settings the current resume and score were built with. */
+interface Built {
+  options: TailorOptions;
+  fitOnePage: boolean;
+}
+
+type Busy = "reword" | "tailor" | "pdf" | "score";
 
 const BUSY_LABEL: Record<Busy, string> = {
-  reword: "Claude is rewording…",
+  reword: "Rewording…",
   tailor: "Tailoring…",
   pdf: "Compiling PDF…",
+  score: "Scoring…",
 };
 
 function AiSummary({ ai }: { ai: RewordResponse }) {
@@ -55,26 +98,35 @@ function AiSummary({ ai }: { ai: RewordResponse }) {
   const rejected = ai.rewordings.length - ok - unchanged;
   return (
     <p className="notice notice-info">
-      Claude ({ai.model}) reworded {ok} of {ai.rewordings.length} bullets.
+      {ai.model} reworded {ok} of {ai.rewordings.length} bullets.
       {unchanged > 0 && ` ${unchanged} left as they were.`}
-      {rejected > 0 && ` ${rejected} kept your wording because Claude's version didn't pass the fact-check.`} These
+      {rejected > 0 && ` ${rejected} kept your wording because the AI version didn't pass the fact-check.`} These
       wordings are used for this resume only; save any you like to your wordings.
     </p>
   );
 }
 
 export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
+  const aiName = useAiName(true);
+  const aiNameInline = useAiName();
   const [posting, setPosting] = useState("");
   const [maxBullets, setMaxBullets] = useState("");
   const [maxProjects, setMaxProjects] = useState("");
   const [fitOnePage, setFitOnePage] = useState(true);
   const [rewordAll, setRewordAll] = useState(false);
   const [preview, setPreview] = useState<TailorPreview | null>(null);
+  const [score, setScore] = useState<Score | null>(null);
+  const [built, setBuilt] = useState<Built | null>(null);
   const [pdf, setPdf] = useState<{ preview: PdfPreview; fitted: boolean } | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [ai, setAi] = useState<RewordResponse | null>(null);
   const [declined, setDeclined] = useState<ReadonlySet<string>>(NONE);
-  const [applied, setApplied] = useState<Rewordings>({});
+  // The user's own edits for this job: bullet id -> wording, skill category id -> skills.
+  const [bulletEdits, setBulletEdits] = useState<Rewordings>({});
+  const [skillEdits, setSkillEdits] = useState<SkillEdits>({});
+  // Every skill category's label seen so far, so a category edited down to nothing can still be shown.
+  const [skillLabels, setSkillLabels] = useState<Readonly<Record<string, string>>>({});
+  const [applied, setApplied] = useState<ResumeEdits>(NO_EDITS);
   const [busy, setBusy] = useState<Busy | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [company, setCompany] = useState<Guessable>(EMPTY);
@@ -92,32 +144,68 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setRole((field) => applyGuess(field, job.role));
   };
 
-  /** Tailor with ``rewordings`` and compile the PDF, unless run ``id`` is superseded. */
-  const build = async (id: number, rewordings: Rewordings) => {
+  /**
+   * Tailor with ``edits``, compile the PDF and score it, unless run ``id`` is superseded.
+   * When fitting one page tightened the limits, the score is redone with them, so it covers
+   * exactly what the PDF holds.
+   */
+  const build = async (id: number, edits: ResumeEdits) => {
     const current = () => run.current === id;
     setBusy("tailor");
     setPdfError(null);
     try {
-      const next = await api.tailorPreview(posting, options, rewordings);
+      const next = await api.tailorPreview(posting, options, edits);
       if (!current()) return;
       setPreview(next);
-      setApplied(rewordings);
+      setScore(scoreOf(next));
+      setApplied(edits);
+      setBuilt({ options, fitOnePage });
+      setSkillLabels((labels) => ({ ...labels, ...Object.fromEntries(next.skills.map((c) => [c.id, c.label])) }));
       autofill(next.job);
-    } catch (err) {
-      if (current()) {
-        setError(errorMessage(err));
-        setBusy(null);
+
+      setBusy("pdf");
+      let compiled: PdfPreview;
+      try {
+        compiled = await api.tailorPdf(posting, options, fitOnePage, edits);
+      } catch (err) {
+        if (current()) setPdfError(errorMessage(err));
+        return;
       }
-      return;
-    }
-    setBusy("pdf");
-    try {
-      const compiled = await api.tailorPdf(posting, options, fitOnePage, rewordings);
-      if (current()) setPdf({ preview: compiled, fitted: fitOnePage });
+      if (!current()) return;
+      setPdf({ preview: compiled, fitted: fitOnePage });
+      if (sameLimits(compiled.options, options)) return;
+
+      setBusy("score");
+      const onPage = await api.tailorPreview(posting, compiled.options, edits);
+      if (current()) setScore(scoreOf(onPage));
     } catch (err) {
-      if (current()) setPdfError(errorMessage(err));
+      if (current()) setError(errorMessage(err));
     } finally {
       if (current()) setBusy(null);
+    }
+  };
+
+  /** Rebuild and score the resume with the current limits and wordings; the AI isn't asked again. */
+  const rescore = () => {
+    setError(null);
+    void build(++run.current, applied);
+  };
+
+  /**
+   * The chosen AI's rewording of every bullet the limits keep, or null when it failed (``failure`` is
+   * shown) or run ``id`` was superseded.
+   */
+  const askAi = async (id: number, failure: string): Promise<RewordResponse | null> => {
+    setBusy("reword");
+    try {
+      const response = await api.rewordResume(posting, options);
+      if (run.current !== id) return null;
+      setAi(response);
+      setDeclined(NONE);
+      return response;
+    } catch (err) {
+      if (run.current === id) setError(`${failure}: ${errorMessage(err)}`);
+      return null;
     }
   };
 
@@ -125,23 +213,23 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     const id = ++run.current;
     setError(null);
     setDeclined(NONE);
-    let rewordings: Rewordings = {};
+    let response: RewordResponse | null = null;
     if (rewordAll && aiAvailable) {
-      setBusy("reword");
-      try {
-        const response = await api.rewordResume(posting, options);
-        if (run.current !== id) return;
-        setAi(response);
-        rewordings = activeRewordings(response, NONE);
-      } catch (err) {
-        if (run.current !== id) return;
-        setAi(null);
-        setError(`Claude couldn't reword the resume, so your own wordings are used: ${errorMessage(err)}`);
-      }
-    } else {
-      setAi(null);
+      response = await askAi(id, `${aiName} couldn't reword the resume, so your own wordings are used`);
     }
-    await build(id, rewordings);
+    if (run.current !== id) return;
+    if (!response) setAi(null);
+    await build(id, combineEdits(response, NONE, bulletEdits, skillEdits));
+  };
+
+  /** Reword every bullet on the page in one request; bullets the user edited keep their edit. */
+  const rewordForJob = async () => {
+    const id = ++run.current;
+    setError(null);
+    const response = await askAi(id, `${aiName} couldn't reword the resume; nothing was changed`);
+    if (run.current !== id) return;
+    if (response) await build(id, combineEdits(response, NONE, bulletEdits, skillEdits));
+    else setBusy(null);
   };
 
   const useAi = (bulletId: string, use: boolean) => {
@@ -149,22 +237,41 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     if (use) next.delete(bulletId);
     else next.add(bulletId);
     setDeclined(next);
-    void build(++run.current, activeRewordings(ai, next));
+    void build(++run.current, combineEdits(ai, next, bulletEdits, skillEdits));
+  };
+
+  /** Use the user's own edits for this job and rebuild. */
+  const applyEdits = (bullets: Rewordings, skills: SkillEdits) => {
+    setError(null);
+    setBulletEdits(bullets);
+    setSkillEdits(skills);
+    void build(++run.current, combineEdits(ai, declined, bullets, skills));
+  };
+
+  const undoEdit = (bulletId: string) => {
+    const { [bulletId]: _dropped, ...rest } = bulletEdits;
+    applyEdits(rest, skillEdits);
   };
 
   const onPostingChange = (value: string) => {
     run.current += 1;
     setPosting(value);
     setPreview(null);
+    setScore(null);
+    setBuilt(null);
     setPdf(null);
     setPdfError(null);
     setAi(null);
     setDeclined(NONE);
-    setApplied({});
+    setBulletEdits({});
+    setSkillEdits({});
+    setSkillLabels({});
+    setApplied(NO_EDITS);
     setBusy(null);
   };
 
-  const guessed = (!company.typed && company.value !== "") || (!role.typed && role.value !== "");
+  const stale = built !== null && (built.fitOnePage !== fitOnePage || !sameLimits(built.options, options));
+  const guessed =(!company.typed && company.value !== "") || (!role.typed && role.value !== "");
   const aiByBullet = new Map<string, Reworded>((ai?.rewordings ?? []).map((r) => [r.bullet_id, r]));
 
   return (
@@ -202,12 +309,12 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 disabled={!aiAvailable}
                 onChange={(e) => setRewordAll(e.target.checked)}
               />{" "}
-              Let Claude reword the whole resume for this job
+              Let {aiNameInline} reword the whole resume for this job
             </label>
             <p className="hint check-hint">
               {aiAvailable
                 ? "Sends the chosen bullets (with the facts each may use), the job's technology terms and the role title. Every wording is fact-checked and any that adds a fact is dropped. Takes about a minute."
-                : "AI is off. Install and log in to Claude Code, then restart the server."}
+                : "AI is off. Choose Claude or a running local model in the top right."}
             </p>
             <div className="row">
               <button type="button" className="primary" disabled={!posting.trim() || busy !== null} onClick={tailorToPosting}>
@@ -224,21 +331,36 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 posting={posting}
                 options={options}
                 fitOnePage={fitOnePage}
-                rewordings={applied}
+                edits={applied}
                 company={company.value}
                 role={role.value}
                 onCompanyChange={(value) => setCompany(typeInto(value))}
                 onRoleChange={(value) => setRole(typeInto(value))}
                 guessed={guessed}
               />
-              <TailorReportView report={preview.report} />
+              {score && (
+                <TailorReportView
+                  report={score.report}
+                  baseline={score.baseline}
+                  stale={stale}
+                  rescoring={busy !== null}
+                  onRescore={rescore}
+                />
+              )}
               <TailoredContent
                 preview={preview}
-                posting={posting}
                 aiAvailable={aiAvailable}
+                busy={busy !== null}
                 ai={aiByBullet}
+                bulletEdits={bulletEdits}
+                skillEdits={skillEdits}
+                skillLabels={skillLabels}
                 onUseAi={useAi}
-                onAdded={() => build(++run.current, applied)}
+                onReword={rewordForJob}
+                onApplyEdits={applyEdits}
+                onUndoEdit={undoEdit}
+                onDiscardEdits={() => applyEdits({}, {})}
+                onSaved={() => build(++run.current, applied)}
               />
             </>
           )}

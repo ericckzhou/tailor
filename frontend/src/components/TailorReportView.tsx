@@ -18,16 +18,58 @@ function Terms({ terms, good }: { terms: TermMatch[]; good: boolean }) {
   );
 }
 
-export function TailorReportView({ report }: { report: TailorReport }) {
+/** How this resume's one-off wordings (the AI's or the user's edits) move the score, compared with the saved ones. */
+function Baseline({ percent, baseline }: { percent: number; baseline: number }) {
+  const before = Math.round(baseline * 100);
+  const change = percent - before;
+  const effect =
+    change === 0
+      ? "the new wordings don't change it"
+      : `the new wordings ${change > 0 ? "add" : "cost"} ${Math.abs(change)} point${Math.abs(change) === 1 ? "" : "s"}`;
+  return (
+    <p className="coverage-baseline">
+      With your saved wordings: {before}% ({effect})
+    </p>
+  );
+}
+
+interface Props {
+  report: TailorReport;
+  /** Coverage with the user's saved wordings, when one-off wordings are in use. */
+  baseline?: number | null;
+  /** The limits changed since this score was made. */
+  stale?: boolean;
+  rescoring?: boolean;
+  onRescore?: () => void;
+}
+
+export function TailorReportView({ report, baseline = null, stale = false, rescoring = false, onRescore }: Props) {
   const percent = Math.round(report.coverage * 100);
   return (
     <div className="card report">
-      <p className="eyebrow section-label">Match</p>
+      <div className="report-head">
+        <p className="eyebrow section-label">Match</p>
+        {onRescore && (
+          <button
+            type="button"
+            className={stale ? "small primary" : "small"}
+            disabled={rescoring}
+            title="Rebuild and score this resume with the current limits and wordings. The AI isn't asked again."
+            onClick={onRescore}
+          >
+            Rescore
+          </button>
+        )}
+      </div>
       <div className="coverage">
         <strong className="coverage-figure">{percent}%</strong>
-        <p>of what the posting asks for is shown on the page.</p>
+        <div>
+          <p>of what the posting asks for is shown on the page.</p>
+          {baseline !== null && <Baseline percent={percent} baseline={baseline} />}
+        </div>
         <meter min={0} max={100} value={percent} aria-label="Posting coverage" />
       </div>
+      {stale && <p className="hint">The limits changed since this score. Rescore to update it and the PDF.</p>}
       <dl className="terms">
         <dt>On the page</dt>
         <dd>

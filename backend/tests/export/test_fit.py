@@ -65,10 +65,30 @@ def test_reports_shortest_attempt_when_nothing_fits(resume: Resume) -> None:
 
 
 def test_user_limits_are_never_loosened(resume: Resume) -> None:
-    options = TailorOptions(max_projects=1, max_bullets_per_entry=1)
+    options = TailorOptions(max_projects=1, max_bullets_per_entry=1, max_experience=1)
     compiler = pages_by_items(0)
     tailor_to_fit(resume, POSTING, default_lexicon(), options, compiler)
-    assert len(compiler.calls) == 1  # nothing tighter is tried below one bullet and one project
+    assert len(compiler.calls) == 1  # nothing tighter is tried below one bullet, project and job
+
+
+def test_large_bank_drops_least_relevant_experience(resume: Resume) -> None:
+    from datetime import date
+
+    from app.models.resume import DateRange
+    from app.profile.entries import add_experience
+
+    bank = resume
+    for n, year in enumerate(("2015", "2014", "2013"), start=1):
+        bank, _ = add_experience(
+            bank, title="Clerk", company=f"Shop {n}", location="Town", dates=DateRange(start=f"{year}-01", end=f"{year}-06"),
+            bullets=("Answered customer questions.",), on=date(2026, 11, 30), lexicon=default_lexicon(),
+        )
+    fit = tailor_to_fit(bank, POSTING, default_lexicon(), TailorOptions(), pages_by_items(5))
+    assert fit.fits and fit.options.max_experience is not None
+    kept = [e.id for e in fit.result.resume.experience]
+    assert "exp.acme-analytics" in kept  # the job that matches the posting survives
+    assert kept == [e.id for e in bank.experience if e.id in kept]  # in date order
+    assert not any(k.startswith("exp.shop") for k in kept)
 
 
 @pytest.fixture
@@ -86,7 +106,9 @@ def test_tailored_pdf_endpoint(client: TestClient) -> None:
 
     fitted = client.post("/api/tailor/pdf", json={"posting": POSTING, "fit_one_page": True}, headers=UI)
     assert (fitted.headers["x-tailor-pages"], fitted.headers["x-tailor-fits"]) == ("1", "true")
-    assert json.loads(fitted.headers["x-tailor-options"]) == {"max_bullets_per_entry": 2, "max_projects": 1}
+    assert json.loads(fitted.headers["x-tailor-options"]) == {
+        "max_bullets_per_entry": 2, "max_projects": 1, "max_experience": None
+    }
 
 
 def test_tailored_pdf_needs_compiler(home, sample_tex: str) -> None:
@@ -105,7 +127,7 @@ def test_application_fit_one_page(client: TestClient, home) -> None:
     assert report["layout"] == {
         "pages": 1,
         "fits": True,
-        "options": {"max_bullets_per_entry": 2, "max_projects": 1},
+        "options": {"max_bullets_per_entry": 2, "max_projects": 1, "max_experience": None},
         "attempts": 2,
     }
 

@@ -161,7 +161,8 @@ def _client(home, sample_tex: str, rewriter) -> TestClient:
 def test_suggest_endpoint(home, sample_tex: str) -> None:
     client = _client(home, sample_tex, FakeRewriter([GOOD, INVENTED]))
     before = (home / "profile" / "resume.yml").read_bytes()
-    assert client.get("/api/rewrite/status").json() == {"available": True, "model": "fake-model"}
+    status_body = client.get("/api/rewrite/status").json()
+    assert (status_body["available"], status_body["model"], status_body["provider"]) == (True, "fake-model", "claude")
     response = client.post(
         "/api/rewrite/suggest", json={"bullet_id": BULLET, "posting": "Must have: AWS", "count": 2}, headers=UI
     )
@@ -173,7 +174,8 @@ def test_suggest_endpoint(home, sample_tex: str) -> None:
 
 def test_suggest_endpoint_errors(home, sample_tex: str) -> None:
     off = _client(home, sample_tex, None)
-    assert off.get("/api/rewrite/status").json() == {"available": False, "model": None}
+    off_status = off.get("/api/rewrite/status").json()
+    assert (off_status["available"], off_status["model"], off_status["provider"]) == (False, None, None)
     assert off.post("/api/rewrite/suggest", json={"bullet_id": BULLET}, headers=UI).status_code == 503
 
     failing = _client(home, sample_tex, FakeRewriter(RewriterError("the AI service request failed (X)")))

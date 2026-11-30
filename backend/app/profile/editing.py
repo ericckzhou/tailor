@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Path, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.lexicon import Lexicon, default_lexicon
-from app.models.resume import ID_PATTERN, Bullet, Resume
+from app.models.resume import ID_PATTERN, Bullet, Experience, Resume
 from app.profile.store import ProfileConflict, ProfileMissing, ProfileStore, profile_version
 from app.profile.variants import (
     MAX_WORDING_CHARS,
@@ -30,7 +30,7 @@ from app.profile.variants import (
 )
 from app.tailor.factcheck import check_wording
 
-__all__ = ["bullet_view", "router"]
+__all__ = ["bank_view", "bullet_view", "router"]
 
 router = APIRouter(prefix="/api/profile/bullets", tags=["profile"])
 
@@ -82,6 +82,26 @@ def bullet_view(bullet: Bullet, lexicon: Lexicon) -> dict:
         "variant_count": len(bullet.variants),
         "variants": variants,
     }
+
+
+def _entry_view(entry, lexicon: Lexicon) -> dict:
+    common = {
+        "id": entry.id,
+        "dates": entry.dates.model_dump(mode="json"),
+        "bullets": [bullet_view(b, lexicon) for b in entry.bullets],
+    }
+    if isinstance(entry, Experience):
+        return {**common, "kind": "experience", "title": entry.title, "org": entry.company,
+                "location": entry.location, "url": None, "tech": []}
+    return {**common, "kind": "project", "title": entry.name, "org": None,
+            "location": None, "url": entry.url, "tech": list(entry.tech)}
+
+
+def bank_view(resume: Resume) -> dict:
+    """Every experience and project with its bullets: the bank tailoring picks from."""
+    lexicon = default_lexicon()
+    entries = [_entry_view(e, lexicon) for e in (*resume.experience, *resume.projects)]
+    return {"profile_version": profile_version(resume), "entries": entries}
 
 
 def _store(request: Request) -> ProfileStore:

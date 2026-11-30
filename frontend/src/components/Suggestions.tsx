@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api/endpoints";
 import { errorMessage } from "../api/client";
 import type { Suggestion } from "../api/types";
+import { useAiName } from "./aiContext";
 import { Markup } from "./Markup";
 import { ErrorNotice } from "./Notice";
 import { Violations } from "./Violations";
@@ -24,9 +25,10 @@ export function Suggestions({ bulletId, posting, aiAvailable, onAdd }: Props) {
   const [adding, setAdding] = useState<string | null>(null);
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const aiName = useAiName();
 
   if (!aiAvailable) {
-    return <p className="hint">AI suggestions are off. Install and log in to Claude Code (or set ANTHROPIC_API_KEY), then restart the server.</p>;
+    return <p className="hint">AI suggestions are off. Choose Claude or a running local model in the top right.</p>;
   }
 
   const ask = async () => {
@@ -59,9 +61,9 @@ export function Suggestions({ bulletId, posting, aiAvailable, onAdd }: Props) {
   return (
     <div className="suggestions">
       <button type="button" onClick={ask} disabled={busy}>
-        {busy ? "Asking Claude (can take ~30s)…" : suggestions ? "Suggest again" : "Suggest wordings"}
+        {busy ? `Asking ${aiName} (can take ~30s)…` : suggestions ? "Suggest again" : "Suggest wordings"}
       </button>
-      <span className="hint"> Sends only this bullet{posting ? " and the matching job terms" : ""} to Claude.</span>
+      <span className="hint"> Sends only this bullet{posting ? " and the matching job terms" : ""} to {aiName}.</span>
       <ErrorNotice error={error} />
       {suggestions && suggestions.length === 0 && <p className="hint">No new wordings were suggested.</p>}
       {suggestions && suggestions.length > 0 && (

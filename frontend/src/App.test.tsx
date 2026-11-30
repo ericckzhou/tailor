@@ -4,6 +4,16 @@ import { describe, expect, it } from "vitest";
 import { App, tabFromHash } from "./App";
 import { mockApi } from "./test/mockApi";
 
+const claudeStatus = {
+  available: true,
+  model: "claude-x",
+  provider: "claude",
+  providers: [
+    { id: "claude", label: "Claude", available: true, model: "claude-x" },
+    { id: "local", label: "Local", available: false, model: null },
+  ],
+};
+
 describe("App", () => {
   it("maps hashes to tabs", () => {
     expect(tabFromHash("#tailor")).toBe("tailor");
@@ -13,13 +23,14 @@ describe("App", () => {
 
   it("switches tabs on hash change and shows AI status", async () => {
     mockApi({
-      "GET /api/rewrite/status": { body: { available: true, model: "claude-x" } },
+      "GET /api/rewrite/status": { body: claudeStatus },
       "GET /api/profile": { body: { exists: false } },
       "GET /api/applications": { body: { applications: [] } },
     });
     window.location.hash = "";
     render(<App />);
-    expect(await screen.findByText("AI: claude-x")).toBeInTheDocument();
+    expect(await screen.findByText("claude-x")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Claude" })).toHaveAttribute("aria-pressed", "true");
     expect(await screen.findByText("Import your resume")).toBeInTheDocument();
 
     await act(async () => {
