@@ -1,0 +1,161 @@
+"""Render a ``Resume`` back to LaTeX in the Jake's-template layout.
+
+The output is the exact inverse of ``app.latex.importer``: importing a
+resume and rendering it reproduces the original source up to comments and
+whitespace (see ``app.latex.normalize``). Every text field passes through
+``markup_to_tex``, so user text can never inject LaTeX commands.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from app.models.resume import (
+    DEFAULT_SECTION_ORDER,
+    Bullet,
+    DateRange,
+    Education,
+    Experience,
+    Header,
+    Project,
+    Resume,
+    SectionKey,
+    SkillCategory,
+)
+from app.profile.markup import markup_to_tex
+
+__all__ = ["PREAMBLE", "render_resume", "RenderError"]
+
+PREAMBLE = (Path(__file__).parent / "templates" / "preamble.tex").read_text(encoding="utf-8")
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_URL_ESCAPES = (("%", "\\%"), ("#", "\\#"))
+
+
+class RenderError(ValueError):
+    """The resume contains a value that cannot be rendered safely."""
+
+
+def _tex(markup: str) -> str:
+    return markup_to_tex(markup)
+
+
+def _url(url: str) -> str:
+    if any(ch.isspace() or ch in "{}\\" for ch in url):
+        raise RenderError(f"unsafe link target {url!r}")
+    for plain, escaped in _URL_ESCAPES:
+        url = url.replace(plain, escaped)
+    return url
+
+
+def _month(value: str) -> str:
+    year, month = value.split("-")
+    return f"{_MONTHS[int(month) - 1]} {year}"
+
+
+def _dates(dates: DateRange) -> str:
+    end = "Present" if dates.end == "present" else _month(dates.end)
+    return f"{_month(dates.start)} -- {end}"
+
+
+def _header(header: Header) -> str:
+    parts = [_tex(header.location)]
+    if header.phone:
+        parts.append(_tex(header.phone))
+    email = _url(header.email)
+    parts.append(f"\\href{{mailto:{email}}}{{\\underline{{{email}}}}}")
+    parts.extend(f"\\href{{{_url(link.url)}}}{{\\underline{{{_tex(link.label)}}}}}" for link in header.links)
+    return (
+        "%----------HEADING----------\n"
+        "\\begin{center}\n"
+        f"    \\textbf{{\\Huge \\scshape {_tex(header.name)}}} \\\\ \\vspace{{1pt}}\n"
+        f"    \\small {' $|$\n    '.join(parts)}\n"
+        "\\end{center}\n"
+    )
+
+
+def _items(bullets: tuple[Bullet, ...]) -> list[str]:
+    live = [b for b in bullets if not b.retired]
+    if not live:
+        return []
+    lines = ["    \\resumeItemListStart"]
+    lines += [f"      \\resumeItem{{{_tex(b.variants[0].text)}}}" for b in live]
+    lines.append("    \\resumeItemListEnd")
+    return lines
+
+
+def _education(entry: Education) -> list[str]:
+    return [
+        "  \\resumeSubheading",
+        f"    {{{_tex(entry.school)}}}{{{_tex(entry.location)}}}",
+        f"    {{{_tex(entry.degree)}}}{{{_dates(entry.dates)}}}",
+        "    \\par\\vspace{5pt}",
+    ]
+
+
+def _experience(entry: Experience) -> list[str]:
+    return [
+        "  \\resumeSubheading",
+        f"    {{{_tex(entry.title)}}}{{{_dates(entry.dates)}}}",
+        f"    {{{_tex(entry.company)}}}{{{_tex(entry.location)}}}",
+        *_items(entry.bullets),
+    ]
+
+
+def _project(entry: Project) -> list[str]:
+    name = _tex(entry.name)
+    if entry.url:
+        name = f"\\underline{{\\href{{{_url(entry.url)}}}{{{name}}}}}"
+    heading = f"\\textbf{{{name}}}"
+    if entry.tech:
+        heading += f" $|$ \\emph{{{', '.join(_tex(t) for t in entry.tech)}}}"
+    return [
+        "  \\resumeProjectHeading",
+        f"    {{{heading}}}{{{_dates(entry.dates)}}}",
+        *_items(entry.bullets),
+    ]
+
+
+def _subheading_list(lines: list[str]) -> list[str]:
+    return ["\\resumeSubHeadingListStart", *lines, "\\resumeSubHeadingListEnd"]
+
+
+def _skills(categories: tuple[SkillCategory, ...]) -> list[str]:
+    rows = [f"    \\textbf{{{_tex(c.label)}}}{{: {', '.join(_tex(i) for i in c.items)}}}" for c in categories]
+    return [
+        "\\begin{itemize}[leftmargin=0.15in, label={}]",
+        "  \\small{\\item{",
+        " \\\\\n".join(rows),
+        "  }}",
+        "\\end{itemize}",
+    ]
+
+
+def _section_body(resume: Resume, key: SectionKey) -> list[str]:
+    if key == "education":
+        return _subheading_list([line for e in resume.education for line in _education(e)])
+    if key == "experience":
+        return _subheading_list([line for e in resume.experience for line in _experience(e)])
+    if key == "projects":
+        return _subheading_list([line for e in resume.projects for line in _project(e)])
+    return _skills(resume.skills)
+
+
+def _section_order(resume: Resume) -> tuple[SectionKey, ...]:
+    """The imported order, plus any section that gained content since."""
+    missing = tuple(k for k in DEFAULT_SECTION_ORDER if k not in resume.section_order)
+    return (*resume.section_order, *missing)
+
+
+def render_resume(resume: Resume) -> str:
+    """Full LaTeX document. Retired bullets and empty sections are omitted."""
+    chunks = [PREAMBLE, "\n", _header(resume.header)]
+    for key in _section_order(resume):
+        if not getattr(resume, key):
+            continue
+        title = getattr(resume.sections, key)
+        chunks.append(f"\n%-----------{title.upper()}-----------\n")
+        chunks.append(f"\\section{{{_tex(title)}}}\n")
+        chunks.append("\n".join(_section_body(resume, key)) + "\n")
+    chunks.append("\n\\end{document}\n")
+    return "".join(chunks)

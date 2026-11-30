@@ -1,0 +1,183 @@
+# Known technologies and concepts.
+#
+# Used to (1) derive tech claims from bullet text, (2) detect technologies a
+# bullet mentions that are not in its claims, and (3) match job-description
+# keywords. Matching is longest-first and never matches inside a word.
+#
+#   term:           canonical spelling
+#   aliases:        other spellings that map to the term
+#   case_sensitive: true for terms that are also common English words
+#   tags:           role areas used for ranking (language, frontend, backend,
+#                   data, ai, devops, cloud, mobile, testing, desktop,
+#                   security, practice)
+
+# --- Languages -------------------------------------------------------------
+- {term: Python, tags: [language, backend, data, ai]}
+- {term: TypeScript, tags: [language, frontend, backend]}
+- {term: JavaScript, tags: [language, frontend, backend]}
+- {term: Java, tags: [language, backend]}
+- {term: C, case_sensitive: true, tags: [language]}
+- {term: C++, aliases: [CPP], tags: [language]}
+- {term: C#, aliases: [CSharp, C Sharp], tags: [language, backend]}
+- {term: Go, aliases: [Golang], case_sensitive: true, tags: [language, backend]}
+- {term: Rust, case_sensitive: true, tags: [language, backend]}
+- {term: Kotlin, tags: [language, mobile, backend]}
+- {term: Swift, case_sensitive: true, tags: [language, mobile]}
+- {term: Ruby, case_sensitive: true, tags: [language, backend]}
+- {term: PHP, tags: [language, backend]}
+- {term: Scala, tags: [language, data, backend]}
+- {term: R, case_sensitive: true, tags: [language, data]}
+- {term: SQL, tags: [language, data]}
+- {term: HTML/CSS, aliases: [HTML, CSS, HTML5, CSS3], tags: [language, frontend]}
+- {term: Bash, aliases: [Shell scripting], case_sensitive: true, tags: [language, devops]}
+- {term: Dart, case_sensitive: true, tags: [language, mobile]}
+- {term: MATLAB, tags: [language, data]}
+- {term: x86 Assembly, aliases: [Assembly, x86 assembly], tags: [language]}
+
+# --- Frontend ----------------------------------------------------------------
+- {term: React, aliases: [React.js, ReactJS], case_sensitive: true, tags: [frontend]}
+- {term: Angular, aliases: [AngularJS], case_sensitive: true, tags: [frontend]}
+- {term: Vue, aliases: [Vue.js, VueJS], case_sensitive: true, tags: [frontend]}
+- {term: Svelte, tags: [frontend]}
+- {term: Next.js, aliases: [NextJS], tags: [frontend, backend]}
+- {term: Redux, tags: [frontend]}
+- {term: Tailwind CSS, aliases: [Tailwind, TailwindCSS], tags: [frontend]}
+- {term: Vite, case_sensitive: true, tags: [frontend]}
+- {term: Webpack, tags: [frontend]}
+- {term: React Native, tags: [mobile, frontend]}
+- {term: Flutter, tags: [mobile]}
+- {term: Electron, case_sensitive: true, tags: [desktop, frontend]}
+- {term: PDF.js, aliases: [pdfjs], tags: [frontend]}
+
+# --- Backend -----------------------------------------------------------------
+- {term: Node.js, aliases: [NodeJS, Node], case_sensitive: true, tags: [backend]}
+- {term: Express.js, aliases: [Express, ExpressJS], case_sensitive: true, tags: [backend]}
+- {term: FastAPI, tags: [backend, ai]}
+- {term: Flask, case_sensitive: true, tags: [backend]}
+- {term: Django, tags: [backend]}
+- {term: Spring Boot, aliases: [Spring], case_sensitive: true, tags: [backend]}
+- {term: ASP.NET, aliases: [ASP.NET Core], tags: [backend]}
+- {term: .NET, aliases: [dotnet, .NET Core], tags: [backend]}
+- {term: Entity Framework, aliases: [EF Core], tags: [backend, data]}
+- {term: Ruby on Rails, aliases: [Rails], case_sensitive: true, tags: [backend]}
+- {term: Laravel, tags: [backend]}
+- {term: REST, aliases: [REST APIs, REST API, RESTful, RESTful APIs], case_sensitive: true, tags: [backend]}
+- {term: GraphQL, tags: [backend, frontend]}
+- {term: gRPC, tags: [backend]}
+- {term: WebSockets, aliases: [WebSocket], tags: [backend]}
+- {term: Microservices, aliases: [microservice], tags: [backend]}
+- {term: OAuth, aliases: [OAuth2, OAuth 2.0], tags: [security, backend]}
+- {term: JWT, tags: [security, backend]}
+- {term: Kafka, aliases: [Apache Kafka], tags: [backend, data]}
+- {term: RabbitMQ, tags: [backend]}
+- {term: Celery, tags: [backend]}
+- {term: MCP, aliases: [Model Context Protocol], case_sensitive: true, tags: [ai, backend]}
+
+# --- Data ----------------------------------------------------------------------
+- {term: PostgreSQL, aliases: [Postgres, postgres], tags: [data, backend]}
+- {term: MySQL, tags: [data, backend]}
+- {term: SQLite, tags: [data]}
+- {term: FTS5, tags: [data]}
+- {term: SQL Server, aliases: [MSSQL, Microsoft SQL Server], tags: [data]}
+- {term: Oracle, case_sensitive: true, tags: [data]}
+- {term: MongoDB, aliases: [Mongo], tags: [data, backend]}
+- {term: Redis, tags: [data, backend]}
+- {term: DynamoDB, tags: [data, cloud]}
+- {term: Cassandra, tags: [data]}
+- {term: Elasticsearch, aliases: [Elastic Search, OpenSearch], tags: [data]}
+- {term: pgvector, tags: [data, ai]}
+- {term: Snowflake, case_sensitive: true, tags: [data]}
+- {term: BigQuery, tags: [data, cloud]}
+- {term: Spark, aliases: [Apache Spark, PySpark], case_sensitive: true, tags: [data]}
+- {term: Airflow, aliases: [Apache Airflow], tags: [data]}
+- {term: dbt, case_sensitive: true, tags: [data]}
+- {term: Pandas, tags: [data]}
+- {term: NumPy, tags: [data]}
+- {term: ETL, tags: [data]}
+- {term: Data Pipelines, aliases: [data pipeline], tags: [data]}
+- {term: Stored Procedures, aliases: [stored procedure], tags: [data]}
+- {term: Tableau, tags: [data]}
+- {term: Power BI, aliases: [PowerBI], tags: [data]}
+
+# --- AI / ML -------------------------------------------------------------------
+- {term: LLM, aliases: [LLMs, Large Language Models, large language model], case_sensitive: true, tags: [ai]}
+- {term: RAG, aliases: [Retrieval-Augmented Generation, retrieval augmented generation], case_sensitive: true, tags: [ai]}
+- {term: Embeddings, aliases: [embedding], tags: [ai]}
+- {term: Vector Search, aliases: [vector database, vector databases], tags: [ai, data]}
+- {term: Hybrid Retrieval, aliases: [hybrid search], tags: [ai]}
+- {term: Reranking, aliases: [reranker, re-ranking], tags: [ai]}
+- {term: Ollama, tags: [ai]}
+- {term: LangChain, tags: [ai]}
+- {term: LlamaIndex, tags: [ai]}
+- {term: OpenAI API, aliases: [OpenAI], case_sensitive: true, tags: [ai]}
+- {term: Claude, case_sensitive: true, tags: [ai]}
+- {term: Claude Code, tags: [ai, practice]}
+- {term: Prompt Engineering, tags: [ai]}
+- {term: Fine-tuning, aliases: [fine tuning, finetuning], tags: [ai]}
+- {term: NLP, aliases: [Natural Language Processing], case_sensitive: true, tags: [ai]}
+- {term: NLI, case_sensitive: true, tags: [ai]}
+- {term: Machine Learning, aliases: [ML], tags: [ai, data]}
+- {term: Deep Learning, tags: [ai]}
+- {term: PyTorch, tags: [ai]}
+- {term: TensorFlow, tags: [ai]}
+- {term: scikit-learn, aliases: [sklearn], tags: [ai, data]}
+- {term: Hugging Face, aliases: [HuggingFace, Transformers], case_sensitive: true, tags: [ai]}
+- {term: Computer Vision, tags: [ai]}
+- {term: LLM Evaluation, aliases: [evaluation harness, evals], tags: [ai, testing]}
+
+# --- Cloud / DevOps --------------------------------------------------------------
+- {term: AWS, aliases: [Amazon Web Services], case_sensitive: true, tags: [cloud]}
+- {term: GCP, aliases: [Google Cloud, Google Cloud Platform], case_sensitive: true, tags: [cloud]}
+- {term: Azure, aliases: [Microsoft Azure], case_sensitive: true, tags: [cloud]}
+- {term: Firebase, tags: [cloud, mobile]}
+- {term: Vercel, tags: [cloud]}
+- {term: Docker, tags: [devops]}
+- {term: Kubernetes, aliases: [K8s, k8s], tags: [devops, cloud]}
+- {term: Terraform, tags: [devops, cloud]}
+- {term: Ansible, tags: [devops]}
+- {term: Linux, tags: [devops]}
+- {term: Nginx, aliases: [NGINX], tags: [devops]}
+- {term: CI/CD, aliases: [CI, CD], case_sensitive: true, tags: [devops, practice]}
+- {term: GitHub Actions, tags: [devops]}
+- {term: Jenkins, tags: [devops]}
+- {term: GitLab CI, tags: [devops]}
+- {term: Git, case_sensitive: true, tags: [practice]}
+- {term: GitHub, case_sensitive: true, tags: [practice]}
+- {term: Lambda, aliases: [AWS Lambda], case_sensitive: true, tags: [cloud]}
+- {term: S3, case_sensitive: true, tags: [cloud]}
+- {term: EC2, case_sensitive: true, tags: [cloud]}
+- {term: Serverless, tags: [cloud]}
+- {term: Prometheus, tags: [devops]}
+- {term: Grafana, tags: [devops]}
+- {term: Datadog, tags: [devops]}
+- {term: PyPI, tags: [practice]}
+- {term: npm, case_sensitive: true, tags: [practice]}
+
+# --- Testing / quality ---------------------------------------------------------
+- {term: pytest, tags: [testing]}
+- {term: JUnit, tags: [testing]}
+- {term: Jest, case_sensitive: true, tags: [testing]}
+- {term: Vitest, tags: [testing]}
+- {term: Playwright, tags: [testing]}
+- {term: Cypress, tags: [testing]}
+- {term: Selenium, tags: [testing]}
+- {term: Unit Testing, aliases: [unit tests, unit test], tags: [testing]}
+- {term: Integration Testing, aliases: [integration tests], tags: [testing]}
+- {term: TDD, aliases: [Test-Driven Development], case_sensitive: true, tags: [testing, practice]}
+- {term: Ruff, case_sensitive: true, tags: [testing]}
+- {term: mypy, tags: [testing]}
+- {term: ESLint, tags: [testing]}
+
+# --- Practices / platforms -------------------------------------------------------
+- {term: Agile, aliases: [Scrum], tags: [practice]}
+- {term: Code Review, aliases: [code reviews], tags: [practice]}
+- {term: System Design, tags: [practice]}
+- {term: Distributed Systems, tags: [backend]}
+- {term: Data Structures, tags: [practice]}
+- {term: Algorithms, tags: [practice]}
+- {term: Object-Oriented Programming, aliases: [OOP], tags: [practice]}
+- {term: Accessibility, aliases: [a11y, WCAG], tags: [frontend]}
+- {term: Passkeys, aliases: [passkey, WebAuthn], tags: [security]}
+- {term: Encryption, aliases: [encrypted], tags: [security]}
+- {term: Prompt Injection, aliases: [prompt-injection], tags: [security, ai]}
+- {term: Google Workspace APIs, aliases: [Google Calendar, Google Drive, Gmail], tags: [backend]}

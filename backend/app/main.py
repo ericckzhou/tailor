@@ -1,0 +1,64 @@
+"""FastAPI application factory and local entry point."""
+
+from __future__ import annotations
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from app import __version__
+from app.core.config import Settings
+from app.core.security import GuardMiddleware, GuardPolicy
+from app.latex.compile import find_compiler
+from app.profile.router import router as profile_router
+from app.profile.store import ProfileCorruptError, ProfileStore
+from app.verify.reproduction import Compiler
+
+__all__ = ["create_app", "main"]
+
+_DEFAULT = object()
+_SECURITY_HEADERS = {
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+    "cache-control": "no-store",
+}
+
+
+def create_app(settings: Settings | None = None, compiler: Compiler | None | object = _DEFAULT) -> FastAPI:
+    """Build the app. ``compiler=None`` disables PDF checks; omit it to auto-detect pdflatex."""
+    settings = settings or Settings.from_env()
+    app = FastAPI(title="tailor", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.settings = settings
+    app.state.store = ProfileStore(settings.home)
+    app.state.compiler = find_compiler() if compiler is _DEFAULT else compiler
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        for key, value in _SECURITY_HEADERS.items():
+            response.headers.setdefault(key, value)
+        return response
+
+    @app.exception_handler(ProfileCorruptError)
+    async def corrupt_profile(_: Request, exc: ProfileCorruptError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=500)
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"status": "ok"}
+
+    app.include_router(profile_router)
+    # Added last so it runs first, before any routing or body parsing.
+    app.add_middleware(GuardMiddleware, policy=GuardPolicy.for_port(settings.port, dev=settings.dev))
+    return app
+
+
+def main() -> None:
+    import uvicorn
+
+    settings = Settings.from_env()
+    uvicorn.run(create_app(settings), host="127.0.0.1", port=settings.port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()
