@@ -42,7 +42,7 @@ def rewrite_status(request: Request) -> dict:
 def suggest(body: SuggestBody, request: Request) -> dict:
     rewriter = _rewriter(request)
     if rewriter is None:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "AI rewording is off: set ANTHROPIC_API_KEY to enable it")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "AI rewording is off: install and log in to Claude Code, or set ANTHROPIC_API_KEY")
     store: ProfileStore = request.app.state.store
     resume = store.load()
     if resume is None:

@@ -130,12 +130,26 @@ def test_anthropic_rewriter_errors(bullet: Bullet, result) -> None:
         rewriter.propose(build_request(bullet, (), 2))
 
 
-def test_find_rewriter_needs_key(monkeypatch) -> None:
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    assert find_rewriter("m") is None
+def test_find_rewriter_prefers_api_key(monkeypatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    found = find_rewriter("m")
-    assert isinstance(found, AnthropicRewriter) and found.model == "m"
+    found = find_rewriter("auto", None)
+    assert isinstance(found, AnthropicRewriter) and found.model == "claude-opus-5-5"
+    assert find_rewriter("anthropic", "m").model == "m"
+    assert find_rewriter("off", None) is None
+
+
+def test_find_rewriter_falls_back_to_claude_code(monkeypatch, tmp_path) -> None:
+    from app.rewrite.claude_code import ClaudeCodeRewriter
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    exe = tmp_path / "claude.exe"
+    exe.write_bytes(b"")
+    monkeypatch.setenv("TAILOR_CLAUDE_BIN", str(exe))
+    assert isinstance(find_rewriter("auto", None), ClaudeCodeRewriter)
+    assert find_rewriter("anthropic", None) is None  # no key, and the CLI was not asked for
+    monkeypatch.setenv("TAILOR_CLAUDE_BIN", str(tmp_path / "missing.exe"))
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    assert find_rewriter("auto", None) is None
 
 
 def _client(home, sample_tex: str, rewriter) -> TestClient:

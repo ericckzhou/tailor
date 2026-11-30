@@ -26,7 +26,7 @@ export function Suggestions({ bulletId, posting, aiAvailable, onAdd }: Props) {
   const [error, setError] = useState<string | null>(null);
 
   if (!aiAvailable) {
-    return <p className="hint">AI suggestions are off. Set ANTHROPIC_API_KEY before starting the server to enable them.</p>;
+    return <p className="hint">AI suggestions are off. Install and log in to Claude Code (or set ANTHROPIC_API_KEY), then restart the server.</p>;
   }
 
   const ask = async () => {
@@ -59,7 +59,7 @@ export function Suggestions({ bulletId, posting, aiAvailable, onAdd }: Props) {
   return (
     <div className="suggestions">
       <button type="button" onClick={ask} disabled={busy}>
-        {busy ? "Asking…" : suggestions ? "Suggest again" : "Suggest wordings"}
+        {busy ? "Asking Claude (can take ~30s)…" : suggestions ? "Suggest again" : "Suggest wordings"}
       </button>
       <span className="hint"> Sends only this bullet{posting ? " and the matching job terms" : ""} to Claude.</span>
       <ErrorNotice error={error} />

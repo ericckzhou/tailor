@@ -45,8 +45,8 @@ def create_app(
     """Build the app.
 
     ``compiler=None`` disables PDF checks; omit it to auto-detect pdflatex.
-    ``rewriter=None`` disables AI rewording; omit it to enable it when
-    ``ANTHROPIC_API_KEY`` is set.
+    ``rewriter=None`` disables AI rewording; omit it to pick one from settings
+    (Anthropic API key, else a logged-in Claude Code CLI).
     """
     settings = settings or Settings.from_env()
     app = FastAPI(title="tailor", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
@@ -54,7 +54,7 @@ def create_app(
     app.state.store = ProfileStore(settings.home)
     app.state.applications = ApplicationArchive(settings.home)
     app.state.compiler = find_compiler() if compiler is _DEFAULT else compiler
-    app.state.rewriter = find_rewriter(settings.ai_model) if rewriter is _DEFAULT else rewriter
+    app.state.rewriter = find_rewriter(settings.ai_provider, settings.ai_model) if rewriter is _DEFAULT else rewriter
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

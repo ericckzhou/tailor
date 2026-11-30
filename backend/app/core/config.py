@@ -6,12 +6,12 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-__all__ = ["DEFAULT_AI_MODEL", "DEFAULT_HOME", "DEFAULT_PORT", "DEFAULT_UI_DIR", "Settings"]
+__all__ = ["DEFAULT_HOME", "DEFAULT_PORT", "DEFAULT_UI_DIR", "Settings"]
 
 DEFAULT_PORT = 8765
 # <repo>/private: git-ignored, so personal data is never committed.
 DEFAULT_HOME = Path(__file__).resolve().parents[3] / "private"
-DEFAULT_AI_MODEL = "claude-opus-5-5"
+_AI_PROVIDERS = ("auto", "anthropic", "claude-code", "off")
 # <repo>/frontend/dist: the built UI, served by the API when present.
 DEFAULT_UI_DIR = Path(__file__).resolve().parents[3] / "frontend" / "dist"
 
@@ -21,12 +21,15 @@ class Settings:
     home: Path = DEFAULT_HOME
     port: int = DEFAULT_PORT
     dev: bool = False
-    ai_model: str = DEFAULT_AI_MODEL
+    ai_provider: str = "auto"  # auto | anthropic | claude-code | off
+    ai_model: str | None = None  # None: each provider's default
     ui_dir: Path | None = DEFAULT_UI_DIR
 
     def __post_init__(self) -> None:
         if not 1 <= self.port <= 65535:
             raise ValueError(f"invalid port: {self.port}")
+        if self.ai_provider not in _AI_PROVIDERS:
+            raise ValueError(f"TAILOR_AI_PROVIDER must be one of {', '.join(_AI_PROVIDERS)}, got {self.ai_provider!r}")
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -39,6 +42,7 @@ class Settings:
             home=Path(os.environ.get("TAILOR_HOME", DEFAULT_HOME)).expanduser().resolve(),
             port=port,
             dev=os.environ.get("TAILOR_DEV", "").lower() in {"1", "true", "yes"},
-            ai_model=os.environ.get("TAILOR_AI_MODEL", "").strip() or DEFAULT_AI_MODEL,
+            ai_provider=os.environ.get("TAILOR_AI_PROVIDER", "auto").strip().lower() or "auto",
+            ai_model=os.environ.get("TAILOR_AI_MODEL", "").strip() or None,
             ui_dir=Path(os.environ.get("TAILOR_UI_DIR", DEFAULT_UI_DIR)).expanduser().resolve(),
         )

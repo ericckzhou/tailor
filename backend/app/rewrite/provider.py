@@ -4,17 +4,28 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from app.rewrite.prompt import TOOL, TOOL_NAME, RewriteRequest, system_prompt, user_prompt
 
-__all__ = ["AnthropicRewriter", "Rewriter", "RewriterError", "find_rewriter"]
+__all__ = [
+    "DEFAULT_API_MODEL",
+    "AnthropicRewriter",
+    "Provider",
+    "Rewriter",
+    "RewriterError",
+    "find_rewriter",
+    "parse_rewrites",
+]
 
 log = logging.getLogger(__name__)
 
 API_KEY_ENV = "ANTHROPIC_API_KEY"
+DEFAULT_API_MODEL = "claude-opus-5-5"
 TIMEOUT_SECONDS = 60.0
 MAX_TOKENS = 2048
+
+Provider = Literal["auto", "anthropic", "claude-code", "off"]
 
 
 class RewriterError(RuntimeError):
@@ -25,6 +36,14 @@ class Rewriter(Protocol):
     model: str
 
     def propose(self, request: RewriteRequest) -> tuple[str, ...]: ...
+
+
+def parse_rewrites(data: Any, count: int) -> tuple[str, ...]:
+    """``{"rewrites": [str, ...]}`` -> at most ``count`` strings."""
+    rewrites = data.get("rewrites") if isinstance(data, dict) else None
+    if isinstance(rewrites, list) and all(isinstance(r, str) for r in rewrites):
+        return tuple(rewrites[:count])
+    raise RewriterError("the AI service returned an unexpected response")
 
 
 class AnthropicRewriter:
@@ -49,22 +68,27 @@ class AnthropicRewriter:
         except Exception as exc:  # SDK errors vary by version; never echo the request
             log.warning("rewrite request failed: %s", type(exc).__name__)
             raise RewriterError(f"the AI service request failed ({type(exc).__name__})") from exc
-        return _parse(message, request.count)
+        for block in getattr(message, "content", None) or ():
+            if getattr(block, "type", None) == "tool_use" and getattr(block, "name", None) == TOOL_NAME:
+                return parse_rewrites(getattr(block, "input", None), request.count)
+        raise RewriterError("the AI service returned an unexpected response")
 
 
-def _parse(message: Any, count: int) -> tuple[str, ...]:
-    for block in getattr(message, "content", None) or ():
-        if getattr(block, "type", None) == "tool_use" and getattr(block, "name", None) == TOOL_NAME:
-            rewrites = (getattr(block, "input", None) or {}).get("rewrites")
-            if isinstance(rewrites, list) and all(isinstance(r, str) for r in rewrites):
-                return tuple(rewrites[:count])
-            break
-    raise RewriterError("the AI service returned an unexpected response")
+def find_rewriter(provider: Provider = "auto", model: str | None = None) -> Rewriter | None:
+    """The configured rewriter, or None when AI rewording is off or unavailable.
 
+    ``auto`` prefers the Anthropic API when ``ANTHROPIC_API_KEY`` is set, and
+    otherwise uses a logged-in Claude Code CLI if one is installed.
+    """
+    from app.rewrite.claude_code import ClaudeCodeRewriter, find_claude_cli
 
-def find_rewriter(model: str) -> Rewriter | None:
-    """An Anthropic rewriter if ``ANTHROPIC_API_KEY`` is set, else None (feature off)."""
-    api_key = os.environ.get(API_KEY_ENV, "").strip()
-    if not api_key:
+    if provider == "off":
         return None
-    return AnthropicRewriter(api_key, model)
+    api_key = os.environ.get(API_KEY_ENV, "").strip()
+    if provider in ("auto", "anthropic") and api_key:
+        return AnthropicRewriter(api_key, model or DEFAULT_API_MODEL)
+    if provider in ("auto", "claude-code"):
+        cli = find_claude_cli(os.environ.get("TAILOR_CLAUDE_BIN") or None)
+        if cli is not None:
+            return ClaudeCodeRewriter(cli, model)
+    return None
