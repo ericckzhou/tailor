@@ -13,6 +13,7 @@ from app.export.router import router as export_router
 from app.latex.compile import find_compiler
 from app.profile.router import router as profile_router
 from app.profile.store import ProfileCorruptError, ProfileStore
+from app.tailor.router import router as tailor_router
 from app.verify.reproduction import Compiler
 
 __all__ = ["create_app", "main"]
@@ -52,6 +53,7 @@ def create_app(settings: Settings | None = None, compiler: Compiler | None | obj
 
     app.include_router(profile_router)
     app.include_router(export_router)
+    app.include_router(tailor_router)
     # Added last so it runs first, before any routing or body parsing.
     app.add_middleware(GuardMiddleware, policy=GuardPolicy.for_port(settings.port, dev=settings.dev))
     return app

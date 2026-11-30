@@ -1,0 +1,193 @@
+"""Tailor a resume to a posting by selection and ordering only.
+
+What changes:
+* each bullet shows its best-matching approved wording that passes fact-check;
+* bullets within an entry, and projects, are ordered by relevance (ties keep
+  the original order); optional limits drop the least relevant;
+* skills that the posting asks for move to the front of their category.
+
+What never changes: experience and education order, any text, any claim.
+Every wording on the page is either user/import-approved and fact-checked,
+or listed in the report as unverified.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.lexicon import Lexicon
+from app.models.resume import Bullet, Experience, Project, Resume, SkillCategory, Variant
+from app.profile.markup import markup_to_plain
+from app.tailor.factcheck import Violation, check_wording
+from app.tailor.posting import Posting, analyze_posting
+
+__all__ = [
+    "RejectedVariant",
+    "TailorOptions",
+    "TailorReport",
+    "TailorResult",
+    "TermMatch",
+    "tailor",
+]
+
+
+class TailorOptions(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    max_bullets_per_entry: int | None = Field(default=None, ge=1, le=20)
+    max_projects: int | None = Field(default=None, ge=0, le=20)
+
+
+@dataclass(frozen=True)
+class TermMatch:
+    term: str
+    weight: float
+    required: bool
+    evidence: tuple[str, ...]  # ids of bullets, projects or skill categories on the page
+
+
+@dataclass(frozen=True)
+class RejectedVariant:
+    bullet_id: str
+    variant_id: str
+    violations: tuple[Violation, ...]
+
+
+@dataclass(frozen=True)
+class TailorReport:
+    matched: tuple[TermMatch, ...]
+    missing: tuple[TermMatch, ...]
+    coverage: float  # share of posting weight evidenced on the page
+    dropped_entries: tuple[str, ...]
+    dropped_bullets: tuple[str, ...]
+    rejected_variants: tuple[RejectedVariant, ...]
+    unverified_bullets: tuple[str, ...]  # no approved, fact-checked wording; first wording used as-is
+
+
+@dataclass(frozen=True)
+class TailorResult:
+    resume: Resume
+    posting: Posting
+    report: TailorReport
+
+
+@dataclass(frozen=True)
+class _Scored:
+    bullet: Bullet
+    score: float
+
+
+class _Tailor:
+    def __init__(self, posting: Posting, lexicon: Lexicon, options: TailorOptions) -> None:
+        self.posting = posting
+        self.lexicon = lexicon
+        self.options = options
+        self.rejected: list[RejectedVariant] = []
+        self.unverified: list[str] = []
+        self.dropped_bullets: list[str] = []
+        self.dropped_entries: list[str] = []
+
+    def text_score(self, text: str) -> float:
+        return sum(self.posting.weight(t) for t in self.lexicon.find(markup_to_plain(text)))
+
+    def choose_variant(self, bullet: Bullet) -> _Scored:
+        best: tuple[float, int, Variant] | None = None
+        for index, variant in enumerate(bullet.variants):
+            if not variant.is_approved:
+                continue
+            violations = check_wording(bullet, variant.text, self.lexicon)
+            if violations:
+                self.rejected.append(RejectedVariant(bullet.id, variant.id, violations))
+                continue
+            candidate = (self.text_score(variant.text), -index, variant)
+            if best is None or candidate[:2] > best[:2]:
+                best = candidate
+        if best is None:
+            self.unverified.append(bullet.id)
+            return _Scored(bullet, self.text_score(bullet.variants[0].text))
+        score, _, chosen = best
+        others = tuple(v for v in bullet.variants if v.id != chosen.id)
+        return _Scored(bullet.model_copy(update={"variants": (chosen, *others)}), score)
+
+    def bullets(self, bullets: tuple[Bullet, ...]) -> tuple[tuple[Bullet, ...], float]:
+        scored = [self.choose_variant(b) for b in bullets if not b.retired]
+        ranked = [s for _, s in sorted(enumerate(scored), key=lambda p: (-p[1].score, p[0]))]
+        limit = self.options.max_bullets_per_entry
+        kept, dropped = (ranked[:limit], ranked[limit:]) if limit is not None else (ranked, [])
+        self.dropped_bullets += [s.bullet.id for s in dropped]
+        return tuple(s.bullet for s in kept), sum(s.score for s in kept)
+
+    def experience(self, entry: Experience) -> Experience:
+        bullets, _ = self.bullets(entry.bullets)
+        return entry.model_copy(update={"bullets": bullets})
+
+    def projects(self, projects: tuple[Project, ...]) -> tuple[Project, ...]:
+        scored: list[tuple[float, int, Project]] = []
+        for index, project in enumerate(projects):
+            bullets, score = self.bullets(project.bullets)
+            score += sum(self.text_score(t) for t in project.tech)
+            scored.append((score, index, project.model_copy(update={"bullets": bullets})))
+        ranked = [p for _, _, p in sorted(scored, key=lambda s: (-s[0], s[1]))]
+        limit = self.options.max_projects
+        if limit is not None:
+            self.dropped_entries += [p.id for p in ranked[limit:]]
+            ranked = ranked[:limit]
+        return tuple(ranked)
+
+    def skills(self, category: SkillCategory) -> SkillCategory:
+        order = sorted(enumerate(category.items), key=lambda p: (-self.text_score(p[1]), p[0]))
+        return category.model_copy(update={"items": tuple(item for _, item in order)})
+
+
+def _evidence(resume: Resume, lexicon: Lexicon) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+
+    def add(source_id: str, text: str) -> None:
+        for term in lexicon.find(markup_to_plain(text)):
+            found.setdefault(term, [])
+            if source_id not in found[term]:
+                found[term].append(source_id)
+
+    for entry in (*resume.experience, *resume.projects):
+        for bullet in entry.bullets:
+            add(bullet.id, bullet.variants[0].text)
+    for project in resume.projects:
+        add(project.id, ", ".join(project.tech))
+    for category in resume.skills:
+        add(category.id, ", ".join(category.items))
+    return found
+
+
+def _report(resume: Resume, posting: Posting, lexicon: Lexicon, state: _Tailor) -> TailorReport:
+    evidence = _evidence(resume, lexicon)
+    matches = [
+        TermMatch(t.term, t.weight, t.required, tuple(evidence.get(t.term, ()))) for t in posting.terms
+    ]
+    matched = tuple(m for m in matches if m.evidence)
+    total = sum(m.weight for m in matches)
+    return TailorReport(
+        matched=matched,
+        missing=tuple(m for m in matches if not m.evidence),
+        coverage=round(sum(m.weight for m in matched) / total, 4) if total else 0.0,
+        dropped_entries=tuple(state.dropped_entries),
+        dropped_bullets=tuple(state.dropped_bullets),
+        rejected_variants=tuple(state.rejected),
+        unverified_bullets=tuple(state.unverified),
+    )
+
+
+def tailor(resume: Resume, posting_text: str, lexicon: Lexicon, options: TailorOptions | None = None) -> TailorResult:
+    posting = analyze_posting(posting_text, lexicon)
+    state = _Tailor(posting, lexicon, options or TailorOptions())
+    tailored = resume.model_copy(
+        update={
+            "experience": tuple(state.experience(e) for e in resume.experience),
+            "projects": state.projects(resume.projects),
+            "skills": tuple(state.skills(c) for c in resume.skills),
+        }
+    )
+    # Re-validate: the tailored resume must satisfy every schema invariant.
+    tailored = Resume.model_validate(tailored.model_dump())
+    return TailorResult(resume=tailored, posting=posting, report=_report(tailored, posting, lexicon, state))

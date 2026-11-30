@@ -2,18 +2,38 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
+
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import FileResponse, Response
+from pydantic import Field, model_validator
 
 from app.export.archive import ApplicationArchive, ApplicationNotFound, ApplicationRequest, export_document
 from app.latex.compile import CompileError
+from app.lexicon import default_lexicon
 from app.models.resume import Resume
 from app.profile.store import ProfileStore
+from app.tailor.plan import TailorOptions, tailor
+from app.tailor.posting import MAX_POSTING_CHARS
 from app.verify.reproduction import Compiler
 
 __all__ = ["router"]
 
 router = APIRouter(tags=["export"])
+
+
+class CreateApplicationBody(ApplicationRequest):
+    """An application; with ``posting``, the archived resume is tailored to it."""
+
+    posting: str | None = Field(default=None, min_length=1, max_length=MAX_POSTING_CHARS)
+    options: TailorOptions | None = None
+
+    @model_validator(mode="after")
+    def _options_need_posting(self) -> "CreateApplicationBody":
+        if self.options is not None and self.posting is None:
+            raise ValueError("options only apply when a posting is given")
+        return self
 
 
 def _profile(request: Request) -> Resume:
@@ -52,11 +72,19 @@ def profile_pdf(request: Request) -> Response:
 
 
 @router.post("/api/applications", status_code=status.HTTP_201_CREATED)
-def create_application(body: ApplicationRequest, request: Request) -> dict:
+def create_application(body: CreateApplicationBody, request: Request) -> dict:
     resume = _profile(request)
     compiler = _compiler(request)
+    attachments: dict[str, bytes] = {}
+    if body.posting is not None:
+        result = tailor(resume, body.posting, default_lexicon(), body.options)
+        resume = result.resume
+        report = json.dumps(asdict(result.report), indent=2, ensure_ascii=False) + "\n"
+        attachments = {"posting.txt": body.posting.encode("utf-8"), "tailoring.json": report.encode("utf-8")}
     try:
-        record = _archive(request).create(resume, body, compiler)
+        record = _archive(request).create(
+            resume, body, compiler, tailored=body.posting is not None, attachments=attachments
+        )
     except CompileError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
     return record.model_dump()

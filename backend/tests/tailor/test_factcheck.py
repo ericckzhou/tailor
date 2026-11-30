@@ -1,0 +1,53 @@
+import pytest
+
+from app.lexicon import default_lexicon
+from app.latex.importer import import_resume
+from app.models.resume import Bullet
+from app.tailor.factcheck import check_wording
+
+
+@pytest.fixture(scope="module")
+def bullet(sample_tex: str) -> Bullet:
+    resume = import_resume(sample_tex, approved_at="2026-11-30")
+    return next(b for b in resume.all_bullets() if b.id == "b.acme-analytics.1")
+
+
+def kinds(bullet: Bullet, text: str) -> list[str]:
+    return [v.kind for v in check_wording(bullet, text, default_lexicon())]
+
+
+def test_original_wording_passes(bullet: Bullet) -> None:
+    assert kinds(bullet, bullet.variants[0].text) == []
+
+
+def test_reworded_with_same_facts_passes(bullet: Bullet) -> None:
+    text = "Built a **FastAPI** caching layer over PostgreSQL on AWS, cutting report time by 35%."
+    assert kinds(bullet, text) == []
+
+
+def test_dropping_facts_is_allowed(bullet: Bullet) -> None:
+    assert kinds(bullet, "Sped up reporting by caching PostgreSQL queries.") == []
+
+
+def test_new_or_changed_number_is_flagged(bullet: Bullet) -> None:
+    violations = check_wording(bullet, "Cut report generation time by 45% with FastAPI.", default_lexicon())
+    assert [(v.kind, v.value) for v in violations] == [("metric", "45%")]
+
+
+def test_unclaimed_technology_is_flagged(bullet: Bullet) -> None:
+    violations = check_wording(bullet, "Cut report time by 35% with Kubernetes and Redis.", default_lexicon())
+    assert sorted((v.kind, v.value) for v in violations) == [("tech", "Kubernetes"), ("tech", "Redis")]
+
+
+@pytest.mark.parametrize("verb", ["Led", "Architected", "Owned"])
+def test_inflated_scope_is_flagged(bullet: Bullet, verb: str) -> None:
+    assert kinds(bullet, f"{verb} a FastAPI caching service, cutting report time by 35%.") == ["scope"]
+
+
+def test_humbler_scope_is_allowed(bullet: Bullet) -> None:
+    assert kinds(bullet, "Helped cache PostgreSQL queries, cutting report time by 35%.") == []
+
+
+def test_violation_has_readable_message(bullet: Bullet) -> None:
+    (violation,) = check_wording(bullet, "Led the caching work.", default_lexicon())
+    assert "led" in violation.message and "built" in violation.message

@@ -23,7 +23,7 @@ import re
 import shutil
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -48,6 +48,7 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 META_FILE = "application.json"
+ATTACHMENTS = frozenset({"posting.txt", "tailoring.json"})
 _ID_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}_[a-z0-9-]+_[a-z0-9-]+$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -98,6 +99,7 @@ class ApplicationRecord(BaseModel):
     pdf_filename: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]+\.pdf$")]
     pdf_title: str
     pdf_sha256: str
+    tailored: bool = False
 
 
 class ApplicationNotFound(LookupError):
@@ -140,8 +142,23 @@ class ApplicationArchive:
         self.root = Path(home) / "applications"
         self._lock = threading.Lock()
 
-    def create(self, resume: Resume, request: ApplicationRequest, compiler: Compiler) -> ApplicationRecord:
-        """Compile ``resume`` and archive it. Raises whatever ``compiler`` raises, writing nothing."""
+    def create(
+        self,
+        resume: Resume,
+        request: ApplicationRequest,
+        compiler: Compiler,
+        *,
+        tailored: bool = False,
+        attachments: Mapping[str, bytes] | None = None,
+    ) -> ApplicationRecord:
+        """Compile ``resume`` and archive it. Raises whatever ``compiler`` raises, writing nothing.
+
+        ``attachments`` are extra files saved alongside; only names in ``ATTACHMENTS`` are allowed.
+        """
+        attachments = dict(attachments or {})
+        unknown = set(attachments) - ATTACHMENTS
+        if unknown:
+            raise ValueError(f"unsupported attachment names: {sorted(unknown)}")
         doc = export_document(resume)
         pdf = compiler(doc.tex)
 
@@ -155,6 +172,7 @@ class ApplicationArchive:
             pdf_filename=doc.filename,
             pdf_title=doc.title,
             pdf_sha256=hashlib.sha256(pdf).hexdigest(),
+            tailored=tailored,
         )
         meta = json.dumps(record.model_dump(exclude={"id"}), indent=2, ensure_ascii=False) + "\n"
         files = {
@@ -162,6 +180,7 @@ class ApplicationArchive:
             "resume.tex": doc.tex.encode("utf-8"),
             "resume.yml": _yaml_bytes(resume),
             META_FILE: meta.encode("utf-8"),
+            **attachments,
         }
 
         with self._lock:

@@ -1,0 +1,85 @@
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import Settings
+from app.latex.importer import import_resume
+from app.main import create_app
+from app.profile.store import ProfileStore
+
+PORT = 8765
+UI = {"X-Tailor-Client": "ui"}
+FAKE_PDF = b"%PDF-1.5 fake"
+POSTING = "Requirements\n- C# and ASP.NET\n- Kubernetes\nNice to have\n- React\n"
+
+
+@pytest.fixture
+def client(home, sample_tex: str) -> TestClient:
+    ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-11-30"))
+    app = create_app(Settings(home=home, port=PORT), compiler=lambda tex: FAKE_PDF)
+    return TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
+
+
+def test_preview(client: TestClient, home) -> None:
+    response = client.post("/api/tailor/preview", json={"posting": POSTING}, headers=UI)
+    assert response.status_code == 200
+    body = response.json()
+    assert [m["term"] for m in body["report"]["matched"]] == ["ASP.NET", "C#", "React"]
+    assert [m["term"] for m in body["report"]["missing"]] == ["Kubernetes"]
+    acme = body["entries"][0]
+    assert acme["id"] == "exp.acme-analytics"
+    assert [b["id"] for b in acme["bullets"]] == ["b.acme-analytics.2", "b.acme-analytics.1"]
+    assert acme["bullets"][0]["text"].startswith("Built a C#/ASP.NET")
+    assert not (home / "applications").exists()
+
+
+def test_preview_with_options(client: TestClient) -> None:
+    body = client.post(
+        "/api/tailor/preview",
+        json={"posting": POSTING, "options": {"max_projects": 1, "max_bullets_per_entry": 1}},
+        headers=UI,
+    ).json()
+    assert [e["id"] for e in body["entries"] if e["kind"] == "project"] == ["proj.trail-planner"]
+    assert body["report"]["dropped_entries"] == ["proj.notebook"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [{}, {"posting": ""}, {"posting": "x" * 50_001}, {"posting": "ok", "options": {"max_projects": -1}}],
+)
+def test_preview_validation(client: TestClient, payload: dict) -> None:
+    assert client.post("/api/tailor/preview", json=payload, headers=UI).status_code == 422
+
+
+def test_preview_requires_profile(home) -> None:
+    app = create_app(Settings(home=home, port=PORT), compiler=None)
+    client = TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
+    assert client.post("/api/tailor/preview", json={"posting": POSTING}, headers=UI).status_code == 404
+
+
+def test_tailored_application_archives_posting_and_report(client: TestClient, home) -> None:
+    payload = {"company": "Acme", "role": "Backend", "date": "2026-11-30", "posting": POSTING, "options": {"max_projects": 1}}
+    response = client.post("/api/applications", json=payload, headers=UI)
+    assert response.status_code == 201
+    record = response.json()
+    assert record["tailored"] is True
+
+    folder = home / "applications" / record["id"]
+    assert (folder / "posting.txt").read_text(encoding="utf-8") == POSTING
+    report = json.loads((folder / "tailoring.json").read_text(encoding="utf-8"))
+    assert report["dropped_entries"] == ["proj.notebook"]
+    tex = (folder / "resume.tex").read_text(encoding="utf-8")
+    assert tex.index("C\\#/ASP.NET export tool") < tex.index("caching PostgreSQL")
+    assert "hybrid retrieval" not in tex
+
+
+def test_untailored_application_has_no_posting_files(client: TestClient, home) -> None:
+    record = client.post("/api/applications", json={"company": "Acme", "role": "Backend"}, headers=UI).json()
+    assert record["tailored"] is False
+    assert not (home / "applications" / record["id"] / "posting.txt").exists()
+
+
+def test_options_without_posting_is_rejected(client: TestClient) -> None:
+    payload = {"company": "Acme", "role": "Backend", "options": {"max_projects": 1}}
+    assert client.post("/api/applications", json=payload, headers=UI).status_code == 422
