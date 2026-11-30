@@ -3,6 +3,7 @@ import { api } from "./api/endpoints";
 import type { RewriteStatus } from "./api/types";
 import { AiToggle } from "./components/AiToggle";
 import { AI_OFF, AiContext } from "./components/aiContext";
+import { ThemeToggle } from "./components/ThemeToggle";
 import { ApplicationsPage } from "./pages/ApplicationsPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { TailorPage } from "./pages/TailorPage";
@@ -55,6 +56,7 @@ export function App() {
             ))}
           </nav>
           <AiToggle status={rewrite} onChange={setRewrite} />
+          <ThemeToggle />
         </div>
       </header>
       <AiContext.Provider value={rewrite}>
