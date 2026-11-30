@@ -1,4 +1,5 @@
-"""Entries API: add experience and projects to the bank, add or remove bullets.
+"""Entries API: add experience and projects to the bank, add or remove bullets,
+and replace the skills section.
 
 Like wording edits, every change carries the ``profile_version`` the UI last
 saw and is refused with 409 if the profile changed in between. Responses are
@@ -27,6 +28,7 @@ from app.profile.entries import (
     remove_bullet,
     remove_entry,
 )
+from app.profile.skills import MAX_CATEGORIES, SkillsError, SkillsInput, set_skills
 from app.profile.store import ProfileConflict, ProfileMissing, ProfileStore
 from app.profile.variants import MAX_WORDING_CHARS, WordingError
 
@@ -74,6 +76,17 @@ class NewBullet(_Body):
     text: BulletText = Field(min_length=1)
 
 
+class SkillCategoryBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Annotated[str, StringConstraints(pattern=ID_PATTERN, max_length=200)] | None = None
+    label: Annotated[str, Field(max_length=200)]
+    items: list[Annotated[str, Field(max_length=200)]] = Field(max_length=80)
+
+
+class SkillsBody(_Body):
+    categories: list[SkillCategoryBody] = Field(max_length=MAX_CATEGORIES)
+
+
 def _store(request: Request) -> ProfileStore:
     return request.app.state.store
 
@@ -87,7 +100,7 @@ def _apply(request: Request, version: str, change) -> Resume:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     except EntryNotFound as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"not found: {exc}") from exc
-    except (EntryError, WordingError) as exc:
+    except (EntryError, WordingError, SkillsError) as exc:
         raise HTTPException(422, str(exc)) from exc
 
 
@@ -147,3 +160,9 @@ def delete_entry(entry_id: EntryId, body: _Body, request: Request) -> dict:
 @router.post("/bullets/{bullet_id}/remove")
 def delete_bullet(bullet_id: EntryId, body: _Body, request: Request) -> dict:
     return bank_view(_apply(request, body.profile_version, lambda r: remove_bullet(r, bullet_id)))
+
+
+@router.put("/skills")
+def replace_skills(body: SkillsBody, request: Request) -> dict:
+    categories = [SkillsInput(id=c.id, label=c.label, items=tuple(c.items)) for c in body.categories]
+    return bank_view(_apply(request, body.profile_version, lambda r: set_skills(r, categories)))

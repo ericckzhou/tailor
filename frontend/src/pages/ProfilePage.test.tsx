@@ -74,7 +74,7 @@ describe("ProfilePage", () => {
       "GET /api/profile/bullets": { body: bank },
     });
     render(<ProfilePage />);
-    expect(await screen.findByRole("region", { name: "Experience and project bank" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Experience, project and skills bank" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Edit wordings" })).toBeInTheDocument();
   });
 });

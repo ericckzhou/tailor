@@ -7,6 +7,7 @@ import { EntryForm, type EntryKind } from "./EntryForm";
 import { Markup } from "./Markup";
 import { ErrorNotice } from "./Notice";
 import { plural, Stats } from "./PageHeader";
+import { SkillsSection } from "./SkillsSection";
 import { useLoad } from "./useLoad";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -23,6 +24,7 @@ export function formatDates(dates: DateRange): string {
 
 export function replaceBullet(data: BulletsResponse, result: BulletResult): BulletsResponse {
   return {
+    ...data,
     profile_version: result.profile_version,
     entries: data.entries.map((entry) => ({
       ...entry,
@@ -162,7 +164,7 @@ interface Props {
   onChanged?: () => void;
 }
 
-/** The experience and project bank: everything tailoring can choose from. */
+/** The experience, project and skills bank: everything tailoring can choose from. */
 export function EntryBank({ aiAvailable, onChanged }: Props) {
   const bank = useLoad(api.bullets);
   const [form, setForm] = useState<EntryKind | null>(null);
@@ -185,7 +187,7 @@ export function EntryBank({ aiAvailable, onChanged }: Props) {
   };
   const replaceAll = async (change: (version: string) => Promise<BankChange>) => {
     const result = await guarded(change);
-    bank.setData({ profile_version: result.profile_version, entries: result.entries });
+    bank.setData({ profile_version: result.profile_version, entries: result.entries, skills: result.skills });
     onChanged?.();
   };
 
@@ -237,14 +239,14 @@ export function EntryBank({ aiAvailable, onChanged }: Props) {
   );
 
   return (
-    <section className="bank" aria-label="Experience and project bank">
+    <section className="bank" aria-label="Experience, project and skills bank">
       <div className="bank-head">
         <div>
-          <h2>Experience &amp; project bank</h2>
+          <h2>Experience, project &amp; skills bank</h2>
           <p className="lead">
             Everything you've done, with every approved wording. For each posting, tailoring picks the most relevant
-            entries, bullets and wordings from here, then trims to fit one page. Add more than fits; only the best
-            matches are printed.
+            entries, bullets and wordings from here, puts matching skills first, then trims to fit one page. Add
+            more than fits; only the best matches are printed.
           </p>
         </div>
         <Stats
@@ -253,12 +255,14 @@ export function EntryBank({ aiAvailable, onChanged }: Props) {
             [projects.length, plural(projects.length, "project")],
             [bullets.length, plural(bullets.length, "bullet")],
             [wordings, plural(wordings, "wording")],
+            [data.skills.length, plural(data.skills.length, "skill group")],
           ]}
         />
       </div>
       <ErrorNotice error={bank.error} />
       {section("Experience", "experience", experience)}
       {section("Projects", "project", projects)}
+      <SkillsSection skills={data.skills} onSave={(categories) => replaceAll((v) => api.saveSkills(categories, v))} />
     </section>
   );
 }

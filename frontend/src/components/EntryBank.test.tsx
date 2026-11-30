@@ -23,6 +23,7 @@ function withVariant(): BulletResult {
 const withProject: BankChange = {
   profile_version: NEXT_VERSION,
   created_id: "proj.tracker",
+  skills: bank.skills,
   entries: [
     ...bank.entries,
     {
@@ -111,12 +112,13 @@ describe("EntryBank", () => {
     const afterBullet: BankChange = {
       profile_version: NEXT_VERSION,
       created_id: "b.acme.2",
+      skills: bank.skills,
       entries: [{ ...bank.entries[0]!, bullets: [bullet, { ...bullet, id: "b.acme.2", text: "Wrote tests." }] }],
     };
     const calls = mockApi({
       "GET /api/profile/bullets": { body: bank },
       "POST /api/profile/entries/exp.acme/bullets": { status: 201, body: afterBullet },
-      "POST /api/profile/entries/exp.acme/remove": { body: { profile_version: "1111111111111111", entries: [] } },
+      "POST /api/profile/entries/exp.acme/remove": { body: { profile_version: "1111111111111111", entries: [], skills: [] } },
     });
     const user = userEvent.setup();
     render(<EntryBank aiAvailable={false} />);

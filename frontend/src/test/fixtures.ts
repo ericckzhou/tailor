@@ -34,6 +34,10 @@ export const bank: BulletsResponse = {
       bullets: [bullet],
     },
   ],
+  skills: [
+    { id: "skill.languages", label: "Languages", items: ["Python", "C#"] },
+    { id: "skill.tools", label: "Tools", items: ["Docker", "Git"] },
+  ],
 };
 
 export const tailored: TailorPreview = {

@@ -98,10 +98,11 @@ def _entry_view(entry, lexicon: Lexicon) -> dict:
 
 
 def bank_view(resume: Resume) -> dict:
-    """Every experience and project with its bullets: the bank tailoring picks from."""
+    """Every experience and project with its bullets, and the skills: the bank tailoring picks from."""
     lexicon = default_lexicon()
     entries = [_entry_view(e, lexicon) for e in (*resume.experience, *resume.projects)]
-    return {"profile_version": profile_version(resume), "entries": entries}
+    skills = [{"id": c.id, "label": c.label, "items": list(c.items)} for c in resume.skills]
+    return {"profile_version": profile_version(resume), "entries": entries, "skills": skills}
 
 
 def _store(request: Request) -> ProfileStore:

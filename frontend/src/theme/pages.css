@@ -63,6 +63,24 @@ pre.detail { background: var(--sunken); border: 1px solid var(--line-faint); }
 .entry-present { align-self: end; margin-bottom: 9px; }
 .entry-bullets { margin-top: 14px; }
 
+.skills-list { margin: 0; padding: 4px 20px; list-style: none; }
+.skills-list li {
+  display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); gap: 4px 16px; align-items: baseline;
+  padding: 10px 0; font-size: 14px;
+}
+.skills-list li + li { border-top: 1px solid var(--line-faint); }
+.skills-list .entry-tech { margin: 0; }
+.skills-editor { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); box-shadow: var(--shadow-raised); }
+.skill-row {
+  display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr) auto; gap: 8px 12px; align-items: end;
+  padding: 10px 0;
+}
+.skill-row + .skill-row { border-top: 1px solid var(--line-faint); }
+.skill-row-actions { margin: 0 0 4px; flex-wrap: nowrap; }
+@media (max-width: 640px) {
+  .skills-list li, .skill-row { grid-template-columns: minmax(0, 1fr); }
+}
+
 .variants > li::before { background: var(--accent-soft); color: var(--accent); }
 .bullet-body { border-color: var(--line); box-shadow: var(--shadow-card); }
 .suggestion { border-left-color: var(--pos); }

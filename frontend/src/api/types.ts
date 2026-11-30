@@ -53,9 +53,24 @@ export interface BankEntry extends Entry<BulletView> {
   tech: string[];
 }
 
+/** One line of the skills section, e.g. "Languages: Python, Go". */
+export interface SkillCategory {
+  id: string;
+  label: string;
+  items: string[];
+}
+
+/** A skill category to save; ``id`` is null for a new one. */
+export interface SkillCategoryInput {
+  id: string | null;
+  label: string;
+  items: string[];
+}
+
 export interface BulletsResponse {
   profile_version: string;
   entries: BankEntry[];
+  skills: SkillCategory[];
 }
 
 export interface BankChange extends BulletsResponse {
@@ -182,7 +197,7 @@ export interface JobGuess {
 export interface TailorPreview {
   profile_version: string;
   entries: Entry<TailoredBullet>[];
-  skills: { id: string; label: string; items: string[] }[];
+  skills: SkillCategory[];
   report: TailorReport;
   /** Coverage with the user's own wordings, when one-off wordings were sent; null otherwise. */
   baseline_coverage: number | null;

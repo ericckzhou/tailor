@@ -14,6 +14,7 @@ import type {
   ProfileStatus,
   Reproduction,
   ResumeEdits,
+  SkillCategoryInput,
   RewordResponse,
   RewriteStatus,
   SuggestResponse,
@@ -62,6 +63,8 @@ export const api = {
     postJson<BankChange>(`${entryPath(entryId)}/bullets`, { text, profile_version: version }),
   removeEntry: (entryId: string, version: string) =>
     postJson<BankChange>(`${entryPath(entryId)}/remove`, { profile_version: version }),
+  saveSkills: (categories: SkillCategoryInput[], version: string) =>
+    putJson<BankChange>("/api/profile/skills", { categories, profile_version: version }),
 
   rewriteStatus: () => getJson<RewriteStatus>("/api/rewrite/status"),
   setAiProvider: (provider: AiProviderId) => putJson<RewriteStatus>("/api/rewrite/provider", { provider }),
