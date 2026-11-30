@@ -43,7 +43,7 @@ export function BulletCard({ bullet, actions, aiAvailable }: Props) {
   };
 
   return (
-    <li className={bullet.retired ? "bullet bullet-retired" : "bullet"}>
+    <li className={["bullet", bullet.retired && "bullet-retired", open && "bullet-open"].filter(Boolean).join(" ")}>
       <div className="bullet-head">
         <p className="bullet-text">
           <Markup text={bullet.text} />
@@ -97,8 +97,8 @@ export function BulletCard({ bullet, actions, aiAvailable }: Props) {
             aiAvailable={aiAvailable}
             onAdd={(text) => actions.add(bullet.id, text)}
           />
-          <div className="row">
-            <button type="button" disabled={busy} onClick={() => run(() => actions.retire(bullet.id, !bullet.retired))}>
+          <div className="row" style={{ borderTop: "1px solid var(--line)", paddingTop: 14 }}>
+            <button type="button" className="small" disabled={busy} onClick={() => run(() => actions.retire(bullet.id, !bullet.retired))}>
               {bullet.retired ? "Bring back" : "Retire bullet"}
             </button>
             <span className="hint">Retired bullets are never printed.</span>

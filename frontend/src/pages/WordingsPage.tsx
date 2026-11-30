@@ -3,7 +3,10 @@ import { api } from "../api/endpoints";
 import type { BulletResult, BulletsResponse } from "../api/types";
 import { BulletCard, type BulletActions } from "../components/BulletCard";
 import { ErrorNotice, InfoNotice } from "../components/Notice";
+import { PageHeader, plural, Stats } from "../components/PageHeader";
 import { useLoad } from "../components/useLoad";
+
+const HEADER_STEP = "Step 2 · Wording bank";
 
 export function replaceBullet(data: BulletsResponse, result: BulletResult): BulletsResponse {
   return {
@@ -18,15 +21,25 @@ export function replaceBullet(data: BulletsResponse, result: BulletResult): Bull
 export function WordingsPage({ aiAvailable }: { aiAvailable: boolean }) {
   const bank = useLoad(api.bullets);
 
-  if (bank.loading && !bank.data) return <p>Loading…</p>;
+  if (bank.loading && !bank.data) return <p className="loading">Loading…</p>;
   if (!bank.data) {
-    return bank.error?.includes("no profile") ? (
-      <InfoNotice>Import your resume on the Profile tab first.</InfoNotice>
-    ) : (
-      <ErrorNotice error={bank.error} />
+    return (
+      <section>
+        <PageHeader step={HEADER_STEP} title="Wordings" />
+        {bank.error?.includes("no profile") ? (
+          <div className="empty">
+            <InfoNotice>Import your resume on the Profile tab first.</InfoNotice>
+          </div>
+        ) : (
+          <ErrorNotice error={bank.error} />
+        )}
+      </section>
     );
   }
   const data = bank.data;
+  const bullets = data.entries.flatMap((entry) => entry.bullets);
+  const bulletCount = bullets.length;
+  const wordingCount = bullets.reduce((sum, b) => sum + b.variants.length, 0);
 
   /** Apply a change made against the current version; on a conflict, reload and re-throw. */
   const apply = async (change: (version: string) => Promise<BulletResult>) => {
@@ -50,18 +63,20 @@ export function WordingsPage({ aiAvailable }: { aiAvailable: boolean }) {
 
   return (
     <section>
-      <h2>Wordings</h2>
-      <p className="hint">
-        Each bullet can have several wordings. Tailoring picks the approved one that best fits a posting. A wording
-        may say less than the bullet's facts, never more.
-      </p>
+      <PageHeader step={HEADER_STEP} title="Wordings">
+        <p className="lead">
+          Each bullet can have several wordings. Tailoring picks the approved one that best fits a posting. A wording
+          may say less than the bullet's facts, never more.
+        </p>
+        <Stats items={[[bulletCount, plural(bulletCount, "bullet")], [wordingCount, plural(wordingCount, "wording")]]} />
+      </PageHeader>
       <ErrorNotice error={bank.error} />
       {data.entries.map((entry) => (
         <article key={entry.id} className="card">
-          <h3>
-            {entry.title}
-            {entry.org && <span className="muted"> · {entry.org}</span>}
-          </h3>
+          <div className="entry-head">
+            <h3>{entry.title}</h3>
+            {entry.org && <span className="entry-org">{entry.org}</span>}
+          </div>
           <ul className="bullets">
             {entry.bullets.map((bullet) => (
               <BulletCard key={bullet.id} bullet={bullet} actions={actions} aiAvailable={aiAvailable} />

@@ -3,6 +3,7 @@ import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
 import type { ImportPreview, ProfileSummary, Reproduction } from "../api/types";
 import { ErrorNotice } from "../components/Notice";
+import { PageHeader, plural, Stats } from "../components/PageHeader";
 import { useLoad } from "../components/useLoad";
 
 const CHECK_NAMES: Record<string, string> = {
@@ -18,8 +19,8 @@ const CHECK_NAMES: Record<string, string> = {
 export function ReproductionReport({ report }: { report: Reproduction }) {
   return (
     <div className="report">
-      <p>
-        Reproduction: <span className={`tag status-${report.overall}`}>{report.overall}</span>
+      <p className="report-head">
+        <strong>Reproduction</strong> <span className={`tag status-${report.overall}`}>{report.overall}</span>
       </p>
       <ul className="checks">
         {Object.entries(report.checks).map(([name, check]) => (
@@ -36,10 +37,20 @@ export function ReproductionReport({ report }: { report: Reproduction }) {
 function Counts({ summary }: { summary: ProfileSummary }) {
   const { experience, projects, bullets, skill_categories } = summary.counts;
   return (
-    <p className="muted">
-      {experience} jobs · {projects} projects · {bullets} bullets · {skill_categories} skill groups
-    </p>
+    <Stats
+      items={[
+        [experience, plural(experience, "job")],
+        [projects, plural(projects, "project")],
+        [bullets, plural(bullets, "bullet")],
+        [skill_categories, plural(skill_categories, "skill group")],
+      ]}
+    />
   );
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return parts.length === 0 ? "?" : parts.slice(0, 2).map((p) => p[0]!.toUpperCase()).join("");
 }
 
 function ImportPanel({ replacing, onImported }: { replacing: boolean; onImported: () => void }) {
@@ -68,8 +79,10 @@ function ImportPanel({ replacing, onImported }: { replacing: boolean; onImported
 
   return (
     <div className="card">
-      <h3>{replacing ? "Replace from LaTeX" : "Import your resume"}</h3>
-      <p className="hint">Paste your resume's .tex source (Jake's template) or choose the file.</p>
+      <div className="card-head">
+        <h3>{replacing ? "Replace from LaTeX" : "Import your resume"}</h3>
+        <p className="hint">Paste your resume's .tex source (Jake's template) or choose the file.</p>
+      </div>
       <input type="file" accept=".tex,text/plain" aria-label="LaTeX file" onChange={(e) => loadFile(e.target.files?.[0])} />
       <textarea
         aria-label="LaTeX source"
@@ -107,7 +120,7 @@ function ImportPanel({ replacing, onImported }: { replacing: boolean; onImported
       <ErrorNotice error={error} />
       {preview && (
         <>
-          <p>
+          <p className="report-head" style={{ marginTop: 16 }}>
             Found <strong>{preview.summary.name}</strong>
           </p>
           <Counts summary={preview.summary} />
@@ -136,16 +149,23 @@ export function ProfilePage() {
     }
   };
 
-  if (status.loading && !status.data) return <p>Loading…</p>;
+  if (status.loading && !status.data) return <p className="loading">Loading…</p>;
   const profile = status.data;
   return (
     <section>
-      <h2>Profile</h2>
+      <PageHeader step="Step 1 · Source" title="Profile">
+        <p className="lead">Your resume, imported from LaTeX. Everything tailor prints comes from here.</p>
+      </PageHeader>
       <ErrorNotice error={status.error ?? error} />
       {profile?.exists && (
-        <div className="card">
-          <h3>{profile.summary.name}</h3>
-          <Counts summary={profile.summary} />
+        <div className="card profile-card">
+          <span className="avatar" aria-hidden="true">
+            {initials(profile.summary.name)}
+          </span>
+          <div>
+            <h3 className="profile-name">{profile.summary.name}</h3>
+            <Counts summary={profile.summary} />
+          </div>
           <div className="row">
             <a className="button primary" href={links.profilePdf} download>
               Download PDF

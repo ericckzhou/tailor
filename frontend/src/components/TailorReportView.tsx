@@ -22,16 +22,22 @@ export function TailorReportView({ report }: { report: TailorReport }) {
   const percent = Math.round(report.coverage * 100);
   return (
     <div className="card report">
-      <p>
-        <strong>{percent}%</strong> of what the posting asks for is shown on the page.
-      </p>
-      <meter min={0} max={100} value={percent} aria-label="Posting coverage" />
-      <p>
-        On the page: <Terms terms={report.matched} good />
-      </p>
-      <p>
-        Not in your profile: <Terms terms={report.missing} good={false} />
-      </p>
+      <p className="eyebrow section-label">Match</p>
+      <div className="coverage">
+        <strong className="coverage-figure">{percent}%</strong>
+        <p>of what the posting asks for is shown on the page.</p>
+        <meter min={0} max={100} value={percent} aria-label="Posting coverage" />
+      </div>
+      <dl className="terms">
+        <dt>On the page</dt>
+        <dd>
+          <Terms terms={report.matched} good />
+        </dd>
+        <dt>Not in your profile</dt>
+        <dd>
+          <Terms terms={report.missing} good={false} />
+        </dd>
+      </dl>
       {report.missing.length > 0 && (
         <p className="hint">Missing terms are never added for you. Only claim them if they are true and in your profile.</p>
       )}
