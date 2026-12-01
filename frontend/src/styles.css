@@ -299,16 +299,8 @@ pre.detail {
 .bullets > li { padding: 10px 20px; border-top: 1px solid var(--line-faint); transition: background-color var(--dur-fast) var(--ease-out); }
 .bullets > li:first-child { border-top: none; }
 .bullets > li:hover { background: color-mix(in srgb, var(--hover) 60%, transparent); }
-.bullet-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: start; }
-.bullet-head .row { margin: 0; flex-wrap: nowrap; justify-content: flex-end; }
-@media (max-width: 640px) {
-  .bullet-head { grid-template-columns: minmax(0, 1fr); }
-  .bullet-head .row { justify-content: flex-start; flex-wrap: wrap; }
-}
 .bullet-text { margin: 0; }
 .bullet-retired .bullet-text { text-decoration: line-through; color: var(--faint); }
-.bullet-open { background: var(--sunken); }
-.bullets > li.bullet-open:hover { background: var(--sunken); }
 .bullet-body {
   margin-top: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--line);
   border-radius: 12px; animation: reveal var(--dur-base) var(--ease-out);
@@ -462,7 +454,6 @@ td a:hover { text-decoration: underline; }
 .entry-form .entry-bullets { margin-top: 12px; }
 .entry-form textarea, .add-bullet textarea { margin-top: 4px; }
 .add-bullet { margin-top: 10px; }
-.add-bullet-toggle { margin-top: 8px; }
 button.danger { color: var(--neg); border-color: var(--neg-soft); }
 button.danger:hover:not(:disabled) { background: var(--neg-soft); }
 

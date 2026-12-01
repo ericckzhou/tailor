@@ -6,11 +6,13 @@ import type {
   BulletResult,
   BulletsResponse,
   CheckResult,
+  ExperienceHeading,
   ImportPreview,
   NewApplication,
   NewExperience,
   NewProject,
   PdfPreview,
+  ProjectHeading,
   ProfileStatus,
   Reproduction,
   ResumeEdits,
@@ -63,6 +65,18 @@ export const api = {
     postJson<BankChange>(`${entryPath(entryId)}/bullets`, { text, profile_version: version }),
   removeEntry: (entryId: string, version: string) =>
     postJson<BankChange>(`${entryPath(entryId)}/remove`, { profile_version: version }),
+  editExperience: (entryId: string, entry: ExperienceHeading, version: string) =>
+    putJson<BankChange>(`/api/profile/entries/experience/${encodeURIComponent(entryId)}`, {
+      ...entry,
+      profile_version: version,
+    }),
+  editProject: (entryId: string, entry: ProjectHeading, version: string) =>
+    putJson<BankChange>(`/api/profile/entries/projects/${encodeURIComponent(entryId)}`, {
+      ...entry,
+      profile_version: version,
+    }),
+  editBulletText: (bulletId: string, text: string, version: string) =>
+    putJson<BankChange>(`${bullet(bulletId)}/text`, { text, profile_version: version }),
   saveSkills: (categories: SkillCategoryInput[], version: string) =>
     putJson<BankChange>("/api/profile/skills", { categories, profile_version: version }),
 

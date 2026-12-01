@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { BankChange, BulletResult } from "../api/types";
 import { bank, bullet, VERSION } from "../test/fixtures";
 import { mockApi } from "../test/mockApi";
-import { EntryBank, formatDates } from "./EntryBank";
+import { EntryBank } from "./EntryBank";
+import { formatDates } from "./EntryCard";
 import { splitBullets, splitList } from "./EntryForm";
 
 const NEW_TEXT = "Built a FastAPI cache, cutting report time by 35%.";
@@ -68,7 +69,8 @@ describe("EntryBank", () => {
     });
     const user = userEvent.setup();
     render(<EntryBank aiAvailable={false} />);
-    await user.click(await screen.findByRole("button", { name: "Edit wordings" }));
+    await user.click(await screen.findByRole("button", { name: "Edit Engineer" }));
+    await user.click(screen.getByRole("button", { name: "Other wordings" }));
     await user.type(screen.getByLabelText("New wording for b.acme.1"), NEW_TEXT);
     expect(await screen.findByText("Passes fact-check")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add wording" }));
@@ -122,17 +124,17 @@ describe("EntryBank", () => {
     });
     const user = userEvent.setup();
     render(<EntryBank aiAvailable={false} />);
-    await user.click(await screen.findByRole("button", { name: "+ Add bullet" }));
+    await user.click(await screen.findByRole("button", { name: "Edit Engineer" }));
     await user.type(screen.getByLabelText("New bullet for Engineer"), "Wrote tests.");
-    await user.click(screen.getByRole("button", { name: "Add bullet" }));
+    await user.click(screen.getByRole("button", { name: "+ Add bullet" }));
     expect(await screen.findByText("2 bullets")).toBeInTheDocument();
     expect(calls.find((c) => c.path.endsWith("/bullets") && c.method === "POST")?.body).toEqual({
       text: "Wrote tests.",
       profile_version: VERSION,
     });
 
-    await user.click(screen.getByRole("button", { name: "Remove experience" }));
-    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Delete experience" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByRole("article", { name: "Engineer" })).not.toBeInTheDocument());
     expect(calls.find((c) => c.path.endsWith("/remove"))?.body).toEqual({ profile_version: NEXT_VERSION });
   });
@@ -144,9 +146,69 @@ describe("EntryBank", () => {
     });
     const user = userEvent.setup();
     render(<EntryBank aiAvailable={false} />);
-    await user.click(await screen.findByRole("button", { name: "+ Add bullet" }));
+    await user.click(await screen.findByRole("button", { name: "Edit Engineer" }));
     await user.type(screen.getByLabelText("New bullet for Engineer"), "Wrote tests.");
-    await user.click(screen.getByRole("button", { name: "Add bullet" }));
+    await user.click(screen.getByRole("button", { name: "+ Add bullet" }));
     expect(await screen.findByText(/changed elsewhere and has been reloaded/)).toBeInTheDocument();
+  });
+
+  it("shows one Edit per entry and no per-bullet controls until editing", async () => {
+    mockApi({ "GET /api/profile/bullets": { body: bank } });
+    render(<EntryBank aiAvailable={false} />);
+    const entry = await screen.findByRole("article", { name: "Engineer" });
+    expect(within(entry).getAllByRole("button")).toHaveLength(1);
+    expect(within(entry).getByRole("button", { name: "Edit Engineer" })).toBeInTheDocument();
+  });
+
+  it("saves an entry's details without its bullets", async () => {
+    const renamed: BankChange = { ...bank, profile_version: NEXT_VERSION, entries: [{ ...bank.entries[0]!, title: "Lead" }] };
+    const calls = mockApi({
+      "GET /api/profile/bullets": { body: bank },
+      "PUT /api/profile/entries/experience/exp.acme": { body: renamed },
+    });
+    const user = userEvent.setup();
+    render(<EntryBank aiAvailable={false} />);
+    await user.click(await screen.findByRole("button", { name: "Edit Engineer" }));
+    const details = screen.getByRole("form", { name: "Details of Engineer" });
+    const title = within(details).getByLabelText("Job title");
+    await user.clear(title);
+    await user.type(title, "Lead");
+    await user.click(within(details).getByRole("button", { name: "Save details" }));
+    expect(await screen.findByRole("article", { name: "Lead" })).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+      title: "Lead",
+      company: "Acme",
+      location: "Toronto, ON",
+      start: "2024-05",
+      end: "present",
+      profile_version: VERSION,
+    });
+  });
+
+  it("rewrites a bullet's text and deletes a bullet after confirming", async () => {
+    const edited: BankChange = {
+      ...bank,
+      profile_version: NEXT_VERSION,
+      entries: [{ ...bank.entries[0]!, bullets: [{ ...bullet, text: "Shipped it." }] }],
+    };
+    const calls = mockApi({
+      "GET /api/profile/bullets": { body: bank },
+      "PUT /api/profile/bullets/b.acme.1/text": { body: edited },
+      "POST /api/profile/bullets/b.acme.1/remove": { body: { ...edited, entries: [{ ...bank.entries[0]!, bullets: [] }] } },
+    });
+    const user = userEvent.setup();
+    render(<EntryBank aiAvailable={false} />);
+    await user.click(await screen.findByRole("button", { name: "Edit Engineer" }));
+    const text = screen.getByLabelText("Text of bullet 1");
+    await user.clear(text);
+    await user.type(text, "Shipped it.");
+    await user.click(screen.getByRole("button", { name: "Save text" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save text" })).not.toBeInTheDocument());
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ text: "Shipped it.", profile_version: VERSION });
+
+    await user.click(screen.getByRole("button", { name: "Delete bullet 1" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("No bullets yet.")).toBeInTheDocument();
+    expect(calls.find((c) => c.path.endsWith("/b.acme.1/remove"))?.body).toEqual({ profile_version: NEXT_VERSION });
   });
 });

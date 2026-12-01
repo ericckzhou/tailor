@@ -29,6 +29,13 @@ button.primary:hover:not(:disabled), .button.primary:hover { background: var(--a
 button.danger, .button.danger { color: var(--neg); border-color: color-mix(in srgb, var(--neg) 35%, var(--line-strong)); }
 button.danger:hover:not(:disabled), .button.danger:hover { background: var(--neg-soft); color: var(--neg); }
 
+button.icon-delete {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; min-height: 0; padding: 0;
+  border: 1px solid transparent; border-radius: 6px; background: none; color: var(--neg); box-shadow: none;
+}
+button.icon-delete:hover:not(:disabled) { background: var(--neg-soft); border-color: transparent; color: var(--neg); }
+
 button.link { color: var(--accent); }
 button.link:hover:not(:disabled) { color: var(--accent-hover); }
 button:disabled { opacity: 0.45; }

@@ -1,4 +1,4 @@
-"""Entries API: add experience and projects to the bank, add or remove bullets,
+"""Entries API: add, edit or remove experience and projects and their bullets,
 and replace the skills section.
 
 Like wording edits, every change carries the ``profile_version`` the UI last
@@ -25,8 +25,11 @@ from app.profile.entries import (
     add_bullet,
     add_experience,
     add_project,
+    edit_bullet,
     remove_bullet,
     remove_entry,
+    update_experience,
+    update_project,
 )
 from app.profile.skills import MAX_CATEGORIES, SkillsError, SkillsInput, set_skills
 from app.profile.store import ProfileConflict, ProfileMissing, ProfileStore
@@ -48,10 +51,9 @@ class _Body(BaseModel):
     profile_version: Version
 
 
-class _NewEntry(_Body):
+class _Dated(_Body):
     start: YearMonth
     end: YearMonth | Literal["present"]
-    bullets: list[BulletText] = Field(default_factory=list, max_length=MAX_BULLETS_PER_ENTRY)
 
     def dates(self) -> DateRange:
         try:
@@ -60,16 +62,28 @@ class _NewEntry(_Body):
             raise HTTPException(422, "the end date is before the start date") from exc
 
 
-class NewExperience(_NewEntry):
+class EditExperience(_Dated):
     title: Field120
     company: Field120
     location: Field120
 
 
-class NewProject(_NewEntry):
+class EditProject(_Dated):
     name: Field120
     url: Annotated[str, Field(max_length=600)] | None = None
     tech: list[Field120] = Field(default_factory=list, max_length=30)
+
+
+class _WithBullets(BaseModel):
+    bullets: list[BulletText] = Field(default_factory=list, max_length=MAX_BULLETS_PER_ENTRY)
+
+
+class NewExperience(EditExperience, _WithBullets):
+    pass
+
+
+class NewProject(EditProject, _WithBullets):
+    pass
 
 
 class NewBullet(_Body):
@@ -166,3 +180,23 @@ def delete_bullet(bullet_id: EntryId, body: _Body, request: Request) -> dict:
 def replace_skills(body: SkillsBody, request: Request) -> dict:
     categories = [SkillsInput(id=c.id, label=c.label, items=tuple(c.items)) for c in body.categories]
     return bank_view(_apply(request, body.profile_version, lambda r: set_skills(r, categories)))
+
+
+@router.put("/entries/experience/{entry_id}")
+def edit_experience(entry_id: EntryId, body: EditExperience, request: Request) -> dict:
+    dates = body.dates()
+    return bank_view(_apply(request, body.profile_version, lambda r: update_experience(
+        r, entry_id, title=body.title, company=body.company, location=body.location, dates=dates)))
+
+
+@router.put("/entries/projects/{entry_id}")
+def edit_project(entry_id: EntryId, body: EditProject, request: Request) -> dict:
+    dates = body.dates()
+    return bank_view(_apply(request, body.profile_version, lambda r: update_project(
+        r, entry_id, name=body.name, url=body.url, tech=body.tech, dates=dates)))
+
+
+@router.put("/bullets/{bullet_id}/text")
+def edit_bullet_text(bullet_id: EntryId, body: NewBullet, request: Request) -> dict:
+    return bank_view(_apply(request, body.profile_version, lambda r: edit_bullet(
+        r, bullet_id, body.text, on=date.today(), lexicon=default_lexicon())))

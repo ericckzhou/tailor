@@ -75,6 +75,6 @@ describe("ProfilePage", () => {
     });
     render(<ProfilePage />);
     expect(await screen.findByRole("region", { name: "Experience, project and skills bank" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Edit wordings" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Edit Engineer" })).toBeInTheDocument();
   });
 });

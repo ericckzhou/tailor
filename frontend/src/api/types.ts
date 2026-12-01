@@ -77,22 +77,30 @@ export interface BankChange extends BulletsResponse {
   created_id?: string;
 }
 
-interface NewEntryBase {
+interface Dated {
   start: string;
   end: string;
-  bullets: string[];
 }
 
-export interface NewExperience extends NewEntryBase {
+/** A job's heading: what an edit can change without touching its bullets. */
+export interface ExperienceHeading extends Dated {
   title: string;
   company: string;
   location: string;
 }
 
-export interface NewProject extends NewEntryBase {
+export interface ProjectHeading extends Dated {
   name: string;
   url: string | null;
   tech: string[];
+}
+
+export interface NewExperience extends ExperienceHeading {
+  bullets: string[];
+}
+
+export interface NewProject extends ProjectHeading {
+  bullets: string[];
 }
 
 export interface BulletResult {

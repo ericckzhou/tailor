@@ -1,4 +1,4 @@
-"""Grow the experience and project bank: add or remove entries and bullets.
+"""Grow and edit the experience and project bank: add, change or remove entries and bullets.
 
 New bullets are approved by the user as written. Their fact-check claims are
 derived from their own text, exactly as imported bullets' are, so later
@@ -37,8 +37,11 @@ __all__ = [
     "add_bullet",
     "add_experience",
     "add_project",
+    "edit_bullet",
     "remove_bullet",
     "remove_entry",
+    "update_experience",
+    "update_project",
 ]
 
 MAX_FIELD_CHARS = 120
@@ -261,4 +264,69 @@ def remove_bullet(resume: Resume, bullet_id: str) -> Resume:
         if any(b.id == bullet_id for b in entry.bullets):
             remaining = tuple(b for b in entry.bullets if b.id != bullet_id)
             return _replace_entry(resume, entry.model_copy(update={"bullets": remaining}))
+    raise EntryNotFound(bullet_id)
+
+
+def _replace_heading(resume: Resume, entry: Entry, updated: Entry) -> Resume:
+    """Swap in ``updated``; if its dates changed, move it to its place by date."""
+    if updated.dates == entry.dates:
+        return _replace_entry(resume, updated)
+    field = "experience" if isinstance(entry, Experience) else "projects"
+    others = tuple(e for e in getattr(resume, field) if e.id != entry.id)
+    return _validated(resume.model_copy(update={field: _insert_by_date(others, updated)}))
+
+
+def update_experience(
+    resume: Resume, entry_id: str, *, title: str, company: str, location: str, dates: DateRange
+) -> Resume:
+    """Change a job's heading; its id and bullets stay as they are."""
+    entry = _find_entry(resume, entry_id)
+    if not isinstance(entry, Experience):
+        raise EntryNotFound(entry_id)
+    updated = entry.model_copy(
+        update={"title": _field(title, "title"), "company": _field(company, "company"),
+                "location": _field(location, "location"), "dates": dates}
+    )
+    return _replace_heading(resume, entry, updated)
+
+
+def update_project(
+    resume: Resume, entry_id: str, *, name: str, url: str | None, tech: Sequence[str], dates: DateRange
+) -> Resume:
+    """Change a project's heading; its id and bullets stay as they are."""
+    entry = _find_entry(resume, entry_id)
+    if not isinstance(entry, Project):
+        raise EntryNotFound(entry_id)
+    updated = entry.model_copy(
+        update={"name": _field(name, "project name"), "url": _url(url), "tech": _tech(tech), "dates": dates}
+    )
+    return _replace_heading(resume, entry, updated)
+
+
+def edit_bullet(resume: Resume, bullet_id: str, text: str, *, on: date, lexicon: Lexicon) -> Resume:
+    """Rewrite a bullet's original wording, approved by the user as written.
+
+    Its facts are re-derived from the new text, as for a new bullet. Other
+    wordings are kept; any that now state facts the bullet no longer claims
+    are flagged and never used by tailoring.
+    """
+    for entry in (*resume.experience, *resume.projects):
+        bullet = next((b for b in entry.bullets if b.id == bullet_id), None)
+        if bullet is None:
+            continue
+        clean = normalize_wording(text)
+        original = bullet.variants[0]
+        if clean == original.text:
+            return resume
+        if any(v.text == clean for v in bullet.variants[1:]):
+            raise WordingError("another wording of this bullet already says that")
+        approval = Approval(at=on.isoformat(), by="user", sha256=text_sha256(clean))
+        updated = bullet.model_copy(
+            update={
+                "claims": derive_claims(bullet.id, markup_to_plain(clean), lexicon),
+                "variants": (original.model_copy(update={"text": clean, "approval": approval}), *bullet.variants[1:]),
+            }
+        )
+        bullets = tuple(updated if b.id == bullet_id else b for b in entry.bullets)
+        return _replace_entry(resume, entry.model_copy(update={"bullets": bullets}))
     raise EntryNotFound(bullet_id)

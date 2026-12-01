@@ -56,8 +56,22 @@ pre.detail { background: var(--sunken); border: 1px solid var(--line-faint); }
 
 .add-bullet { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-faint); }
 .add-bullet .row { margin-top: 8px; }
-.add-bullet-toggle { margin-top: 12px; }
-.bank-entry .bullets + .add-bullet-toggle { margin-top: 10px; }
+
+/* entry edit mode: details, editable bullets, delete */
+.bank-entry-editing { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); box-shadow: var(--shadow-raised); }
+.entry-details { padding-bottom: 14px; border-bottom: 1px solid var(--line-faint); }
+.entry-details .grid:first-child { margin-top: 0; }
+.entry-edit-heading {
+  margin: 16px 0 4px; font-size: 11.5px; line-height: 16px; font-weight: 600; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--muted);
+}
+.bullets > li.bullet-edit:hover { background: none; }
+.bullet-edit-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+.bullet-edit-main textarea { margin: 0; }
+.bullet-edit-actions { margin: 6px 0 0; gap: 4px 14px; }
+.bullet-edit.bullet-retired textarea { color: var(--faint); text-decoration: line-through; }
+.bullet-retired .bullet-text .tag { margin-left: 8px; text-decoration: none; }
+.entry-danger { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line-faint); }
 
 .entry-form { border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); box-shadow: var(--shadow-raised); }
 .entry-present { align-self: end; margin-bottom: 9px; }
