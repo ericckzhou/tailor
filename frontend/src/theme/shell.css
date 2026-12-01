@@ -28,6 +28,56 @@
 .nav a[aria-current="page"]::before { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .nav a[aria-current="page"]::after { background: var(--brass); left: 8px; right: 10px; height: 2px; }
 
+/* Right-hand utilities (AI pill, settings, theme): one height, one spacing. */
+.ai-toggle + .nav-icon { margin-left: -4px; }
+
+/* Settings isn't a workflow step: an unnumbered round button like the theme toggle. */
+.nav-icon { margin-left: 0; }
+.nav .nav-settings {
+  counter-increment: none; display: grid; place-items: center; box-sizing: border-box;
+  width: 30px; height: 30px; padding: 0; gap: 0; border-radius: 999px; color: var(--muted);
+  border: 1px solid var(--line); background: var(--sunken);
+}
+.nav .nav-settings::before { content: none; }
+.nav .nav-settings svg { display: block; flex: none; width: 17px; height: 17px; }
+.nav .nav-settings:hover { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
+/* Open: raised like the active AI option, not underlined; the underline belongs to the step tabs. */
+.nav .nav-settings[aria-current="page"] { color: var(--ink); background: var(--surface); border-color: var(--line-strong); box-shadow: var(--shadow-btn); }
+.nav .nav-settings[aria-current="page"]::after { content: none; }
+
+/* AI dropdown: a custom menu so the open list matches the app instead of the OS. */
+.ai-trigger {
+  display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px 0 12px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--sunken); box-shadow: none;
+  font: inherit; font-size: 12.5px; font-weight: 500; color: var(--ink); cursor: pointer; white-space: nowrap;
+}
+.ai-trigger:hover:not(:disabled), .ai-trigger[aria-expanded="true"] { background: var(--surface); border-color: var(--line-strong); }
+.ai-trigger-model { max-width: 160px; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--faint); }
+.ai-caret { color: var(--faint); transition: transform var(--dur-fast) var(--ease-out); }
+.ai-trigger[aria-expanded="true"] .ai-caret { transform: rotate(180deg); }
+@media (max-width: 720px) { .ai-trigger-model { display: none; } }
+
+.ai-menu, .ai-menu ul { list-style: none; margin: 0; padding: 0; }
+.ai-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 30;
+  min-width: 220px; max-width: min(300px, 90vw); max-height: 60vh; overflow-y: auto; padding: 4px;
+  border: 1px solid var(--line); border-radius: var(--r-item); background: var(--surface); box-shadow: var(--shadow-card);
+}
+.ai-menu > li + li { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line-faint); }
+.ai-menu-group {
+  display: flex; align-items: center; gap: 7px; padding: 6px 8px 4px;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint);
+}
+.ai-menu-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 6px 8px 6px 21px; border-radius: 6px; font-size: 12.5px; color: var(--ink); cursor: pointer;
+}
+.ai-menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-menu-item:hover, .ai-menu-item:focus-visible { background: var(--hover); outline: none; }
+.ai-menu-item[aria-selected="true"] { font-weight: 500; }
+.ai-menu-item[aria-selected="true"] svg { flex: none; color: var(--accent); }
+.ai-menu-item.is-off { color: var(--faint); }
+
 .ai-switch { align-items: stretch; background: var(--sunken); border-color: var(--line); }
 /* The switch's options are buttons; keep the global button height and chrome off them. */
 .ai-switch .ai-option { height: auto; border: 0; box-shadow: none; font-weight: 500; }

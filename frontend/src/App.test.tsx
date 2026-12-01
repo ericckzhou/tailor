@@ -29,8 +29,7 @@ describe("App", () => {
     });
     window.location.hash = "";
     render(<App />);
-    expect(await screen.findByText("claude-x")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Claude" })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByRole("button", { name: "AI for rewording: Claude, default" })).toHaveAttribute("title", "Claude: claude-x");
     expect(await screen.findByText("Import your resume")).toBeInTheDocument();
 
     await act(async () => {
@@ -63,10 +62,21 @@ describe("App", () => {
     expect(screen.getByLabelText("Job posting")).toHaveValue("Senior Go Developer");
   });
 
+  it("shows Settings as an icon-only link", async () => {
+    mockApi({ "GET /api/profile": { body: { exists: false } } });
+    window.location.hash = "";
+    render(<App />);
+    const link = screen.getByRole("link", { name: "Settings" });
+    expect(link).toHaveAttribute("href", "#settings");
+    expect(link).toHaveTextContent(/^$/);
+    expect(link.querySelector("svg")).not.toBeNull();
+    expect(await screen.findByRole("button", { name: "AI for rewording: AI off" })).toBeInTheDocument();
+  });
+
   it("treats an unreachable rewrite status as AI off", async () => {
     mockApi({ "GET /api/profile": { body: { exists: false } } });
     window.location.hash = "";
     render(<App />);
-    expect(await screen.findByText("AI off")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "AI for rewording: AI off" })).toBeInTheDocument();
   });
 });
