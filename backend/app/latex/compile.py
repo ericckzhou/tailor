@@ -12,10 +12,10 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
-__all__ = ["CompileError", "compile_tex", "find_compiler"]
+__all__ = ["CompileError", "compile_tex", "find_compiler", "locate_pdflatex"]
 
 JOB = "resume"
 TIMEOUT_SECONDS = 60
@@ -40,8 +40,37 @@ def _env() -> dict[str, str]:
     return env
 
 
+def _install_candidates(env: Mapping[str, str], texlive_root: Path) -> list[Path]:
+    """Standard Windows install locations, for when PATH predates the install."""
+    miktex_bin = Path("MiKTeX", "miktex", "bin", "x64", "pdflatex.exe")
+    candidates = [
+        Path(env[var]) / prefix / miktex_bin
+        for var, prefix in (("LOCALAPPDATA", "Programs"), ("ProgramFiles", ""))
+        if env.get(var)
+    ]
+    years = sorted((p for p in texlive_root.glob("[0-9][0-9][0-9][0-9]") if p.is_dir()), reverse=True)
+    candidates += [year / "bin" / arch / "pdflatex.exe" for year in years for arch in ("windows", "win64", "win32")]
+    return candidates
+
+
+def locate_pdflatex(
+    env: Mapping[str, str] | None = None,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    texlive_root: Path = Path("C:/texlive"),
+) -> str | None:
+    """pdflatex on PATH, else from a standard MiKTeX or TeX Live install."""
+    found = which("pdflatex")
+    if found:
+        return found
+    for candidate in _install_candidates(os.environ if env is None else env, texlive_root):
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
 def compile_tex(tex: str, *, timeout: float = TIMEOUT_SECONDS) -> bytes:
-    pdflatex = shutil.which("pdflatex")
+    pdflatex = locate_pdflatex()
     if pdflatex is None:
         raise CompileError("pdflatex is not installed or not on PATH")
     with tempfile.TemporaryDirectory(prefix="tailor-tex-") as tmp:
@@ -74,4 +103,4 @@ def compile_tex(tex: str, *, timeout: float = TIMEOUT_SECONDS) -> bytes:
 
 def find_compiler() -> Callable[[str], bytes] | None:
     """``compile_tex`` if pdflatex is available, else None."""
-    return compile_tex if shutil.which("pdflatex") else None
+    return compile_tex if locate_pdflatex() else None

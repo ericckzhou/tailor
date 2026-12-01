@@ -7,7 +7,7 @@ is absent, so personal data never needs to be committed.
 
 from __future__ import annotations
 
-import shutil
+from app.latex.compile import locate_pdflatex
 from pathlib import Path
 
 import pytest
@@ -16,7 +16,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PRIVATE_HOME = REPO_ROOT / "private"
 
-HAS_TEX = shutil.which("pdflatex") is not None
+HAS_TEX = locate_pdflatex() is not None
 
 
 def pytest_collection_modifyitems(config, items):
