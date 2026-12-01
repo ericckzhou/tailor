@@ -413,6 +413,7 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 999px; }
 .terms { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 6px 12px; margin: 0; font-size: 13px; }
 .terms dt { color: var(--faint); font-size: 12px; padding-top: 2px; }
 .terms dd { margin: 0; }
+.years-asked { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 @media (max-width: 520px) { .terms { grid-template-columns: minmax(0, 1fr); } .terms dt { padding: 0; } }
 .report details { margin-top: 12px; font-size: 13px; }
 .report summary { cursor: pointer; color: var(--muted); }

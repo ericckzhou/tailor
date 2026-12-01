@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import type { TailorReport, TermMatch } from "../api/types";
+import type { TailorReport, TermMatch, YearsMatch } from "../api/types";
 import { coverageColor } from "./coverage";
 
 function Terms({ terms, good }: { terms: TermMatch[]; good: boolean }) {
@@ -17,6 +17,37 @@ function Terms({ terms, good }: { terms: TermMatch[]; good: boolean }) {
         </span>
       ))}
     </>
+  );
+}
+
+function yearsLabel(years: number): string {
+  return `${years} ${years === 1 ? "year" : "years"}`;
+}
+
+/** Each "N years of experience" the posting asks for, against the years the jobs on the page show. */
+function Years({ years }: { years: YearsMatch[] }) {
+  return (
+    <ul className="years-asked">
+      {years.map((y) => {
+        const enough = y.shown >= y.years;
+        const subject = y.term === null ? "of experience" : `with ${y.term}`;
+        return (
+          <li key={y.term ?? ""} title={y.text}>
+            <span className={`tag ${enough ? "tag-good" : "tag-bad"}`}>
+              {y.years}+ {y.years === 1 ? "year" : "years"} {subject}
+              {y.required ? "" : " (optional)"}
+            </span>{" "}
+            <span className="muted">
+              {y.shown > 0
+                ? `your jobs on the page show ${yearsLabel(y.shown)}`
+                : y.term === null
+                  ? "no jobs on the page"
+                  : `no job on the page names ${y.term}`}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -87,6 +118,14 @@ export function TailorReportView({ report, baseline = null, stale = false, resco
         <dd>
           <Terms terms={report.missing} good={false} />
         </dd>
+        {report.years && report.years.length > 0 && (
+          <>
+            <dt>Experience asked</dt>
+            <dd>
+              <Years years={report.years} />
+            </dd>
+          </>
+        )}
       </dl>
       {report.missing.length > 0 && (
         <p className="hint">Missing terms are never added for you. Only claim them if they are true and in your profile.</p>

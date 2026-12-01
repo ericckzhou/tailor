@@ -55,3 +55,35 @@ def test_terms_sorted_by_weight_then_name() -> None:
 
 def test_empty_posting() -> None:
     assert analyze_posting("We value kindness.", default_lexicon()).terms == ()
+
+
+def years(text: str) -> list[tuple[float, str | None, bool]]:
+    return [(y.years, y.term, y.required) for y in analyze_posting(text, default_lexicon()).years]
+
+
+def test_years_with_a_technology_name_it() -> None:
+    assert years(POSTING) == [(3.0, "Python", True)]
+
+
+def test_years_of_general_experience_name_no_technology() -> None:
+    assert years("Requirements\n- 5+ years of professional software development experience\n") == [(5.0, None, True)]
+
+
+def test_year_ranges_use_the_lower_bound() -> None:
+    assert years("- 3-5 years of experience with Java\n- 2 to 4 years experience\n") == [(3.0, "Java", True), (2.0, None, True)]
+
+
+def test_years_in_a_nice_to_have_section_are_optional() -> None:
+    assert years("Nice to have\n- 2+ years with AWS\n") == [(2.0, "AWS", False)]
+
+
+def test_years_not_about_experience_are_ignored() -> None:
+    assert years("We were founded 10 years ago.\nOur team grew 3x in 2 years.\n") == []
+
+
+def test_repeated_years_for_the_same_technology_keep_the_highest() -> None:
+    assert years("- 2+ years with Python\n- 4+ years of Python experience\n") == [(4.0, "Python", True)]
+
+
+def test_words_for_numbers_are_read() -> None:
+    assert years("- Three or more years of experience with Go\n") == [(3.0, "Go", True)]

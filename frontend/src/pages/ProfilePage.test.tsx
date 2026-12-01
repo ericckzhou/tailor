@@ -6,7 +6,11 @@ import { mockApi } from "../test/mockApi";
 import { ProfilePage } from "./ProfilePage";
 
 const TEX = "\\documentclass{article}";
-const summary = { name: "Jane Doe", counts: { experience: 2, projects: 1, bullets: 6, skill_categories: 3 } };
+const summary = {
+  name: "Jane Doe",
+  counts: { experience: 2, projects: 1, bullets: 6, skill_categories: 3 },
+  experience_years: 4.9,
+};
 const existing = { exists: true, summary, profile_version: VERSION, pdf_filename: "Jane-Doe-Resume.pdf" };
 const texFile = () => new File([TEX], "resume.tex", { type: "text/plain" });
 
@@ -115,5 +119,14 @@ describe("ProfilePage", () => {
     render(<ProfilePage />);
     expect(await screen.findByRole("region", { name: "Experience, project and skills bank" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Edit Engineer" })).toBeInTheDocument();
+  });
+
+  it("shows the years of experience read from the resume", async () => {
+    mockApi({
+      "GET /api/profile": { body: existing },
+      "GET /api/profile/bullets": { body: bank },
+    });
+    render(<ProfilePage />);
+    expect(await screen.findByText("years of experience", { exact: false })).toHaveTextContent("4.9 years of experience");
   });
 });

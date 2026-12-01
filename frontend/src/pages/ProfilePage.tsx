@@ -17,6 +17,7 @@ function Counts({ summary }: { summary: ProfileSummary }) {
         [projects, plural(projects, "project")],
         [bullets, plural(bullets, "bullet")],
         [skill_categories, plural(skill_categories, "skill group")],
+        [summary.experience_years, `${plural(summary.experience_years, "year")} of experience`],
       ]}
     />
   );

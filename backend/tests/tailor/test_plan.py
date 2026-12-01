@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from app.lexicon import default_lexicon
@@ -307,3 +309,34 @@ def test_added_terms_must_be_posting_terms_and_apply_only_to_their_bullet(resume
     assert not_in_posting.report.reworded_bullets == ()
     other_bullet = tailor(resume, GAPS, lexicon, rewordings={"b.widget-co.1": TDD_EDIT}, terms={"b.acme-analytics.1": ["TDD"]})
     assert other_bullet.report.reworded_bullets == ()
+
+
+TODAY = date(2026, 12, 1)  # acme-analytics: Jun 2022 - present = 55 months; widget-co: May - Aug 2021 = 4
+
+
+def years_report(resume: Resume, posting: str):
+    return tailor(resume, posting, default_lexicon(), TailorOptions(), today=TODAY).report.years
+
+
+def test_general_years_count_every_job_on_the_page(resume: Resume) -> None:
+    (match,) = years_report(resume, "Requirements\n- 5+ years of software experience\n")
+    assert match.term is None
+    assert match.shown == pytest.approx(round(59 / 12, 1))
+    assert set(match.evidence) == {"exp.acme-analytics", "exp.widget-co"}
+
+
+def test_years_with_a_technology_count_only_jobs_that_show_it(resume: Resume) -> None:
+    (match,) = years_report(resume, "Requirements\n- 3+ years with React\n")
+    assert (match.term, match.shown, match.evidence) == ("React", 0.3, ("exp.widget-co",))
+
+
+def test_years_with_a_technology_no_job_shows_are_zero(resume: Resume) -> None:
+    (match,) = years_report(resume, "Requirements\n- 2+ years with Kubernetes\n")
+    assert (match.shown, match.evidence) == (0.0, ())
+
+
+def test_years_short_of_what_is_asked_lower_the_score(resume: Resume) -> None:
+    base = "Requirements\n- React\n"
+    plain = run(resume, base).report.coverage
+    short = tailor(resume, base + "- 10+ years of experience\n", default_lexicon(), today=TODAY).report.coverage
+    assert short < plain

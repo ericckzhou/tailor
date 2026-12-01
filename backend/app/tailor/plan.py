@@ -18,14 +18,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.lexicon import Lexicon
+from app.models.experience import experience_months, months_to_years
 from app.models.resume import Bullet, Experience, Project, Resume, SkillCategory, Variant
 from app.profile.markup import markup_to_plain
 from app.tailor.factcheck import Violation, check_wording
-from app.tailor.posting import Posting, analyze_posting
+from app.tailor.posting import Posting, YearsAsked, analyze_posting
 
 __all__ = [
     "OPTIONAL_SHARE",
@@ -35,6 +37,8 @@ __all__ = [
     "TailorReport",
     "TailorResult",
     "TermMatch",
+    "YEARS_WEIGHT",
+    "YearsMatch",
     "coverage",
     "tailor",
 ]
@@ -44,6 +48,9 @@ REWORDING_ID = "ai"  # variant id given to a one-off rewording on the tailored p
 # The most that "nice to have" terms, all together, count for in the match score
 # when the posting also has required terms, however many optional terms it lists.
 OPTIONAL_SHARE = 0.25
+# Weight of each "N years of experience" the posting asks for, in the same pool as
+# its terms: twice a term named once, since years are often a hard cut-off.
+YEARS_WEIGHT = 2.0
 
 
 class TailorOptions(BaseModel):
@@ -60,6 +67,21 @@ class TermMatch:
     weight: float
     required: bool
     evidence: tuple[str, ...]  # ids of bullets, projects or skill categories on the page
+
+
+@dataclass(frozen=True)
+class YearsMatch:
+    years: float  # asked for by the posting
+    term: str | None  # the technology the years are with; None for work experience in general
+    required: bool
+    text: str  # the posting line that asks for it
+    shown: float  # years of experience on the page (with ``term``, if any)
+    evidence: tuple[str, ...]  # ids of the experience entries counted
+
+    @property
+    def credit(self) -> float:
+        """Share of the years asked that the page shows, at most 1."""
+        return min(self.shown / self.years, 1.0)
 
 
 @dataclass(frozen=True)
@@ -80,6 +102,7 @@ class TailorReport:
     unverified_bullets: tuple[str, ...]  # no approved, fact-checked wording; first wording used as-is
     reworded_bullets: tuple[str, ...] = ()  # on the page with a one-off rewording (e.g. Claude's)
     edited_skills: tuple[str, ...] = ()  # skill categories the user edited for this resume
+    years: tuple[YearsMatch, ...] = ()  # years of experience the posting asks for, and what the page shows
 
 
 @dataclass(frozen=True)
@@ -236,24 +259,49 @@ def _evidence(resume: Resume, lexicon: Lexicon) -> dict[str, list[str]]:
     return found
 
 
-def _shown_share(matches: Sequence[TermMatch]) -> float | None:
-    """Weighted share of ``matches`` evidenced on the page, or None if there are none."""
-    total = sum(m.weight for m in matches)
+def _shown_share(items: Sequence[tuple[float, float]]) -> float | None:
+    """Weighted share shown on the page of ``(weight, credit)`` items, or None if there are none."""
+    total = sum(weight for weight, _ in items)
     if not total:
         return None
-    return sum(m.weight for m in matches if m.evidence) / total
+    return sum(weight * credit for weight, credit in items) / total
 
 
-def coverage(matches: Sequence[TermMatch]) -> float:
+def _years_match(asked: YearsAsked, resume: Resume, lexicon: Lexicon, today: date | None) -> YearsMatch:
+    """The page's experience entries that count toward ``asked``, and how many years they cover.
+
+    Years with a technology count only the jobs whose bullets on the page name it.
+    """
+    entries = [
+        e
+        for e in resume.experience
+        if asked.term is None or any(asked.term in lexicon.find(markup_to_plain(b.variants[0].text)) for b in e.bullets)
+    ]
+    return YearsMatch(
+        years=asked.years,
+        term=asked.term,
+        required=asked.required,
+        text=asked.text,
+        shown=months_to_years(experience_months(entries, today)),
+        evidence=tuple(e.id for e in entries),
+    )
+
+
+def coverage(matches: Sequence[TermMatch], years: Sequence[YearsMatch] = ()) -> float:
     """Match score: how much of what the posting asks for is shown on the page.
 
     Required and optional terms are scored as separate pools. When the posting has
     both, optional terms together count for ``OPTIONAL_SHARE`` of the score, so a
     long nice-to-have list can't outweigh the requirements. When it has only one
     kind, that kind fills the whole scale.
+
+    Years of experience asked for join their pool with weight ``YEARS_WEIGHT``,
+    earning part credit for part of the years (2 of 4 years asked earns half).
     """
-    required = _shown_share([m for m in matches if m.required])
-    optional = _shown_share([m for m in matches if not m.required])
+    items = [(m.required, m.weight, 1.0 if m.evidence else 0.0) for m in matches]
+    items += [(y.required, YEARS_WEIGHT, y.credit) for y in years]
+    required = _shown_share([(w, c) for r, w, c in items if r])
+    optional = _shown_share([(w, c) for r, w, c in items if not r])
     if required is None and optional is None:
         return 0.0
     if optional is None:
@@ -265,21 +313,23 @@ def coverage(matches: Sequence[TermMatch]) -> float:
     return round(score, 4)
 
 
-def _report(resume: Resume, posting: Posting, lexicon: Lexicon, state: _Tailor) -> TailorReport:
+def _report(resume: Resume, posting: Posting, lexicon: Lexicon, state: _Tailor, today: date | None) -> TailorReport:
     evidence = _evidence(resume, lexicon)
     matches = [
         TermMatch(t.term, t.weight, t.required, tuple(evidence.get(t.term, ()))) for t in posting.terms
     ]
+    years = tuple(_years_match(y, resume, lexicon, today) for y in posting.years)
     return TailorReport(
         matched=tuple(m for m in matches if m.evidence),
         missing=tuple(m for m in matches if not m.evidence),
-        coverage=coverage(matches),
+        coverage=coverage(matches, years),
         dropped_entries=tuple(state.dropped_entries),
         dropped_bullets=tuple(state.dropped_bullets),
         rejected_variants=tuple(state.rejected),
         unverified_bullets=tuple(state.unverified),
         reworded_bullets=tuple(b.id for b in resume.all_bullets() if b.id in state.reworded),
         edited_skills=tuple(state.edited_skills),
+        years=years,
     )
 
 
@@ -293,6 +343,7 @@ def tailor(
     skills: Mapping[str, Sequence[str]] | None = None,
     wordings: Mapping[str, str] | None = None,
     terms: Mapping[str, Sequence[str]] | None = None,
+    today: date | None = None,
 ) -> TailorResult:
     """Tailor ``resume`` to a posting. ``rewordings`` (bullet id -> wording) are
     used in place of the approved wordings when they pass fact-check.
@@ -301,7 +352,8 @@ def tailor(
     (bullet id -> variant id) pick which saved wording a bullet uses, when that
     wording is approved and passes fact-check; a rewording still comes first.
     ``terms`` (bullet id -> terms) are posting terms the user confirmed their
-    experience covers: that bullet's rewording may name them; others are ignored."""
+    experience covers: that bullet's rewording may name them; others are ignored.
+    ``today`` ends experience that runs to "present" (default: the real today)."""
     posting = analyze_posting(posting_text, lexicon)
     state = _Tailor(posting, lexicon, options or TailorOptions(), rewordings or {}, skills or {}, wordings or {}, terms or {})
     tailored = resume.model_copy(
@@ -313,4 +365,4 @@ def tailor(
     )
     # Re-validate: the tailored resume must satisfy every schema invariant.
     tailored = Resume.model_validate(tailored.model_dump())
-    return TailorResult(resume=tailored, posting=posting, report=_report(tailored, posting, lexicon, state))
+    return TailorResult(resume=tailored, posting=posting, report=_report(tailored, posting, lexicon, state, today))

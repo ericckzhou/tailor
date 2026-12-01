@@ -120,6 +120,8 @@ export interface CheckResult {
 export interface ProfileSummary {
   name: string;
   counts: { experience: number; projects: number; bullets: number; skill_categories: number };
+  /** Years of work experience read from the Experience dates; overlapping jobs count once. */
+  experience_years: number;
 }
 
 export type ProfileStatus =
@@ -143,6 +145,19 @@ export interface TermMatch {
   evidence: string[];
 }
 
+/** Years of experience the posting asks for, and how many the jobs on the page show. */
+export interface YearsMatch {
+  years: number;
+  /** The technology the years are with; null for work experience in general. */
+  term: string | null;
+  required: boolean;
+  /** The posting line that asks for it. */
+  text: string;
+  shown: number;
+  /** Ids of the experience entries counted. */
+  evidence: string[];
+}
+
 export interface TailorReport {
   matched: TermMatch[];
   missing: TermMatch[];
@@ -155,6 +170,8 @@ export interface TailorReport {
   reworded_bullets: string[];
   /** Skill categories the user edited for this resume. */
   edited_skills: string[];
+  /** Missing from reports saved before years were scored. */
+  years?: YearsMatch[];
 }
 
 /** Bullet id -> wording used for this tailored resume only; never saved to the profile. */

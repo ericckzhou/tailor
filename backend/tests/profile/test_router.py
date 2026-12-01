@@ -28,6 +28,7 @@ def test_preview_does_not_write(client: TestClient, sample_tex: str, home) -> No
     body = response.json()
     assert body["summary"]["name"] == "Alex Example"
     assert body["summary"]["counts"] == {"experience": 2, "projects": 2, "bullets": 6, "skill_categories": 4}
+    assert body["summary"]["experience_years"] > 4  # Jun 2022 - present, plus a 4-month job
     assert "reproduction" not in body
     assert client.get("/api/profile").json() == {"exists": False}
     assert not (home / "profile").exists()
