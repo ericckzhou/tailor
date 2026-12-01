@@ -253,6 +253,11 @@ textarea:focus-visible, input:not([type="checkbox"]):focus-visible { outline: no
 .ai-note p { margin: 4px 0; }
 .ai-note summary { cursor: pointer; color: var(--muted); }
 
+.bullet-line { display: flex; align-items: flex-start; gap: 12px; }
+.bullet-text { flex: 1; min-width: 0; }
+.wording-select { flex: none; margin-top: -1px; color: var(--ink); background-color: var(--accent-soft); }
+.wording-select.is-custom { color: var(--muted); background-color: var(--sunken); }
+
 .notice { padding: 10px 14px; border-radius: var(--r-control); margin: 12px 0 0; font-size: 13px; line-height: 20px; border: 1px solid transparent; }
 .notice-error { background: var(--neg-soft); color: var(--neg); }
 .notice-info { background: var(--accent-soft); color: var(--ink); }

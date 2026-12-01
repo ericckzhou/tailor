@@ -179,3 +179,54 @@ def test_pdf_uses_skill_edits(home, sample_tex: str) -> None:
 def test_preview_rejects_malformed_skill_edits(client: TestClient, skills: dict) -> None:
     response = client.post("/api/tailor/preview", json={"posting": POSTING, "skills": skills}, headers=UI)
     assert response.status_code == 422
+
+
+def _with_second_wording(home, sample_tex: str):
+    from datetime import date
+
+    from app.lexicon import default_lexicon
+    from app.profile.variants import add_variant
+
+    resume = import_resume(sample_tex, approved_at="2026-11-30")
+    resume, variant = add_variant(resume, "b.acme-analytics.1", AI_A1, on=date(2026, 11, 30), lexicon=default_lexicon())
+    ProfileStore(home).save(resume)
+    original = next(b for b in resume.all_bullets() if b.id == "b.acme-analytics.1").variants[0]
+    return original, variant
+
+
+def test_preview_lists_saved_wordings_and_uses_the_chosen_one(home, sample_tex: str) -> None:
+    original, second = _with_second_wording(home, sample_tex)
+    client = TestClient(create_app(Settings(home=home, port=PORT), compiler=lambda tex: FAKE_PDF), base_url=f"http://127.0.0.1:{PORT}")
+
+    def bullet(body: dict) -> dict:
+        return next(b for e in body["entries"] for b in e["bullets"] if b["id"] == "b.acme-analytics.1")
+
+    plain = bullet(client.post("/api/tailor/preview", json={"posting": POSTING}, headers=UI).json())
+    assert plain["variant_id"] == original.id
+    assert plain["wordings"] == [{"id": original.id, "text": original.text}, {"id": second.id, "text": AI_A1}]
+
+    body = client.post(
+        "/api/tailor/preview", json={"posting": POSTING, "wordings": {"b.acme-analytics.1": second.id}}, headers=UI
+    ).json()
+    assert (bullet(body)["variant_id"], bullet(body)["text"]) == (second.id, AI_A1)
+    assert body["report"]["reworded_bullets"] == []
+
+
+def test_pdf_uses_chosen_wording(home, sample_tex: str) -> None:
+    _, second = _with_second_wording(home, sample_tex)
+    seen: list[str] = []
+
+    def compiler(tex: str) -> bytes:
+        seen.append(tex)
+        return make_pdf(["resume"])
+
+    client = TestClient(create_app(Settings(home=home, port=PORT), compiler=compiler), base_url=f"http://127.0.0.1:{PORT}")
+    body = {"posting": POSTING, "wordings": {"b.acme-analytics.1": second.id}}
+    assert client.post("/api/tailor/pdf", json=body, headers=UI).status_code == 200
+    assert "cutting report time by 35" in seen[-1]
+
+
+@pytest.mark.parametrize("wordings", [{"Bad Id": "v2"}, {"b.acme-analytics.1": "Bad Id"}, {f"b.x{i}": "v2" for i in range(61)}])
+def test_preview_rejects_malformed_wordings(client: TestClient, wordings: dict) -> None:
+    response = client.post("/api/tailor/preview", json={"posting": POSTING, "wordings": wordings}, headers=UI)
+    assert response.status_code == 422

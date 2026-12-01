@@ -160,6 +160,28 @@ def test_skill_edits_need_a_posting(client: TestClient) -> None:
     assert client.post("/api/applications", json=body, headers=UI).status_code == 422
 
 
+def test_application_uses_chosen_wording(home, sample_tex: str) -> None:
+    from datetime import date
+
+    from app.lexicon import default_lexicon
+    from app.profile.variants import add_variant
+
+    text = "Built a **FastAPI** service on AWS that cached PostgreSQL queries, cutting report time by 35%."
+    resume = import_resume(sample_tex, approved_at="2026-11-30")
+    resume, variant = add_variant(resume, "b.acme-analytics.1", text, on=date(2026, 11, 30), lexicon=default_lexicon())
+    ProfileStore(home).save(resume)
+    seen: list[str] = []
+    client = make_client(home, lambda tex: seen.append(tex) or FAKE_PDF)
+    body = {**APPLICATION, "posting": "Requirements: C#", "wordings": {"b.acme-analytics.1": variant.id}}
+    assert client.post("/api/applications", json=body, headers=UI).status_code == 201
+    assert "cutting report time by 35" in seen[-1]
+
+
+def test_wording_choices_need_a_posting(client: TestClient) -> None:
+    body = {**APPLICATION, "wordings": {"b.acme-analytics.1": "v2"}}
+    assert client.post("/api/applications", json=body, headers=UI).status_code == 422
+
+
 def test_tailored_application_records_its_score(client: TestClient) -> None:
     body = {**APPLICATION, "posting": "Requirements: FastAPI and PostgreSQL"}
     created = client.post("/api/applications", json=body, headers=UI).json()

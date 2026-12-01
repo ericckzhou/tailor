@@ -169,10 +169,14 @@ export type Rewordings = Record<string, string>;
 /** Skill category id -> the skills to list on this tailored resume only; [] leaves the category out. */
 export type SkillEdits = Record<string, string[]>;
 
+/** Bullet id -> the saved wording (variant id) to use on this tailored resume instead of the best match. */
+export type WordingChoices = Record<string, string>;
+
 /** Everything changed for this one tailored resume, on top of the profile. */
 export interface ResumeEdits {
   rewordings: Rewordings;
   skills: SkillEdits;
+  wordings?: WordingChoices;
 }
 
 /** Claude's rewording of one bullet, fact-checked against that bullet. */
@@ -194,6 +198,8 @@ export interface TailoredBullet {
   id: string;
   variant_id: string;
   text: string;
+  /** The bullet's saved, fact-checked wordings, in profile order; the user may pick one for this resume. */
+  wordings?: { id: string; text: string }[];
 }
 
 /** The posting's company and role, guessed from its text; null when unsure. */
@@ -281,4 +287,5 @@ export interface NewApplication {
   fit_one_page: boolean;
   rewordings?: Rewordings;
   skills?: SkillEdits;
+  wordings?: WordingChoices;
 }

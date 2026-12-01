@@ -30,11 +30,12 @@ const entryPath = (id: string) => `/api/profile/entries/${encodeURIComponent(id)
 
 const NO_EDITS: ResumeEdits = { rewordings: {}, skills: {} };
 
-/** Adds the one-off ``rewordings`` and ``skills`` to a request body, each only when there are any. */
+/** Adds the one-off ``rewordings``, ``skills`` and ``wordings`` to a request body, each only when there are any. */
 export function withEdits<T extends object>(body: T, edits: Partial<ResumeEdits> = {}): T & Partial<ResumeEdits> {
   const out: T & Partial<ResumeEdits> = { ...body };
   if (edits.rewordings && Object.keys(edits.rewordings).length > 0) out.rewordings = edits.rewordings;
   if (edits.skills && Object.keys(edits.skills).length > 0) out.skills = edits.skills;
+  if (edits.wordings && Object.keys(edits.wordings).length > 0) out.wordings = edits.wordings;
   return out;
 }
 
@@ -112,8 +113,8 @@ export const api = {
     putJson<ApplicationRecord>(`/api/applications/${encodeURIComponent(id)}/status`, { status }),
   removeApplication: (id: string) =>
     postJson<{ removed: string }>(`/api/applications/${encodeURIComponent(id)}/remove`, {}),
-  createApplication: ({ rewordings, skills, ...application }: NewApplication) =>
-    postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills })),
+  createApplication: ({ rewordings, skills, wordings, ...application }: NewApplication) =>
+    postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills, wordings })),
 };
 
 export const links = {

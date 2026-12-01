@@ -92,6 +92,7 @@ def tailor_to_fit(
     max_pages: int = 1,
     rewordings: Mapping[str, str] | None = None,
     skills: Mapping[str, Sequence[str]] | None = None,
+    wordings: Mapping[str, str] | None = None,
 ) -> FitResult:
     """Tailor, then tighten limits until the PDF has at most ``max_pages`` pages.
 
@@ -101,7 +102,7 @@ def tailor_to_fit(
     attempts = 0
     for candidate in _candidates(resume, options):
         attempts += 1
-        result = tailor(resume, posting, lexicon, candidate, rewordings=rewordings, skills=skills)
+        result = tailor(resume, posting, lexicon, candidate, rewordings=rewordings, skills=skills, wordings=wordings)
         tex = export_document(result.resume).tex
         pdf = compiler(tex)
         pages = page_count(pdf)

@@ -186,19 +186,63 @@ function EditNote({ bulletId, text, rejected, onUndo, onSaved }: {
   );
 }
 
+const CUSTOM = "";
+
+/** Pick which of the bullet's saved wordings this resume uses; shows "Custom" while an edit or AI wording shows. */
+function WordingPicker({ bullet, current, disabled, onChoose }: {
+  bullet: TailoredBullet;
+  current: string | null;
+  disabled: boolean;
+  onChoose: (variantId: string) => void;
+}) {
+  const wordings = bullet.wordings ?? [];
+  if (wordings.length < 2) return null;
+  const value = current ?? CUSTOM;
+  const chosen = wordings.find((w) => w.id === value);
+  return (
+    <select
+      className={chosen ? "status-select wording-select" : "status-select wording-select is-custom"}
+      aria-label="Wording"
+      title={chosen ? chosen.text.replaceAll("**", "") : undefined}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => e.target.value !== CUSTOM && e.target.value !== current && onChoose(e.target.value)}
+    >
+      {current === null && (
+        <option value={CUSTOM} disabled>
+          Custom
+        </option>
+      )}
+      {wordings.map((w, index) => (
+        <option key={w.id} value={w.id}>
+          Wording {index + 1}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function BulletItem(props: AiProps & {
   bullet: TailoredBullet;
   edit?: string;
   rejected?: Violation[];
+  busy: boolean;
   onUndo: () => void;
   onSaved: () => Promise<void>;
+  onChooseWording: (variantId: string) => void;
 }) {
-  const { bullet, edit, rejected, onUndo, onSaved, ai, usingAi, onUseAi } = props;
+  const { bullet, edit, rejected, busy, onUndo, onSaved, ai, usingAi, onUseAi, onChooseWording } = props;
+  const ownWording = (edit === undefined || rejected !== undefined) && !usingAi;
   return (
     <li>
-      {edit !== undefined && !rejected && <span className="tag tag-edit">Edited</span>}
-      {edit === undefined && usingAi && <span className="tag tag-ai">AI</span>}
-      <Markup text={bullet.text} />
+      <div className="bullet-line">
+        <div className="bullet-text">
+          {edit !== undefined && !rejected && <span className="tag tag-edit">Edited</span>}
+          {edit === undefined && usingAi && <span className="tag tag-ai">AI</span>}
+          <Markup text={bullet.text} />
+        </div>
+        <WordingPicker bullet={bullet} current={ownWording ? bullet.variant_id : null} disabled={busy} onChoose={onChooseWording} />
+      </div>
       {edit !== undefined ? (
         <EditNote bulletId={bullet.id} text={edit} rejected={rejected} onUndo={onUndo} onSaved={onSaved} />
       ) : (
@@ -295,6 +339,8 @@ interface Props {
   /** Labels of every skill category seen, so an emptied one can still be named. */
   skillLabels: Readonly<Record<string, string>>;
   onUseAi: (bulletId: string, use: boolean) => void;
+  /** Use one of a bullet's saved wordings on this resume. */
+  onChooseWording: (bulletId: string, variantId: string) => void;
   /** Ask the chosen AI to reword every bullet on the page in one request. */
   onReword: () => void;
   onApplyEdits: (bullets: Rewordings, skills: SkillEdits) => void;
@@ -379,6 +425,8 @@ export function TailoredContent(props: Props) {
                     bullet={b}
                     edit={bulletEdits[b.id]}
                     rejected={rejected.get(b.id)}
+                    busy={busy}
+                    onChooseWording={(variantId) => props.onChooseWording(b.id, variantId)}
                     onUndo={() => props.onUndoEdit(b.id)}
                     onSaved={props.onSaved}
                     ai={ai.get(b.id)}

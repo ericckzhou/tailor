@@ -475,6 +475,46 @@ describe("TailorPage with Claude rewording the whole resume", () => {
     });
   });
 
+  it("uses the saved wording the user picks for a bullet, and exports with it", async () => {
+    const SECOND = "Built a **FastAPI** cache that cut report time by **35%**.";
+    const wordings = [
+      { id: "v1", text: tailored.entries[0]!.bullets[0]!.text },
+      { id: "v2", text: SECOND },
+    ];
+    const withWordings = (variant: "v1" | "v2") => ({
+      ...tailored,
+      entries: [
+        {
+          ...tailored.entries[0]!,
+          bullets: [{ id: "b.acme.1", variant_id: variant, text: variant === "v1" ? wordings[0]!.text : SECOND, wordings }],
+        },
+      ],
+    });
+    const calls = mockApi({
+      "POST /api/tailor/preview": (body) =>
+        ({ body: withWordings((body as { wordings?: Record<string, string> }).wordings?.["b.acme.1"] === "v2" ? "v2" : "v1") }),
+      "POST /api/tailor/pdf": fittedPdf,
+      "POST /api/applications": { status: 201, body: { id: "x", pdf_filename: "a.pdf", pages: 1, tailored: true } },
+    });
+    const user = userEvent.setup();
+    render(<TailorPage aiAvailable={false} />);
+    await user.type(screen.getByLabelText("Job posting"), POSTING);
+    await user.click(screen.getByRole("button", { name: "Tailor" }));
+    await screen.findByText("Fits on one page");
+    expect(screen.getByRole("combobox", { name: "Wording" })).toHaveValue("v1");
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Wording" }), "Wording 2");
+    await screen.findByRole("button", { name: "Tailor" });
+    expect(screen.getByRole("combobox", { name: "Wording" })).toHaveValue("v2");
+    const choice = { wordings: { "b.acme.1": "v2" } };
+    expect(calls.filter((c) => c.path === "/api/tailor/preview").at(-1)?.body).toMatchObject(choice);
+    expect(calls.filter((c) => c.path === "/api/tailor/pdf").at(-1)?.body).toMatchObject(choice);
+
+    await user.click(screen.getByRole("button", { name: "Save and export" }));
+    await screen.findByRole("link", { name: "Download a.pdf" });
+    expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject(choice);
+  });
+
   it("keeps the current resume when the one-button rewording fails", async () => {
     const calls = mockApi({
       "POST /api/rewrite/resume": { status: 502, body: { detail: "Claude Code failed: x" } },

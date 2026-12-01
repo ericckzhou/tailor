@@ -12,6 +12,7 @@ import type {
   TailorOptions,
   TailorPreview,
   TailorReport,
+  WordingChoices,
 } from "../api/types";
 import { useAiName } from "../components/aiContext";
 import { ExportForm } from "../components/ExportForm";
@@ -53,17 +54,21 @@ export function activeRewordings(ai: RewordResponse | null, declined: ReadonlySe
   return Object.fromEntries(ai.rewordings.filter((r) => r.ok && !declined.has(r.bullet_id)).map((r) => [r.bullet_id, r.text]));
 }
 
-/** What this resume uses on top of the profile: the AI's wordings, overridden by the user's own edits. */
+/**
+ * What this resume uses on top of the profile: the AI's wordings, overridden by the user's own edits,
+ * and the saved wording picked for a bullet where neither applies.
+ */
 export function combineEdits(
   ai: RewordResponse | null,
   declined: ReadonlySet<string>,
   bulletEdits: Rewordings,
   skills: SkillEdits,
+  wordings: WordingChoices = {},
 ): ResumeEdits {
-  return { rewordings: { ...activeRewordings(ai, declined), ...bulletEdits }, skills };
+  return { rewordings: { ...activeRewordings(ai, declined), ...bulletEdits }, skills, wordings };
 }
 
-const NO_EDITS: ResumeEdits = { rewordings: {}, skills: {} };
+const NO_EDITS: ResumeEdits = { rewordings: {}, skills: {}, wordings: {} };
 
 export function sameLimits(a: TailorOptions, b: TailorOptions): boolean {
   return (a.max_bullets_per_entry ?? null) === (b.max_bullets_per_entry ?? null) && (a.max_projects ?? null) === (b.max_projects ?? null);
@@ -124,6 +129,8 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   // The user's own edits for this job: bullet id -> wording, skill category id -> skills.
   const [bulletEdits, setBulletEdits] = useState<Rewordings>({});
   const [skillEdits, setSkillEdits] = useState<SkillEdits>({});
+  // Bullet id -> the saved wording the user picked for this job.
+  const [wordings, setWordings] = useState<WordingChoices>({});
   // Every skill category's label seen so far, so a category edited down to nothing can still be shown.
   const [skillLabels, setSkillLabels] = useState<Readonly<Record<string, string>>>({});
   const [applied, setApplied] = useState<ResumeEdits>(NO_EDITS);
@@ -219,7 +226,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     }
     if (run.current !== id) return;
     if (!response) setAi(null);
-    await build(id, combineEdits(response, NONE, bulletEdits, skillEdits));
+    await build(id, combineEdits(response, NONE, bulletEdits, skillEdits, wordings));
   };
 
   /** Reword every bullet on the page in one request; bullets the user edited keep their edit. */
@@ -228,7 +235,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setError(null);
     const response = await askAi(id, `${aiName} couldn't reword the resume; nothing was changed`);
     if (run.current !== id) return;
-    if (response) await build(id, combineEdits(response, NONE, bulletEdits, skillEdits));
+    if (response) await build(id, combineEdits(response, NONE, bulletEdits, skillEdits, wordings));
     else setBusy(null);
   };
 
@@ -237,7 +244,19 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     if (use) next.delete(bulletId);
     else next.add(bulletId);
     setDeclined(next);
-    void build(++run.current, combineEdits(ai, next, bulletEdits, skillEdits));
+    void build(++run.current, combineEdits(ai, next, bulletEdits, skillEdits, wordings));
+  };
+
+  /** Use one of the bullet's saved wordings on this resume, in place of its edit or the AI's wording. */
+  const chooseWording = (bulletId: string, variantId: string) => {
+    setError(null);
+    const { [bulletId]: _edit, ...edits } = bulletEdits;
+    const nextDeclined = ai ? new Set(declined).add(bulletId) : declined;
+    const nextWordings = { ...wordings, [bulletId]: variantId };
+    setBulletEdits(edits);
+    setDeclined(nextDeclined);
+    setWordings(nextWordings);
+    void build(++run.current, combineEdits(ai, nextDeclined, edits, skillEdits, nextWordings));
   };
 
   /** Use the user's own edits for this job and rebuild. */
@@ -245,7 +264,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setError(null);
     setBulletEdits(bullets);
     setSkillEdits(skills);
-    void build(++run.current, combineEdits(ai, declined, bullets, skills));
+    void build(++run.current, combineEdits(ai, declined, bullets, skills, wordings));
   };
 
   const undoEdit = (bulletId: string) => {
@@ -265,6 +284,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setDeclined(NONE);
     setBulletEdits({});
     setSkillEdits({});
+    setWordings({});
     setSkillLabels({});
     setApplied(NO_EDITS);
     setBusy(null);
@@ -356,6 +376,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 skillEdits={skillEdits}
                 skillLabels={skillLabels}
                 onUseAi={useAi}
+                onChooseWording={chooseWording}
                 onReword={rewordForJob}
                 onApplyEdits={applyEdits}
                 onUndoEdit={undoEdit}

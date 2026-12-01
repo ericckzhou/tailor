@@ -14,7 +14,7 @@ interface Props {
   posting: string;
   options: TailorOptions;
   fitOnePage: boolean;
-  /** One-off wordings and skills (Claude's or the user's edits) used on this resume. */
+  /** One-off wordings and skills (Claude's or the user's edits) and chosen saved wordings used on this resume. */
   edits?: ResumeEdits;
   company: string;
   role: string;
@@ -49,6 +49,7 @@ export function ExportForm(props: Props) {
         fit_one_page: fitOnePage,
         rewordings: edits?.rewordings,
         skills: edits?.skills,
+        wordings: edits?.wordings,
       });
       setRecord(created);
       onCreated?.(created);

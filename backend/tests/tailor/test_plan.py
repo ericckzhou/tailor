@@ -139,6 +139,53 @@ def test_approved_variant_failing_fact_check_is_skipped(resume: Resume) -> None:
     assert any(f.bullet_id == "b.widget-co.1" for f in result.report.rejected_variants)
 
 
+SECOND = "Added React and TypeScript components with Jest tests, raising coverage to **80%**."
+
+
+def test_chosen_wording_is_used_even_when_the_original_matches_as_well(resume: Resume) -> None:
+    changed = _with_variant(resume, SECOND, approved=True)
+    plain = run(changed, "We value kindness.")
+    assert plain.resume.experience[1].bullets[0].variants[0].id != "v2"
+    chosen = tailor(changed, "We value kindness.", default_lexicon(), wordings={"b.widget-co.1": "v2"})
+    first = chosen.resume.experience[1].bullets[0]
+    assert (first.variants[0].id, first.variants[0].text) == ("v2", SECOND)
+    assert chosen.report.reworded_bullets == ()
+
+
+def test_chosen_original_wording_beats_a_better_match(resume: Resume) -> None:
+    changed = _with_variant(resume, SECOND, approved=True)
+    original = changed.experience[1].bullets[0].variants[0].id
+    result = tailor(changed, FRONTEND, default_lexicon(), wordings={"b.widget-co.1": original})
+    assert result.resume.experience[1].bullets[0].variants[0].id == original
+
+
+@pytest.mark.parametrize("approved, variant_id", [(False, "v2"), (True, "v9")])
+def test_unapproved_or_unknown_choice_is_ignored(resume: Resume, approved: bool, variant_id: str) -> None:
+    changed = _with_variant(resume, SECOND, approved=approved)
+    result = tailor(changed, "We value kindness.", default_lexicon(), wordings={"b.widget-co.1": variant_id})
+    assert result.resume.experience[1].bullets[0].variants[0].id != variant_id
+
+
+def test_chosen_wording_failing_fact_check_is_not_used(resume: Resume) -> None:
+    text = "Led React and TypeScript work with Jest tests, raising coverage to **95%**."
+    result = tailor(
+        _with_variant(resume, text, approved=True), "We value kindness.", default_lexicon(),
+        wordings={"b.widget-co.1": "v2"},
+    )  # fmt: skip
+    assert result.resume.experience[1].bullets[0].variants[0].text != text
+    assert any(r.bullet_id == "b.widget-co.1" and r.variant_id == "v2" for r in result.report.rejected_variants)
+
+
+def test_rewording_still_beats_a_chosen_wording(resume: Resume) -> None:
+    changed = _with_variant(resume, SECOND, approved=True)
+    edit = "Added React components with Jest tests, raising coverage to **80%**."
+    result = tailor(
+        changed, "We value kindness.", default_lexicon(),
+        rewordings={"b.widget-co.1": edit}, wordings={"b.widget-co.1": "v2"},
+    )  # fmt: skip
+    assert result.resume.experience[1].bullets[0].variants[0].text == edit
+
+
 def test_tailored_resume_is_valid_and_input_untouched(resume: Resume) -> None:
     before = resume.model_dump()
     result = run(resume, BACKEND, max_projects=1, max_bullets_per_entry=1)

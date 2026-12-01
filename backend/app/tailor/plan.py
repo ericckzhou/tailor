@@ -1,7 +1,8 @@
 """Tailor a resume to a posting by selection and ordering only.
 
 What changes:
-* each bullet shows its best-matching approved wording that passes fact-check;
+* each bullet shows its best-matching approved wording that passes fact-check,
+  or the saved wording the user chose for this resume;
 * bullets within an entry, and projects, are ordered by relevance (ties keep
   the original order); optional limits drop the least relevant bullets,
   projects and experience entries (kept experience stays in date order);
@@ -97,11 +98,13 @@ class _Tailor:
         options: TailorOptions,
         rewordings: Mapping[str, str],
         skill_edits: Mapping[str, Sequence[str]],
+        wordings: Mapping[str, str],
     ) -> None:
         self.posting = posting
         self.lexicon = lexicon
         self.options = options
         self.rewordings = rewordings
+        self.wordings = wordings
         self.skill_edits = skill_edits
         self.edited_skills: list[str] = []
         self.reworded: list[str] = []
@@ -131,7 +134,8 @@ class _Tailor:
     def choose_variant(self, bullet: Bullet) -> _Scored:
         if (reworded := self.reworded_variant(bullet)) is not None:
             return reworded
-        best: tuple[float, int, Variant] | None = None
+        chosen_id = self.wordings.get(bullet.id)
+        best: tuple[bool, float, int, Variant] | None = None
         for index, variant in enumerate(bullet.variants):
             if not variant.is_approved:
                 continue
@@ -139,13 +143,14 @@ class _Tailor:
             if violations:
                 self.rejected.append(RejectedVariant(bullet.id, variant.id, violations))
                 continue
-            candidate = (self.text_score(variant.text), -index, variant)
-            if best is None or candidate[:2] > best[:2]:
+            # The user's choice for this resume wins; otherwise the best match, ties to the earlier wording.
+            candidate = (variant.id == chosen_id, self.text_score(variant.text), -index, variant)
+            if best is None or candidate[:3] > best[:3]:
                 best = candidate
         if best is None:
             self.unverified.append(bullet.id)
             return _Scored(bullet, self.text_score(bullet.variants[0].text))
-        score, _, chosen = best
+        _, score, _, chosen = best
         others = tuple(v for v in bullet.variants if v.id != chosen.id)
         return _Scored(bullet.model_copy(update={"variants": (chosen, *others)}), score)
 
@@ -245,13 +250,16 @@ def tailor(
     *,
     rewordings: Mapping[str, str] | None = None,
     skills: Mapping[str, Sequence[str]] | None = None,
+    wordings: Mapping[str, str] | None = None,
 ) -> TailorResult:
     """Tailor ``resume`` to a posting. ``rewordings`` (bullet id -> wording) are
     used in place of the approved wordings when they pass fact-check.
     ``skills`` (category id -> items) are the user's own skill lists for this
-    resume, used as given; unknown categories are ignored."""
+    resume, used as given; unknown categories are ignored. ``wordings``
+    (bullet id -> variant id) pick which saved wording a bullet uses, when that
+    wording is approved and passes fact-check; a rewording still comes first."""
     posting = analyze_posting(posting_text, lexicon)
-    state = _Tailor(posting, lexicon, options or TailorOptions(), rewordings or {}, skills or {})
+    state = _Tailor(posting, lexicon, options or TailorOptions(), rewordings or {}, skills or {}, wordings or {})
     tailored = resume.model_copy(
         update={
             "experience": state.experience(resume.experience),

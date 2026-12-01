@@ -15,9 +15,9 @@ from app.lexicon import default_lexicon
 from app.models.resume import Resume
 from app.profile.store import ProfileStore, profile_version
 from app.tailor.job import guess_job
-from app.tailor.plan import TailorOptions, tailor
+from app.tailor.plan import TailorOptions, TailorResult, tailor
 from app.tailor.posting import MAX_POSTING_CHARS
-from app.tailor.rewordings import Rewordings
+from app.tailor.rewordings import Rewordings, WordingChoices
 from app.tailor.skill_edits import SkillEdits
 
 __all__ = ["router"]
@@ -32,15 +32,29 @@ class PreviewRequest(BaseModel):
     options: TailorOptions = TailorOptions()
     rewordings: Rewordings = {}
     skills: SkillEdits = {}
+    wordings: WordingChoices = {}
 
 
 class PdfRequest(PreviewRequest):
     fit_one_page: bool = False
 
 
-def _entries(resume: Resume) -> list[dict]:
+def _entries(result: TailorResult, profile: Resume) -> list[dict]:
+    """Each entry's bullets as shown, with the saved wordings the user may pick from, in profile order."""
+    saved = {b.id: b for b in profile.all_bullets()}
+    rejected = {(r.bullet_id, r.variant_id) for r in result.report.rejected_variants}
+
+    def wordings(bullet_id: str) -> list[dict]:
+        variants = saved[bullet_id].variants
+        return [{"id": v.id, "text": v.text} for v in variants if v.is_approved and (bullet_id, v.id) not in rejected]
+
     def bullets(entry) -> list[dict]:
-        return [{"id": b.id, "variant_id": b.variants[0].id, "text": b.variants[0].text} for b in entry.bullets]
+        return [
+            {"id": b.id, "variant_id": b.variants[0].id, "text": b.variants[0].text, "wordings": wordings(b.id)}
+            for b in entry.bullets
+        ]
+
+    resume = result.resume
 
     return [
         {"id": e.id, "kind": "experience", "title": e.title, "org": e.company, "bullets": bullets(e)}
@@ -65,15 +79,18 @@ def preview(body: PreviewRequest, request: Request) -> dict:
     """
     resume = _profile(request)
     lexicon = default_lexicon()
-    result = tailor(resume, body.posting, lexicon, body.options, rewordings=body.rewordings, skills=body.skills)
+    result = tailor(
+        resume, body.posting, lexicon, body.options,
+        rewordings=body.rewordings, skills=body.skills, wordings=body.wordings,
+    )  # fmt: skip
     baseline = (
-        tailor(resume, body.posting, lexicon, body.options, skills=body.skills).report.coverage
+        tailor(resume, body.posting, lexicon, body.options, skills=body.skills, wordings=body.wordings).report.coverage
         if body.rewordings
         else None
     )
     return {
         "profile_version": profile_version(resume),
-        "entries": _entries(result.resume),
+        "entries": _entries(result, resume),
         "skills": [{"id": c.id, "label": c.label, "items": list(c.items)} for c in result.resume.skills],
         "report": asdict(result.report),
         "baseline_coverage": baseline,
@@ -96,7 +113,7 @@ def preview_pdf(body: PdfRequest, request: Request) -> Response:
     try:
         fit = tailor_to_fit(
             resume, body.posting, default_lexicon(), body.options, compiler,
-            max_pages=max_pages, rewordings=body.rewordings, skills=body.skills,
+            max_pages=max_pages, rewordings=body.rewordings, skills=body.skills, wordings=body.wordings,
         )  # fmt: skip
     except CompileError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc

@@ -23,7 +23,7 @@ from app.models.resume import Resume
 from app.profile.store import ProfileStore
 from app.tailor.plan import TailorOptions, tailor
 from app.tailor.posting import MAX_POSTING_CHARS
-from app.tailor.rewordings import Rewordings
+from app.tailor.rewordings import Rewordings, WordingChoices
 from app.tailor.skill_edits import SkillEdits
 from app.verify.reproduction import Compiler
 
@@ -40,12 +40,13 @@ class CreateApplicationBody(ApplicationRequest):
     fit_one_page: bool = False
     rewordings: Rewordings = {}
     skills: SkillEdits = {}
+    wordings: WordingChoices = {}
 
     @model_validator(mode="after")
     def _options_need_posting(self) -> "CreateApplicationBody":
-        tailoring = self.options is not None or self.fit_one_page or self.rewordings or self.skills
+        tailoring = self.options is not None or self.fit_one_page or self.rewordings or self.skills or self.wordings
         if tailoring and self.posting is None:
-            raise ValueError("options, fit_one_page, rewordings and skills only apply when a posting is given")
+            raise ValueError("options, fit_one_page, rewordings, skills and wordings only apply when a posting is given")
         return self
 
 
@@ -117,14 +118,14 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
             if body.fit_one_page:
                 fit = tailor_to_fit(
                     resume, body.posting, default_lexicon(), options, compiler,
-                    rewordings=body.rewordings, skills=body.skills,
+                    rewordings=body.rewordings, skills=body.skills, wordings=body.wordings,
                 )  # fmt: skip
                 result, compiler = fit.result, _reuse(fit.tex, fit.pdf, compiler)
                 details["layout"] = layout_info(fit)
             else:
                 result = tailor(
                     resume, body.posting, default_lexicon(), options,
-                    rewordings=body.rewordings, skills=body.skills,
+                    rewordings=body.rewordings, skills=body.skills, wordings=body.wordings,
                 )  # fmt: skip
             resume, coverage = result.resume, result.report.coverage
             report = json.dumps({**asdict(result.report), **details}, indent=2, ensure_ascii=False) + "\n"
