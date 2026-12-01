@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from app.latex.compile import compile_tex
+from app.latex.importer import import_resume
 from app.profile.store import ProfileStore
 from app.verify.reproduction import verify_reproduction
 
@@ -16,8 +17,9 @@ pytestmark = pytest.mark.private
 
 
 def _load(private_home: Path):
-    store = ProfileStore(private_home)
-    return store.load_source(), store.load()
+    # Import the source afresh: the saved profile drifts from it as the owner edits it.
+    source = ProfileStore(private_home).load_source()
+    return source, import_resume(source, approved_at="2026-01-01")
 
 
 def test_real_resume_source_and_roundtrip(private_home: Path) -> None:
