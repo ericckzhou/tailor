@@ -15,9 +15,44 @@ function describe(option: AiProvider): string {
     : "Claude: not set up. Install and log in to Claude Code, or set ANTHROPIC_API_KEY.";
 }
 
-/** Top-right switch between Claude and a local model for rewording and tailoring. */
+const DEFAULT = ""; // the menu value for "no model picked": TAILOR_AI_MODEL or the provider's default
+
+/** Which model the active AI uses: a menu when it offers several, else just the name. */
+function ModelMenu({ status, busy, onPick }: { status: RewriteStatus; busy: boolean; onPick: (model: string | null) => void }) {
+  const active = status.providers.find((p) => p.id === status.provider);
+  const models = active?.models ?? [];
+  if (!status.available || !active || models.length === 0) {
+    return (
+      <span className="ai-model" title={status.model ?? undefined}>
+        {status.available ? status.model : "AI off"}
+      </span>
+    );
+  }
+  const picked = active.model_override ?? DEFAULT;
+  // A saved pick the AI no longer lists still shows, so the menu never lies about what runs.
+  const listed = picked === DEFAULT || models.includes(picked) ? models : [picked, ...models];
+  return (
+    <select
+      className="status-select ai-model-select"
+      aria-label={`${active.label} model`}
+      title={`Model ${active.label} uses. Default comes from TAILOR_AI_MODEL in .env, else the provider's own default.`}
+      value={picked}
+      disabled={busy}
+      onChange={(e) => onPick(e.target.value === DEFAULT ? null : e.target.value)}
+    >
+      <option value={DEFAULT}>Default ({active.default_model ?? "provider default"})</option>
+      {listed.map((m) => (
+        <option key={m} value={m}>
+          {m}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Top-right switch between Claude and a local model for rewording and tailoring, and which model it uses. */
 export function AiToggle({ status, onChange }: { status: RewriteStatus; onChange: (status: RewriteStatus) => void }) {
-  const [busy, setBusy] = useState<AiProviderId | null>(null);
+  const [busy, setBusy] = useState<AiProviderId | "model" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const options = status.providers.length > 0 ? status.providers : FALLBACK;
 
@@ -27,6 +62,19 @@ export function AiToggle({ status, onChange }: { status: RewriteStatus; onChange
     setError(null);
     try {
       onChange(await api.setAiProvider(id));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function pickModel(model: string | null) {
+    if (busy || status.provider === null) return;
+    setBusy("model");
+    setError(null);
+    try {
+      onChange(await api.setAiModel(status.provider, model));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -55,9 +103,7 @@ export function AiToggle({ status, onChange }: { status: RewriteStatus; onChange
           );
         })}
       </div>
-      <span className="ai-model" title={status.model ?? undefined}>
-        {status.available ? status.model : "AI off"}
-      </span>
+      <ModelMenu status={status} busy={busy !== null} onPick={(model) => void pickModel(model)} />
       {error && (
         <p className="ai-error" role="alert">
           {error}

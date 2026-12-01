@@ -72,6 +72,10 @@ def extract(body: ExtractBody, request: Request) -> dict:
     extractor = request.app.state.extractor
     if extractor is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "AI import needs the Claude Code CLI, logged in")
+    # Follow the Claude model picked in the top-right menu, if any.
+    chosen = request.app.state.ai.model_override("claude")
+    if chosen and callable(getattr(extractor, "with_model", None)):
+        extractor = extractor.with_model(chosen)
     try:
         draft = extract_draft(extractor, body.tex, split_pieces(body.tex))
     except ExtractTimeout as exc:

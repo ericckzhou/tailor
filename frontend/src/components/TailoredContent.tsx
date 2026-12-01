@@ -3,6 +3,7 @@ import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
 import type { BulletTweak, Rewordings, SkillEdits, TailoredBullet, TailorPreview, Violation } from "../api/types";
 import { useAiName } from "./aiContext";
+import { BulletReword } from "./BulletReword";
 import { Markup } from "./Markup";
 import { ErrorNotice } from "./Notice";
 import { ContentSection, TailoredEntries } from "./TailoredEntries";
@@ -191,11 +192,17 @@ function BulletItem(props: {
   /** The ticked missing-term change for this bullet, if any. */
   fill: FillOnBullet | null;
   busy: boolean;
+  /** The posting, to reword this bullet for; rewording is offered only with the AI on. */
+  posting: string;
+  aiAvailable: boolean;
   onUndo: () => void;
   onSaved: () => Promise<void>;
   onChooseWording: (variantId: string) => void;
+  /** Use an AI rewording of this bullet on this resume only. */
+  onReword: (text: string) => void;
 }) {
   const { bullet, edit, rejected, fill, busy, onUndo, onSaved, onChooseWording } = props;
+  const [rewording, setRewording] = useState(false);
   // The page shows the change only when no edit of the user's overrides it and it passed the fact-check.
   const filled = edit === undefined && fill !== null && bullet.text === fill.tweak.text;
   const ownWording = (edit === undefined || rejected !== undefined) && !filled;
@@ -208,7 +215,28 @@ function BulletItem(props: {
           <Markup text={bullet.text} />
         </div>
         <WordingPicker bullet={bullet} current={ownWording ? bullet.variant_id : null} disabled={busy} onChoose={onChooseWording} />
+        {props.aiAvailable && !rewording && (
+          <button type="button" className="small" disabled={busy} aria-label="Reword this bullet" onClick={() => setRewording(true)}>
+            Reword
+          </button>
+        )}
       </div>
+      {rewording && (
+        <BulletReword
+          bullet={bullet}
+          posting={props.posting}
+          busy={busy}
+          onUse={(text) => {
+            setRewording(false);
+            props.onReword(text);
+          }}
+          onSave={async (text) => {
+            await saveWording(bullet.id, text);
+            await onSaved();
+          }}
+          onClose={() => setRewording(false)}
+        />
+      )}
       {filled && (
         <p className="hint ai-note tweak-diff">
           <WordDiff before={fill.tweak.original} after={fill.tweak.text} />
@@ -310,6 +338,8 @@ function SkillItems({ items, added }: { items: string[]; added?: ReadonlySet<str
 
 interface Props {
   preview: TailorPreview;
+  /** The job posting, for rewording a single bullet. */
+  posting: string;
   aiAvailable: boolean;
   /** True while missing terms are looked for, or the resume is tailored or compiled. */
   busy: boolean;
@@ -414,6 +444,9 @@ export function TailoredContent(props: Props) {
                 rejected={rejected.get(b.id)}
                 fill={props.fillOn(b.id)}
                 busy={busy}
+                posting={props.posting}
+                aiAvailable={aiAvailable}
+                onReword={(text) => props.onApplyEdits({ ...bulletEdits, [b.id]: text }, skillEdits)}
                 onChooseWording={(variantId) => props.onChooseWording(b.id, variantId)}
                 onUndo={() => props.onUndoEdit(b.id)}
                 onSaved={props.onSaved}

@@ -9,6 +9,7 @@ from typing import Any, Literal, Protocol
 from app.rewrite.prompt import TOOL, RewriteRequest, system_prompt, user_prompt
 
 __all__ = [
+    "CLAUDE_MODELS",
     "DEFAULT_API_MODEL",
     "AnthropicRewriter",
     "Provider",
@@ -23,6 +24,8 @@ log = logging.getLogger(__name__)
 
 API_KEY_ENV = "ANTHROPIC_API_KEY"
 DEFAULT_API_MODEL = "claude-opus-5-5"
+# The Claude models offered in the top-right model menu, most capable first.
+CLAUDE_MODELS: tuple[str, ...] = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")
 TIMEOUT_SECONDS = 180.0
 MAX_TOKENS = 8192
 
@@ -63,6 +66,13 @@ class AnthropicRewriter:
             client = anthropic.Anthropic(api_key=api_key, timeout=TIMEOUT_SECONDS, max_retries=2)
         self._client = client
         self.model = model
+
+    def model_choices(self) -> tuple[str, ...]:
+        return CLAUDE_MODELS
+
+    def with_model(self, model: str) -> AnthropicRewriter:
+        """The same client asking a different model."""
+        return AnthropicRewriter("", model, client=self._client)
 
     def propose(self, request: RewriteRequest) -> tuple[str, ...]:
         return parse_rewrites(self.structured(system_prompt(request), user_prompt(request), TOOL), request.count)

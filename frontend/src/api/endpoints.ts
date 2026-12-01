@@ -126,8 +126,23 @@ export const api = {
 
   rewriteStatus: () => getJson<RewriteStatus>("/api/rewrite/status"),
   setAiProvider: (provider: AiProviderId) => putJson<RewriteStatus>("/api/rewrite/provider", { provider }),
-  suggest: (bulletId: string, posting: string | null, count = 3) =>
-    postJson<SuggestResponse>("/api/rewrite/suggest", { bullet_id: bulletId, posting, count }),
+  /** Pick the model ``provider`` uses; null goes back to its default (TAILOR_AI_MODEL). */
+  setAiModel: (provider: AiProviderId, model: string | null) =>
+    putJson<RewriteStatus>("/api/rewrite/model", { provider, model }),
+  /** Fact-checked rewordings of one bullet, starting from ``variantId`` and following ``instruction`` within the rules. */
+  suggest: (
+    bulletId: string,
+    posting: string | null,
+    count = 3,
+    { variantId, instruction }: { variantId?: string; instruction?: string } = {},
+  ) =>
+    postJson<SuggestResponse>("/api/rewrite/suggest", {
+      bullet_id: bulletId,
+      posting,
+      count,
+      ...(variantId ? { variant_id: variantId } : {}),
+      ...(instruction ? { instruction } : {}),
+    }),
 
   /** How the chosen AI would show each posting term missing from the page as tailored with ``edits``. */
   fillGaps: (posting: string, options: TailorOptions, edits: ResumeEdits = NO_EDITS) =>

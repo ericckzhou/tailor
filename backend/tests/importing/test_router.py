@@ -207,3 +207,34 @@ def test_an_approved_draft_tailors_and_exports(client: TestClient, home: Path, t
     )
     assert created.status_code == 201, created.text
     assert created.json()["pdf_filename"] == "Jordan-Rivera-Resume.pdf"
+
+
+class PickableClaude(RecordedClaude):
+    """A recorded extractor that remembers which model it was switched to."""
+
+    def __init__(self, answer: Any, model: str | None = None, log: list | None = None) -> None:
+        super().__init__(answer)
+        self.model = model or "default"
+        self.log = log if log is not None else []
+
+    def model_choices(self) -> tuple[str, ...]:
+        return ("claude-haiku-5-5",)
+
+    def with_model(self, model: str) -> PickableClaude:
+        return PickableClaude(self.answer, model, self.log)
+
+    def structured(self, system: str, user: str, tool: dict) -> Any:
+        self.log.append(self.model)
+        return super().structured(system, user, tool)
+
+
+def test_extract_follows_the_chosen_claude_model(home: Path, tex_answer) -> None:
+    from app.rewrite.choice import AiChoice
+
+    extractor = PickableClaude(tex_answer[1])
+    client = _client(home, extractor)
+    client.app.state.ai = AiChoice(PickableClaude(None), None, "claude")
+    _extract(client, tex_answer[0])
+    client.app.state.ai.select_model("claude", "claude-haiku-5-5")
+    _extract(client, tex_answer[0])
+    assert extractor.log == ["default", "claude-haiku-5-5"]

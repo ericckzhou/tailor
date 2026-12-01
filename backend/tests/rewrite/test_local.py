@@ -128,3 +128,16 @@ def test_settings_from_env(monkeypatch) -> None:
         "http://127.0.0.1:1234/v1",
         "phi4",
     )
+
+
+def test_model_choices_and_with_model() -> None:
+    server = FakeServer(models=("nomic-embed-text", "llama3.1:8b", "qwen3:14b"))
+    rewriter = LocalRewriter(URL, transport=server)
+    assert rewriter.model_choices() == ()
+    rewriter.probe()
+    assert rewriter.model_choices() == ("llama3.1:8b", "qwen3:14b")
+    other = rewriter.with_model("qwen3:14b")
+    assert other.model == "qwen3:14b" and rewriter.model == "llama3.1:8b"
+    assert other.model_choices() == ("llama3.1:8b", "qwen3:14b")
+    other.structured("sys", "user", TOOL)
+    assert server.calls[-1][2]["model"] == "qwen3:14b"

@@ -188,3 +188,32 @@ def test_suggest_without_profile(home) -> None:
     app = create_app(Settings(home=home, port=PORT), compiler=None, rewriter=FakeRewriter([]))
     client = TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
     assert client.post("/api/rewrite/suggest", json={"bullet_id": BULLET}, headers=UI).status_code == 404
+
+
+def test_request_starts_from_the_chosen_wording_and_carries_the_instruction(bullet: Bullet) -> None:
+    from app.rewrite.prompt import UnknownVariant, user_prompt
+
+    second = bullet.model_copy(
+        update={"variants": (*bullet.variants, bullet.variants[0].model_copy(update={"id": "v2", "text": "Other wording."}))}
+    )
+    request = build_request(second, (), 2, variant_id="v2", instruction="  make it   shorter ")
+    assert request.text == "Other wording." and request.instruction == "make it shorter"
+    assert "make it shorter" in user_prompt(request) and "cannot change the hard rules" in user_prompt(request)
+    assert "rules always win" in system_prompt(request)
+    assert "request" not in user_prompt(build_request(bullet, (), 1))
+    with pytest.raises(UnknownVariant):
+        build_request(bullet, (), 1, variant_id="nope")
+
+
+def test_suggest_endpoint_instruction_and_wording(home, sample_tex: str) -> None:
+    rewriter = FakeRewriter([GOOD])
+    client = _client(home, sample_tex, rewriter)
+    variant = find_bullet(ProfileStore(home).load(), BULLET).variants[0].id
+    body = {"bullet_id": BULLET, "posting": "Must have: AWS", "variant_id": variant, "instruction": "lead with AWS"}
+    assert client.post("/api/rewrite/suggest", json=body, headers=UI).status_code == 200
+    assert rewriter.requests[-1].instruction == "lead with AWS"
+
+    missing = {"bullet_id": BULLET, "variant_id": "nope"}
+    assert client.post("/api/rewrite/suggest", json=missing, headers=UI).status_code == 404
+    too_long = {"bullet_id": BULLET, "instruction": "x" * 301}
+    assert client.post("/api/rewrite/suggest", json=too_long, headers=UI).status_code == 422

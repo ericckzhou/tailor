@@ -81,4 +81,45 @@ describe("AiToggle", () => {
     expect(aiName(LOCAL)).toBe("your local model");
     expect(aiName(AI_OFF, true)).toBe("Claude");
   });
+
+  it("picks a model for the active AI and goes back to the default", async () => {
+    const withModels = (override: string | null): RewriteStatus => ({
+      available: true,
+      model: override ?? "Claude Code (default model)",
+      provider: "claude",
+      providers: [
+        {
+          id: "claude",
+          label: "Claude",
+          available: true,
+          model: override ?? "Claude Code (default model)",
+          models: ["claude-opus-5-5", "claude-haiku-5-5"],
+          default_model: "Claude Code (default model)",
+          model_override: override,
+        },
+        providers(false)[1]!,
+      ],
+    });
+    const calls = mockApi({ "PUT /api/rewrite/model": { body: withModels("claude-haiku-5-5") } });
+    render(<Harness initial={withModels(null)} />);
+    const menu = screen.getByRole("combobox", { name: "Claude model" });
+    expect(menu).toHaveValue("");
+    expect(screen.getByRole("option", { name: "Default (Claude Code (default model))" })).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.selectOptions(menu, "claude-haiku-5-5");
+    expect(calls.at(-1)).toMatchObject({ method: "PUT", body: { provider: "claude", model: "claude-haiku-5-5" } });
+    expect(await screen.findByRole("combobox", { name: "Claude model" })).toHaveValue("claude-haiku-5-5");
+
+    mockApi({ "PUT /api/rewrite/model": { body: withModels(null) } });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Claude model" }), "");
+    expect(await screen.findByRole("combobox", { name: "Claude model" })).toHaveValue("");
+  });
+
+  it("shows the model name without a menu when the AI offers no choices", () => {
+    mockApi({});
+    render(<Harness initial={CLAUDE} />);
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByText("claude-x")).toBeInTheDocument();
+  });
 });

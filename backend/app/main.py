@@ -22,7 +22,7 @@ from app.profile.editing import router as editing_router
 from app.profile.entries_router import router as entries_router
 from app.profile.router import router as profile_router
 from app.profile.store import ProfileCorruptError, ProfileStore
-from app.rewrite.choice import AiChoice, initial_choice, load_saved
+from app.rewrite.choice import AiChoice, initial_choice, load_saved, load_saved_models
 from app.rewrite.claude_code import ClaudeCodeRewriter, find_claude_cli
 from app.rewrite.local import LocalRewriter
 from app.rewrite.provider import Rewriter, find_rewriter
@@ -118,7 +118,8 @@ def _ai_choice(settings: Settings, rewriter: object, local: object) -> AiChoice:
     claude: Rewriter | None = rewriter  # type: ignore[assignment]
     local_rewriter: Rewriter | None = local  # type: ignore[assignment]
     active = initial_choice(provider, load_saved(settings.home), claude, local_rewriter)
-    return AiChoice(claude, local_rewriter, active, home=settings.home)
+    models = load_saved_models(settings.home)
+    return AiChoice(claude, local_rewriter, active, home=settings.home, models=models)
 
 
 def _extractor(settings: Settings, rewriter: object) -> ClaudeCodeRewriter | None:

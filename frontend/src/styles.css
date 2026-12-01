@@ -134,7 +134,8 @@ body { margin: 0; background: var(--paper); }
   font-size: 14px; line-height: 1; color: var(--faint); background: transparent; cursor: pointer;
 }
 .ai-error-close:hover { color: var(--ink); background: var(--hover); }
-@media (max-width: 720px) { .ai-model { display: none; } }
+.ai-model-select { max-width: 220px; height: 28px; font-size: 12px; }
+@media (max-width: 720px) { .ai-model, .ai-model-select { display: none; } }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); flex-shrink: 0; }
 .dot-on { background: var(--pos); box-shadow: 0 0 0 3px var(--pos-soft); }
 
@@ -263,6 +264,9 @@ textarea:focus-visible, input:not([type="checkbox"]):focus-visible { outline: no
 
 .bullet-line { display: flex; align-items: flex-start; gap: 12px; }
 .bullet-text { flex: 1; min-width: 0; }
+.bullet-reword { margin: 8px 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-item); background: var(--sunken); }
+.bullet-reword form input { flex: 1; min-width: 12rem; }
+.bullet-reword .hint { margin: 6px 0 0; }
 .wording-select { flex: none; margin-top: -1px; color: var(--ink); background-color: var(--accent-soft); }
 .wording-select.is-custom { color: var(--muted); background-color: var(--sunken); }
 

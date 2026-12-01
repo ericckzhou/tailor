@@ -35,16 +35,24 @@ def _review(bullet: Bullet, raw: str, lexicon: Lexicon) -> Suggestion:
 
 
 def suggest_rewrites(
-    bullet: Bullet, posting: Posting | None, rewriter: Rewriter, lexicon: Lexicon, *, count: int = 3
+    bullet: Bullet,
+    posting: Posting | None,
+    rewriter: Rewriter,
+    lexicon: Lexicon,
+    *,
+    count: int = 3,
+    variant_id: str | None = None,
+    instruction: str = "",
 ) -> tuple[Suggestion, ...]:
-    """Ask ``rewriter`` for ``count`` rewordings; fact-checked ones first.
+    """Ask ``rewriter`` for ``count`` rewordings of the wording ``variant_id``; fact-checked ones first.
 
-    Wordings the bullet already has, blanks and repeats are dropped.
+    Wordings the bullet already has, blanks and repeats are dropped. Raises
+    ``UnknownVariant`` when the bullet has no such wording.
     """
     if not 1 <= count <= MAX_SUGGESTIONS:
         raise ValueError(f"count must be between 1 and {MAX_SUGGESTIONS}")
     focus = tuple(t.term for t in posting.terms) if posting else ()
-    request = build_request(bullet, focus, count)
+    request = build_request(bullet, focus, count, variant_id=variant_id, instruction=instruction)
     existing = {v.text for v in bullet.variants}
     seen: set[str] = set()
     suggestions: list[Suggestion] = []

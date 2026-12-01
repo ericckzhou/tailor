@@ -389,6 +389,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
               )}
               <TailoredContent
                 preview={preview}
+                posting={posting}
                 aiAvailable={aiAvailable}
                 busy={busy !== null}
                 fillOn={(bulletId) => tweakOn(fills, ticked, bulletId)}

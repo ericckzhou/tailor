@@ -340,7 +340,14 @@ export interface AiProvider {
   id: AiProviderId;
   label: string;
   available: boolean;
+  /** The model in use now. */
   model: string | null;
+  /** Models the top-right menu offers; empty when this AI can't switch. */
+  models?: string[];
+  /** The model used when none is picked (TAILOR_AI_MODEL or the provider's own default). */
+  default_model?: string | null;
+  /** The model picked in the menu; null means the default. */
+  model_override?: string | null;
 }
 
 export interface RewriteStatus {

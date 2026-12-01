@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from app.rewrite.prompt import TOOL, RewriteRequest, system_prompt, user_prompt
-from app.rewrite.provider import RewriterError, RewriterTimeout, parse_rewrites
+from app.rewrite.provider import CLAUDE_MODELS, RewriterError, RewriterTimeout, parse_rewrites
 
 __all__ = ["DEFAULT_LABEL", "ClaudeCodeRewriter", "find_claude_cli"]
 
@@ -52,6 +52,12 @@ class ClaudeCodeRewriter:
         self._model = model
         self._run = run
         self.model = model or DEFAULT_LABEL
+
+    def model_choices(self) -> tuple[str, ...]:
+        return CLAUDE_MODELS
+
+    def with_model(self, model: str) -> ClaudeCodeRewriter:
+        return ClaudeCodeRewriter(self.executable, model, run=self._run)
 
     def _args(self, system: str, tool: dict[str, Any]) -> list[str]:
         args = [

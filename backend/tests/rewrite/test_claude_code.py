@@ -91,3 +91,14 @@ def test_find_claude_cli(tmp_path: Path, monkeypatch) -> None:
 
     monkeypatch.setattr("shutil.which", lambda name: None)
     assert find_claude_cli() is None
+
+
+def test_with_model_asks_that_model(request_: RewriteRequest) -> None:
+    run = FakeRun(ok(["a"]))
+    base = ClaudeCodeRewriter(Path("claude.exe"), run=run)
+    assert "claude-opus-5-5" in base.model_choices()
+    picked = base.with_model("claude-haiku-5-5")
+    assert base.model == DEFAULT_LABEL and picked.model == "claude-haiku-5-5"
+    picked.propose(request_)
+    args = run.calls[0][0]
+    assert args[args.index("--model") + 1] == "claude-haiku-5-5"

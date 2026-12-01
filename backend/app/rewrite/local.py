@@ -97,6 +97,7 @@ class LocalRewriter:
         self.base_url = validate_base_url(base_url)
         self._configured_model = model
         self._discovered_model: str | None = None
+        self._listed: tuple[str, ...] = ()  # chat models the server listed at the last probe
         self._transport = transport
 
     @property
@@ -121,13 +122,22 @@ class LocalRewriter:
             listing = self._call("GET", "/models", None, PROBE_TIMEOUT_SECONDS)
         except RewriterError:
             return False
-        if self._configured_model:
-            return True
         data = listing.get("data") if isinstance(listing, dict) else None
         ids = [m.get("id") for m in data or () if isinstance(m, dict) and isinstance(m.get("id"), str)]
-        chat_models = [i for i in ids if "embed" not in i.lower()]
-        self._discovered_model = chat_models[0] if chat_models else None
+        self._listed = tuple(i for i in ids if "embed" not in i.lower())
+        if self._configured_model:
+            return True
+        self._discovered_model = self._listed[0] if self._listed else None
         return self._discovered_model is not None
+
+    def model_choices(self) -> tuple[str, ...]:
+        """The chat models the server listed when last probed."""
+        return self._listed
+
+    def with_model(self, model: str) -> LocalRewriter:
+        other = LocalRewriter(self.base_url, model, transport=self._transport)
+        other._listed = self._listed
+        return other
 
     def _require_model(self) -> str:
         if self._configured_model:
