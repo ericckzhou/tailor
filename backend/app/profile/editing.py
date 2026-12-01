@@ -26,6 +26,7 @@ from app.profile.variants import (
     find_bullet,
     normalize_wording,
     remove_variant,
+    set_preferred,
     set_retired,
 )
 from app.tailor.factcheck import check_wording
@@ -57,6 +58,10 @@ class RetireBody(VersionBody):
     retired: bool
 
 
+class PreferredBody(VersionBody):
+    variant_id: Annotated[str, Field(pattern=ID_PATTERN, max_length=50)] | None
+
+
 def bullet_view(bullet: Bullet, lexicon: Lexicon) -> dict:
     """A bullet with every wording and whether tailoring may use it."""
     primary = bullet.variants[0]
@@ -77,6 +82,7 @@ def bullet_view(bullet: Bullet, lexicon: Lexicon) -> dict:
         "text": primary.text,
         "approved": primary.is_approved,
         "retired": bullet.retired,
+        "preferred": bullet.preferred,
         "tags": list(bullet.tags),
         "claims": [claim.model_dump(mode="json") for claim in bullet.claims],
         "variant_count": len(bullet.variants),
@@ -182,6 +188,13 @@ def create_variant(bullet_id: BulletId, body: AddVariantBody, request: Request) 
 @router.post("/{bullet_id}/variants/{variant_id}/remove")
 def delete_variant(bullet_id: BulletId, variant_id: VariantId, body: VersionBody, request: Request) -> dict:
     resume = _apply(request, body.profile_version, lambda r: remove_variant(r, bullet_id, variant_id))
+    return _result(resume, bullet_id)
+
+
+@router.post("/{bullet_id}/preferred")
+def prefer_variant(bullet_id: BulletId, body: PreferredBody, request: Request) -> dict:
+    """Set the wording tailoring uses by default for this bullet, or clear it (``variant_id: null``)."""
+    resume = _apply(request, body.profile_version, lambda r: set_preferred(r, bullet_id, body.variant_id))
     return _result(resume, bullet_id)
 
 

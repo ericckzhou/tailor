@@ -96,6 +96,25 @@ def test_options_without_posting_is_rejected(client: TestClient) -> None:
 AI_A1 = "Built a **FastAPI** service on AWS that cached PostgreSQL queries, cutting report time by 35%."
 
 
+def test_preview_marks_the_default_wording(client: TestClient) -> None:
+    version = client.get("/api/profile/bullets", headers=UI).json()["profile_version"]
+    added = client.post(
+        "/api/profile/bullets/b.acme-analytics.1/variants",
+        json={"text": "Cut report time by 35% by caching PostgreSQL queries behind a FastAPI service on AWS.",
+              "profile_version": version},
+        headers=UI,
+    ).json()
+    client.post(
+        "/api/profile/bullets/b.acme-analytics.1/preferred",
+        json={"variant_id": added["variant_id"], "profile_version": added["profile_version"]},
+        headers=UI,
+    )
+    preview = client.post("/api/tailor/preview", json={"posting": POSTING}, headers=UI).json()
+    shown = next(b for e in preview["entries"] for b in e["bullets"] if b["id"] == "b.acme-analytics.1")
+    assert shown["variant_id"] == added["variant_id"]
+    assert [w["default"] for w in shown["wordings"]] == [False, True]
+
+
 def test_preview_uses_fact_checked_rewordings(client: TestClient) -> None:
     rewordings = {"b.acme-analytics.1": AI_A1}
     body = client.post(
@@ -203,7 +222,10 @@ def test_preview_lists_saved_wordings_and_uses_the_chosen_one(home, sample_tex: 
 
     plain = bullet(client.post("/api/tailor/preview", json={"posting": POSTING}, headers=UI).json())
     assert plain["variant_id"] == original.id
-    assert plain["wordings"] == [{"id": original.id, "text": original.text}, {"id": second.id, "text": AI_A1}]
+    assert plain["wordings"] == [
+        {"id": original.id, "text": original.text, "default": False},
+        {"id": second.id, "text": AI_A1, "default": False},
+    ]
 
     body = client.post(
         "/api/tailor/preview", json={"posting": POSTING, "wordings": {"b.acme-analytics.1": second.id}}, headers=UI

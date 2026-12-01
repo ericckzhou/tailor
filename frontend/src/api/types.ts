@@ -26,6 +26,8 @@ export interface BulletView {
   text: string;
   approved: boolean;
   retired: boolean;
+  /** The wording tailoring uses by default; null means the best match for each posting. */
+  preferred: string | null;
   tags: string[];
   claims: Claim[];
   variant_count: number;
@@ -215,8 +217,9 @@ export interface TailoredBullet {
   id: string;
   variant_id: string;
   text: string;
-  /** The bullet's saved, fact-checked wordings, in profile order; the user may pick one for this resume. */
-  wordings?: { id: string; text: string }[];
+  /** The bullet's saved, fact-checked wordings, in profile order; the user may pick one for this resume.
+   * ``default`` marks the one the user set as the bullet's default wording. */
+  wordings?: { id: string; text: string; default?: boolean }[];
 }
 
 /** The posting's company and role, guessed from its text; null when unsure. */

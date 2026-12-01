@@ -55,6 +55,8 @@ export const api = {
     postJson<BulletResult>(`${bullet(bulletId)}/variants/${encodeURIComponent(variantId)}/remove`, {
       profile_version: version,
     }),
+  setDefaultWording: (bulletId: string, variantId: string | null, version: string) =>
+    postJson<BulletResult>(`${bullet(bulletId)}/preferred`, { variant_id: variantId, profile_version: version }),
   retire: (bulletId: string, retired: boolean, version: string) =>
     postJson<BulletResult>(`${bullet(bulletId)}/retire`, { retired, profile_version: version }),
   deleteBullet: (bulletId: string, version: string) =>

@@ -186,6 +186,39 @@ def test_rewording_still_beats_a_chosen_wording(resume: Resume) -> None:
     assert result.resume.experience[1].bullets[0].variants[0].text == edit
 
 
+def _preferring(resume: Resume, variant_id: str) -> Resume:
+    exp = resume.experience[1]
+    bullet = exp.bullets[0].model_copy(update={"preferred": variant_id})
+    exp = exp.model_copy(update={"bullets": (bullet, *exp.bullets[1:])})
+    return resume.model_copy(update={"experience": (resume.experience[0], exp)})
+
+
+def test_default_wording_is_used_without_a_choice_for_this_resume(resume: Resume) -> None:
+    changed = _preferring(_with_variant(resume, SECOND, approved=True), "v2")
+    result = run(changed, "We value kindness.")
+    assert result.resume.experience[1].bullets[0].variants[0].id == "v2"
+
+
+def test_default_original_wording_beats_a_better_match(resume: Resume) -> None:
+    changed = _with_variant(resume, SECOND, approved=True)
+    original = changed.experience[1].bullets[0].variants[0].id
+    result = run(_preferring(changed, original), FRONTEND)
+    assert result.resume.experience[1].bullets[0].variants[0].id == original
+
+
+def test_choice_for_this_resume_beats_the_default(resume: Resume) -> None:
+    changed = _with_variant(resume, SECOND, approved=True)
+    original = changed.experience[1].bullets[0].variants[0].id
+    result = tailor(_preferring(changed, "v2"), "We value kindness.", default_lexicon(), wordings={"b.widget-co.1": original})
+    assert result.resume.experience[1].bullets[0].variants[0].id == original
+
+
+def test_default_wording_failing_fact_check_falls_back_to_best_match(resume: Resume) -> None:
+    text = "Led React and TypeScript work with Jest tests, raising coverage to **95%**."
+    result = run(_preferring(_with_variant(resume, text, approved=True), "v2"), "We value kindness.")
+    assert result.resume.experience[1].bullets[0].variants[0].text != text
+
+
 def test_tailored_resume_is_valid_and_input_untouched(resume: Resume) -> None:
     before = resume.model_dump()
     result = run(resume, BACKEND, max_projects=1, max_bullets_per_entry=1)

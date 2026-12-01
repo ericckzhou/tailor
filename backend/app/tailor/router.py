@@ -46,8 +46,12 @@ def _entries(result: TailorResult, profile: Resume) -> list[dict]:
     rejected = {(r.bullet_id, r.variant_id) for r in result.report.rejected_variants}
 
     def wordings(bullet_id: str) -> list[dict]:
-        variants = saved[bullet_id].variants
-        return [{"id": v.id, "text": v.text} for v in variants if v.is_approved and (bullet_id, v.id) not in rejected]
+        bullet = saved[bullet_id]
+        return [
+            {"id": v.id, "text": v.text, "default": v.id == bullet.preferred}
+            for v in bullet.variants
+            if v.is_approved and (bullet_id, v.id) not in rejected
+        ]
 
     def bullets(entry) -> list[dict]:
         return [

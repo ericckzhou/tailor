@@ -14,6 +14,7 @@ from app.profile.variants import (
     find_bullet,
     normalize_wording,
     remove_variant,
+    set_preferred,
     set_retired,
 )
 
@@ -97,3 +98,30 @@ def test_added_variant_is_used_by_tailoring(resume: Resume) -> None:
     chosen = find_bullet(result.resume, BULLET).variants[0]
     assert chosen.id in {"v1", "v2"}
     assert result.report.unverified_bullets == ()
+
+
+def test_set_preferred_pins_a_default_wording(resume: Resume) -> None:
+    updated = set_preferred(add(resume), BULLET, "v2")
+    assert find_bullet(updated, BULLET).preferred == "v2"
+    assert set_preferred(updated, BULLET, "v2") is updated
+    assert find_bullet(set_preferred(updated, BULLET, None), BULLET).preferred is None
+    # The original wording may be the default too.
+    assert find_bullet(set_preferred(resume, BULLET, "v1"), BULLET).preferred == "v1"
+
+
+def test_set_preferred_rejects_unknown_wordings(resume: Resume) -> None:
+    with pytest.raises(VariantNotFound):
+        set_preferred(resume, BULLET, "v9")
+    with pytest.raises(BulletNotFound):
+        set_preferred(resume, "b.nope", "v1")
+
+
+def test_removing_the_default_wording_clears_the_default(resume: Resume) -> None:
+    preferred = set_preferred(add(resume), BULLET, "v2")
+    assert find_bullet(remove_variant(preferred, BULLET, "v2"), BULLET).preferred is None
+
+
+def test_preferred_must_name_one_of_the_bullets_wordings(resume: Resume) -> None:
+    bullet = find_bullet(resume, BULLET)
+    with pytest.raises(ValueError, match="preferred"):
+        bullet.model_validate({**bullet.model_dump(), "preferred": "v9"})

@@ -120,3 +120,30 @@ def test_edits_without_profile_are_404(home) -> None:
         f"/api/profile/bullets/{BULLET}/retire", json={"retired": True, "profile_version": "0" * 16}, headers=UI
     )
     assert response.status_code == 404
+
+
+def test_set_and_clear_default_wording(client: TestClient) -> None:
+    created = client.post(
+        f"/api/profile/bullets/{BULLET}/variants", json={"text": GOOD, "profile_version": version(client)}, headers=UI
+    ).json()
+    assert created["bullet"]["preferred"] is None
+    pinned = client.post(
+        f"/api/profile/bullets/{BULLET}/preferred",
+        json={"variant_id": "v2", "profile_version": created["profile_version"]},
+        headers=UI,
+    )
+    assert pinned.status_code == 200
+    assert pinned.json()["bullet"]["preferred"] == "v2"
+    cleared = client.post(
+        f"/api/profile/bullets/{BULLET}/preferred",
+        json={"variant_id": None, "profile_version": pinned.json()["profile_version"]},
+        headers=UI,
+    )
+    assert cleared.json()["bullet"]["preferred"] is None
+
+
+def test_default_wording_must_exist(client: TestClient) -> None:
+    response = client.post(
+        f"/api/profile/bullets/{BULLET}/preferred", json={"variant_id": "v9", "profile_version": version(client)}, headers=UI
+    )
+    assert response.status_code == 404

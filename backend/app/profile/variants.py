@@ -1,4 +1,4 @@
-"""Edit the wordings of a bullet: add, remove, retire.
+"""Edit the wordings of a bullet: add, remove, pick the default, retire.
 
 Rules:
 * A new wording must convert to LaTeX losslessly and pass fact-check against
@@ -6,6 +6,8 @@ Rules:
   approved by "user".
 * The first wording is the one the untailored resume prints (and the one
   reproduction verification compares), so it cannot be removed.
+* The preferred wording is the default tailoring uses for the bullet; it
+  never changes what the untailored resume prints. Removing it clears it.
 * Every function returns a new ``Resume``; nothing is mutated.
 """
 
@@ -28,6 +30,7 @@ __all__ = [
     "find_bullet",
     "normalize_wording",
     "remove_variant",
+    "set_preferred",
     "set_retired",
 ]
 
@@ -120,7 +123,18 @@ def remove_variant(resume: Resume, bullet_id: str, variant_id: str) -> Resume:
     if ids.index(variant_id) == 0:
         raise WordingError("the original wording cannot be removed")
     remaining = tuple(v for v in bullet.variants if v.id != variant_id)
-    return _replace_bullet(resume, bullet.model_copy(update={"variants": remaining}))
+    preferred = None if bullet.preferred == variant_id else bullet.preferred
+    return _replace_bullet(resume, bullet.model_copy(update={"variants": remaining, "preferred": preferred}))
+
+
+def set_preferred(resume: Resume, bullet_id: str, variant_id: str | None) -> Resume:
+    """Make ``variant_id`` the bullet's default wording for tailoring; None goes back to the best match."""
+    bullet = find_bullet(resume, bullet_id)
+    if variant_id is not None and all(v.id != variant_id for v in bullet.variants):
+        raise VariantNotFound(variant_id)
+    if bullet.preferred == variant_id:
+        return resume
+    return _replace_bullet(resume, bullet.model_copy(update={"preferred": variant_id}))
 
 
 def set_retired(resume: Resume, bullet_id: str, retired: bool) -> Resume:

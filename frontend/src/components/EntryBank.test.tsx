@@ -79,6 +79,39 @@ describe("EntryBank", () => {
     expect(add?.body).toEqual({ text: NEW_TEXT, profile_version: VERSION });
   });
 
+  it("sets and clears a bullet's default wording", async () => {
+    const withDefault = (preferred: string | null): BulletResult => ({
+      profile_version: NEXT_VERSION,
+      bullet: { ...withVariant().bullet, preferred },
+    });
+    const withTwo = { ...bank, entries: [{ ...bank.entries[0]!, bullets: [withVariant().bullet] }] };
+    const calls = mockApi({
+      "GET /api/profile/bullets": { body: withTwo },
+      "POST /api/profile/bullets/b.acme.1/preferred": (body) =>
+        ({ body: withDefault((body as { variant_id: string | null }).variant_id) }),
+    });
+    const user = userEvent.setup();
+    render(<EntryBank aiAvailable={false} />);
+    await user.click(await screen.findByRole("button", { name: "Edit Engineer" }));
+    await user.click(screen.getByRole("button", { name: "Other wordings (1)" }));
+    const select = screen.getByRole("combobox", { name: "Default wording for bullet 1" });
+    expect(select).toHaveValue("");
+
+    await user.selectOptions(select, "Other wording 1");
+    await waitFor(() => expect(select).toHaveValue("v2"));
+    expect(screen.getByText("Default: other wording 1")).toBeInTheDocument();
+    const posts = calls.filter((c) => c.path.endsWith("/preferred"));
+    expect(posts.at(-1)?.body).toEqual({ variant_id: "v2", profile_version: VERSION });
+
+    await user.selectOptions(select, "Best match for each posting");
+    await waitFor(() => expect(select).toHaveValue(""));
+    expect(screen.queryByText(/^Default:/)).not.toBeInTheDocument();
+    expect(calls.filter((c) => c.path.endsWith("/preferred")).at(-1)?.body).toEqual({
+      variant_id: null,
+      profile_version: NEXT_VERSION,
+    });
+  });
+
   it("adds a project with bullets", async () => {
     const onChanged = vi.fn();
     const calls = mockApi({

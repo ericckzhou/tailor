@@ -324,6 +324,10 @@ pre.detail {
   font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums;
 }
 
+.default-wording { flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.default-wording label { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
+.default-wording select { max-width: 100%; }
+
 .editor { margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
 .editor .row { margin-top: 8px; }
 

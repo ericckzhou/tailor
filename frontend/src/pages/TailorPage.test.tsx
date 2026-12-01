@@ -346,8 +346,8 @@ describe("TailorPage saved wordings", () => {
   it("uses the saved wording the user picks for a bullet, and exports with it", async () => {
     const SECOND = "Built a **FastAPI** cache that cut report time by **35%**.";
     const wordings = [
-      { id: "v1", text: tailored.entries[0]!.bullets[0]!.text },
-      { id: "v2", text: SECOND },
+      { id: "v1", text: tailored.entries[0]!.bullets[0]!.text, default: false },
+      { id: "v2", text: SECOND, default: true },
     ];
     const withWordings = (variant: "v1" | "v2") => ({
       ...tailored,
@@ -371,7 +371,7 @@ describe("TailorPage saved wordings", () => {
     await screen.findByText("Fits on one page");
     expect(screen.getByRole("combobox", { name: "Wording" })).toHaveValue("v1");
 
-    await user.selectOptions(screen.getByRole("combobox", { name: "Wording" }), "Wording 2");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Wording" }), "Wording 2 (default)");
     await screen.findByRole("button", { name: "Tailor" });
     expect(screen.getByRole("combobox", { name: "Wording" })).toHaveValue("v2");
     const choice = { wordings: { "b.acme.1": "v2" } };

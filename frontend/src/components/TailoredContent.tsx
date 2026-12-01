@@ -177,6 +177,7 @@ function WordingPicker({ bullet, current, disabled, onChoose }: {
       {wordings.map((w, index) => (
         <option key={w.id} value={w.id}>
           Wording {index + 1}
+          {w.default ? " (default)" : ""}
         </option>
       ))}
     </select>

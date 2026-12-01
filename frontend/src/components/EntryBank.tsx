@@ -61,6 +61,8 @@ export function EntryBank({ aiAvailable, onChanged }: Props) {
     add: async (id, text) => bank.setData(replaceBullet(data, await guarded((v) => api.addWording(id, text, v)))),
     remove: async (id, variantId) =>
       bank.setData(replaceBullet(data, await guarded((v) => api.removeWording(id, variantId, v)))),
+    setDefault: async (id, variantId) =>
+      bank.setData(replaceBullet(data, await guarded((v) => api.setDefaultWording(id, variantId, v)))),
     retire: async (id, retired) => bank.setData(replaceBullet(data, await guarded((v) => api.retire(id, retired, v)))),
     delete: (id) => replaceAll((v) => api.deleteBullet(id, v)),
   };

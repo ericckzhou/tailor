@@ -147,7 +147,7 @@ class _Tailor:
         if (reworded := self.reworded_variant(bullet)) is not None:
             return reworded
         chosen_id = self.wordings.get(bullet.id)
-        best: tuple[bool, float, int, Variant] | None = None
+        best: tuple[bool, bool, float, int, Variant] | None = None
         for index, variant in enumerate(bullet.variants):
             if not variant.is_approved:
                 continue
@@ -155,14 +155,16 @@ class _Tailor:
             if violations:
                 self.rejected.append(RejectedVariant(bullet.id, variant.id, violations))
                 continue
-            # The user's choice for this resume wins; otherwise the best match, ties to the earlier wording.
-            candidate = (variant.id == chosen_id, self.text_score(variant.text), -index, variant)
-            if best is None or candidate[:3] > best[:3]:
+            # The user's choice for this resume wins, then their default wording for the bullet;
+            # otherwise the best match, ties to the earlier wording.
+            picked, preferred = variant.id == chosen_id, variant.id == bullet.preferred
+            candidate = (picked, preferred, self.text_score(variant.text), -index, variant)
+            if best is None or candidate[:4] > best[:4]:
                 best = candidate
         if best is None:
             self.unverified.append(bullet.id)
             return _Scored(bullet, self.text_score(bullet.variants[0].text))
-        _, score, _, chosen = best
+        _, _, score, _, chosen = best
         others = tuple(v for v in bullet.variants if v.id != chosen.id)
         return _Scored(bullet.model_copy(update={"variants": (chosen, *others)}), score)
 

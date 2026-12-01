@@ -7,6 +7,7 @@ export const bullet: BulletView = {
   text: "Cut report time by **35%** with a FastAPI cache.",
   approved: true,
   retired: false,
+  preferred: null,
   tags: [],
   claims: [
     { id: "b.acme.1.m1", kind: "metric", value: "35%", about: "" },

@@ -10,7 +10,7 @@ Tailoring never makes up claims. Every line on the page is either a wording you 
 
 | Tab | What you do there |
 |---|---|
-| **Profile** | Import a resume written in [Jake's resume template](https://github.com/jakegut/resume) (`.tex`). Edit entries, skills and the approved wordings for each bullet, and check that the imported resume rebuilds to the same PDF. |
+| **Profile** | Import a resume written in [Jake's resume template](https://github.com/jakegut/resume) (`.tex`). Edit entries, skills and the approved wordings for each bullet, and check that the imported resume rebuilds to the same PDF. Under **Other wordings** you can set a bullet's **Default wording**. Tailoring then uses it instead of the best match, unless you pick a different wording for a particular resume. |
 | **Tailor** | Paste a job posting. The company and role are filled in for you, the most relevant entries and wordings are picked, and you see a live PDF preview, a match score and the posting terms your resume does or doesn't cover. Optionally ask Claude or a local model to reword a bullet. Every suggestion is fact-checked, and nothing is saved unless you add it. Then save it as an application. |
 | **Applications** | Every application you saved, with its date, match score and status (applied, interviewing, offer, rejected, withdrawn), plus the exact PDF that was sent. |
 

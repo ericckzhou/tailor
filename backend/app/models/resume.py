@@ -85,12 +85,16 @@ class Bullet(Frozen):
     variants: tuple[Variant, ...] = Field(min_length=1)
     tags: tuple[str, ...] = ()
     retired: bool = False
+    # The wording tailoring uses unless one is picked for a resume; None means the best match.
+    preferred: Id | None = None
 
     @model_validator(mode="after")
     def _unique_variants(self) -> "Bullet":
         ids = [v.id for v in self.variants]
         if len(ids) != len(set(ids)):
             raise ValueError(f"duplicate variant id in bullet {self.id}")
+        if self.preferred is not None and self.preferred not in ids:
+            raise ValueError(f"preferred wording {self.preferred} is not a wording of bullet {self.id}")
         return self
 
 
