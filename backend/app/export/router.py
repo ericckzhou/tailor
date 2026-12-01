@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from datetime import date
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -13,8 +14,10 @@ from app.export.archive import (
     ApplicationNotFound,
     ApplicationRequest,
     ApplicationStatus,
+    JobUrl,
     export_document,
 )
+from app.export.events import ApplicationEvents, EventBody, EventNotFound
 from app.export.fit import FitResult, tailor_to_fit
 from app.latex.compile import CompileError, Compiler
 from app.lexicon import default_lexicon
@@ -73,6 +76,15 @@ class StatusBody(BaseModel):
     status: ApplicationStatus
 
 
+class TrackingUrlBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tracking_url: JobUrl  # required; null clears it
+
+
+MAX_EVENT_RANGE_DAYS = 400  # a 6-week month view or a year of upcoming events, with room to spare
+
+
 def layout_info(fit: FitResult) -> dict:
     return {
         "pages": fit.pages,
@@ -104,6 +116,10 @@ def _compiler(request: Request) -> Compiler:
 
 def _archive(request: Request) -> ApplicationArchive:
     return request.app.state.applications
+
+
+def _events(request: Request) -> ApplicationEvents:
+    return ApplicationEvents(_archive(request))
 
 
 def _attachment(filename: str) -> dict[str, str]:
@@ -207,3 +223,59 @@ def application_pdf(application_id: str, request: Request) -> FileResponse:
     except ApplicationNotFound as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such application") from exc
     return FileResponse(path, media_type="application/pdf", headers=_attachment(filename))
+
+
+@router.put("/api/applications/{application_id}/tracking-url")
+def update_tracking_url(application_id: str, body: TrackingUrlBody, request: Request) -> dict:
+    try:
+        return _archive(request).set_tracking_url(application_id, body.tracking_url).model_dump()
+    except ApplicationNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such application") from exc
+
+
+@router.get("/api/applications/{application_id}/events")
+def list_application_events(application_id: str, request: Request) -> dict:
+    try:
+        return {"events": [e.model_dump() for e in _events(request).list_for(application_id)]}
+    except ApplicationNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such application") from exc
+
+
+@router.post("/api/applications/{application_id}/events", status_code=status.HTTP_201_CREATED)
+def add_application_event(application_id: str, body: EventBody, request: Request) -> dict:
+    try:
+        return _events(request).add(application_id, body).model_dump()
+    except ApplicationNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such application") from exc
+
+
+@router.put("/api/applications/{application_id}/events/{event_id}")
+def update_application_event(application_id: str, event_id: int, body: EventBody, request: Request) -> dict:
+    try:
+        return _events(request).update(application_id, event_id, body).model_dump()
+    except (ApplicationNotFound, EventNotFound) as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such milestone") from exc
+
+
+@router.post("/api/applications/{application_id}/events/{event_id}/remove")
+def remove_application_event(application_id: str, event_id: int, request: Request) -> dict:
+    try:
+        _events(request).remove(application_id, event_id)
+    except (ApplicationNotFound, EventNotFound) as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such milestone") from exc
+    return {"removed": event_id}
+
+
+@router.get("/api/events")
+def events_between(
+    request: Request,
+    start: date = Query(alias="from"),
+    end: date = Query(alias="to"),
+) -> dict:
+    """Milestones of listed applications from ``from`` through ``to`` (inclusive, local dates)."""
+    if end < start:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "'to' must not be before 'from'")
+    if (end - start).days > MAX_EVENT_RANGE_DAYS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"ask for at most {MAX_EVENT_RANGE_DAYS} days at a time")
+    found = _events(request).between(start.isoformat(), end.isoformat())
+    return {"events": [e.model_dump() for e in found]}

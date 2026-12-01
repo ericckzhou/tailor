@@ -51,6 +51,7 @@ __all__ = [
     "ApplicationRequest",
     "ApplicationStatus",
     "ExportDocument",
+    "JobUrl",
     "export_document",
 ]
 
@@ -122,6 +123,7 @@ class ApplicationRecord(BaseModel):
     salary_max: float | None = None
     salary_currency: str | None = None
     salary_period: Literal["year", "month", "hour"] | None = None
+    tracking_url: str | None = None  # where the user checks on the application, e.g. a candidate portal
     pdf_missing: bool = False  # the PDF is no longer at applications/<id>.pdf
 
 
@@ -313,6 +315,17 @@ class ApplicationArchive:
             conn.execute(
                 "UPDATE applications SET status = ?, status_updated = ? WHERE id = ? AND removed_at IS NULL",
                 (status, _now(), application_id),
+            )
+        return self.get(application_id)
+
+    def set_tracking_url(self, application_id: str, url: str | None) -> ApplicationRecord:
+        """Set or clear where the user checks on the application. ``url`` must already be validated."""
+        with self._lock, connect(self.db_path) as conn, transaction(conn):
+            if self._live_row(conn, self._checked(application_id)) is None:
+                raise ApplicationNotFound(application_id)
+            conn.execute(
+                "UPDATE applications SET tracking_url = ? WHERE id = ? AND removed_at IS NULL",
+                (url, application_id),
             )
         return self.get(application_id)
 

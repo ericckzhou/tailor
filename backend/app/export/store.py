@@ -18,7 +18,7 @@ from pathlib import Path
 __all__ = ["COLUMNS", "DB_FILE", "SCHEMA_VERSION", "connect", "transaction"]
 
 DB_FILE = "tailor.db"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 COLUMNS = (
     "id",
@@ -47,6 +47,7 @@ COLUMNS = (
     "salary_max",
     "salary_currency",
     "salary_period",
+    "tracking_url",
 )
 
 _SCHEMA = """
@@ -86,6 +87,27 @@ _V2 = (
     "ALTER TABLE applications ADD COLUMN salary_period TEXT",  # year, month or hour
 )
 
+# Version 3: where to check on an application, and its milestones (assessments, interviews,
+# offer deadlines). Events hang off ``pk``, not ``id``, so they follow a row through remove
+# and a restore that gives it a new id. Dates are local ``YYYY-MM-DD``; ``at_time`` is
+# ``HH:MM`` or NULL for all day.
+_V3 = (
+    "ALTER TABLE applications ADD COLUMN tracking_url TEXT",
+    """CREATE TABLE application_events (
+        id              INTEGER PRIMARY KEY,
+        application_pk  INTEGER NOT NULL REFERENCES applications(pk),
+        kind            TEXT NOT NULL,
+        on_date         TEXT NOT NULL,
+        at_time         TEXT,
+        title           TEXT,
+        notes           TEXT,
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT
+    )""",
+    "CREATE INDEX application_events_by_date ON application_events(on_date, at_time)",
+    "CREATE INDEX application_events_by_application ON application_events(application_pk)",
+)
+
 
 def _migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -99,6 +121,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 conn.execute(statement)
         if version < 2:
             for statement in _V2:
+                conn.execute(statement)
+        if version < 3:
+            for statement in _V3:
                 conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

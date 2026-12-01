@@ -313,3 +313,96 @@ def test_unreadable_pay_is_rejected(client: TestClient) -> None:
     response = client.post("/api/applications", json={**APPLICATION, "compensation": "competitive"}, headers=UI)
     assert response.status_code == 422
     assert "compensation" in response.text
+
+
+# -- tracking link and milestones ----------------------------------------------
+
+
+def test_set_tracking_url(client: TestClient) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    url = f"/api/applications/{created['id']}/tracking-url"
+    response = client.put(url, json={"tracking_url": "https://careers.example.com/me"}, headers=UI)
+    assert response.status_code == 200
+    assert response.json()["tracking_url"] == "https://careers.example.com/me"
+    assert client.get("/api/applications").json()["applications"][0]["tracking_url"] == "https://careers.example.com/me"
+    assert client.put(url, json={"tracking_url": None}, headers=UI).json()["tracking_url"] is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"tracking_url": "javascript:alert(1)"},
+        {"tracking_url": "ftp://example.com"},
+        {"tracking_url": "https://exa mple.com"},
+        {"tracking_url": "https://" + "a" * 2000},
+        {},
+        {"tracking_url": None, "extra": 1},
+    ],
+)
+def test_tracking_url_validates(client: TestClient, body: dict) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    assert client.put(f"/api/applications/{created['id']}/tracking-url", json=body, headers=UI).status_code == 422
+
+
+def test_tracking_url_unknown_application_and_header(client: TestClient) -> None:
+    missing = client.put("/api/applications/2026-01-01_nope_nope/tracking-url", json={"tracking_url": None}, headers=UI)
+    assert missing.status_code == 404
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    assert client.put(f"/api/applications/{created['id']}/tracking-url", json={"tracking_url": None}).status_code == 403
+
+
+def test_milestone_lifecycle(client: TestClient) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    base = f"/api/applications/{created['id']}/events"
+
+    added = client.post(base, json={"kind": "interview", "date": "2026-12-10", "time": "14:00"}, headers=UI)
+    assert added.status_code == 201
+    event = added.json()
+    assert event["application_id"] == created["id"]
+    assert (event["kind"], event["date"], event["time"]) == ("interview", "2026-12-10", "14:00")
+
+    assert client.get(base).json() == {"events": [event]}
+
+    changed = client.put(f"{base}/{event['id']}", json={"kind": "offer_deadline", "date": "2026-12-12"}, headers=UI)
+    assert changed.status_code == 200
+    assert (changed.json()["kind"], changed.json()["time"]) == ("offer_deadline", None)
+
+    removed = client.post(f"{base}/{event['id']}/remove", json={}, headers=UI)
+    assert removed.status_code == 200
+    assert removed.json() == {"removed": event["id"]}
+    assert client.get(base).json() == {"events": []}
+    assert client.post(f"{base}/{event['id']}/remove", json={}, headers=UI).status_code == 404
+    assert client.put(f"{base}/{event['id']}", json={"kind": "other", "date": "2026-12-12"}, headers=UI).status_code == 404
+
+
+def test_milestones_validate_and_need_the_ui_header(client: TestClient) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    base = f"/api/applications/{created['id']}/events"
+    assert client.post(base, json={"kind": "party", "date": "2026-12-10"}, headers=UI).status_code == 422
+    assert client.post(base, json={"kind": "interview", "date": "2026-12-10"}).status_code == 403
+    assert client.get("/api/applications/2026-01-01_nope_nope/events").status_code == 404
+    assert client.post("/api/applications/2026-01-01_nope_nope/events", json={"kind": "other", "date": "2026-12-10"}, headers=UI).status_code == 404
+
+
+def test_events_in_a_range(client: TestClient) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    base = f"/api/applications/{created['id']}/events"
+    client.post(base, json={"kind": "interview", "date": "2026-12-10"}, headers=UI)
+    client.post(base, json={"kind": "other", "date": "2027-02-01"}, headers=UI)
+
+    found = client.get("/api/events", params={"from": "2026-12-01", "to": "2026-12-31"}).json()["events"]
+    assert len(found) == 1
+    assert (found[0]["company"], found[0]["role"], found[0]["status"]) == ("Acme, Inc.", "Software Engineer", "applied")
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"from": "2026-12-01"},
+        {"from": "2026-12-31", "to": "2026-12-01"},
+        {"from": "2026-12-01", "to": "nope"},
+        {"from": "2020-01-01", "to": "2026-12-31"},
+    ],
+)
+def test_events_range_validates(client: TestClient, params: dict) -> None:
+    assert client.get("/api/events", params=params).status_code == 422
