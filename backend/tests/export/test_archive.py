@@ -146,3 +146,87 @@ def test_request_validation(overrides: dict) -> None:
 
 def test_request_strips_whitespace() -> None:
     assert request(company="  Acme  ").company == "Acme"
+
+
+def test_create_records_coverage_and_starts_as_applied(home: Path, resume: Resume) -> None:
+    archive = ApplicationArchive(home)
+    record = archive.create(resume, request(), fake_compiler, tailored=True, coverage=0.8125)
+    assert record.coverage == 0.8125
+    assert record.status == "applied"
+    assert archive.get(record.id).coverage == 0.8125
+    meta = json.loads((home / "applications" / record.id / "application.json").read_text(encoding="utf-8"))
+    assert "status" not in meta  # the status is tracking, not part of what was sent
+
+
+def test_older_records_take_coverage_from_their_tailoring_report(home: Path, resume: Resume) -> None:
+    archive = ApplicationArchive(home)
+    report = json.dumps({"coverage": 0.42}).encode("utf-8")
+    record = archive.create(resume, request(), fake_compiler, tailored=True, attachments={"tailoring.json": report})
+    assert archive.get(record.id).coverage == 0.42
+
+
+def test_coverage_is_none_without_a_posting(home: Path, resume: Resume) -> None:
+    archive = ApplicationArchive(home)
+    record = archive.create(resume, request(), fake_compiler)
+    assert archive.get(record.id).coverage is None
+
+
+def test_unreadable_tailoring_report_leaves_coverage_unknown(home: Path, resume: Resume) -> None:
+    archive = ApplicationArchive(home)
+    record = archive.create(resume, request(), fake_compiler, attachments={"tailoring.json": b"not json"})
+    assert archive.get(record.id).coverage is None
+
+
+def test_set_status(home: Path, resume: Resume) -> None:
+    archive = ApplicationArchive(home)
+    record = archive.create(resume, request(), fake_compiler)
+    updated = archive.set_status(record.id, "interviewing")
+    assert updated.status == "interviewing"
+    assert updated.status_updated is not None
+    assert archive.list()[0].status == "interviewing"
+    sha = record.pdf_sha256
+    assert archive.get(record.id).pdf_sha256 == sha  # the archived record itself is untouched
+
+
+def test_set_status_on_unknown_application(home: Path) -> None:
+    with pytest.raises(ApplicationNotFound):
+        ApplicationArchive(home).set_status("2026-01-01_nope_nope", "offer")
+
+
+def test_corrupt_status_file_falls_back_to_applied(home: Path, resume: Resume) -> None:
+    archive = ApplicationArchive(home)
+    record = archive.create(resume, request(), fake_compiler)
+    (home / "applications" / record.id / "status.json").write_text('{"status": "hired?"}', encoding="utf-8")
+    assert archive.get(record.id).status == "applied"
+
+
+def test_remove_moves_the_folder_to_trash(home: Path, resume: Resume) -> None:
+    archive = ApplicationArchive(home)
+    keep = archive.create(resume, request(role="Keep"), fake_compiler)
+    gone = archive.create(resume, request(), fake_compiler)
+    archive.remove(gone.id)
+    assert [r.id for r in archive.list()] == [keep.id]
+    trashed = list((home / "applications" / ".trash").iterdir())
+    assert len(trashed) == 1 and trashed[0].name.startswith(gone.id)
+    assert (trashed[0] / "Alex-Example-Resume.pdf").read_bytes() == FAKE_PDF
+    with pytest.raises(ApplicationNotFound):
+        archive.get(gone.id)
+
+
+def test_removing_twice_keeps_both_copies_in_trash(home: Path, resume: Resume) -> None:
+    archive = ApplicationArchive(home)
+    first = archive.create(resume, request(), fake_compiler)
+    archive.remove(first.id)
+    second = archive.create(resume, request(), fake_compiler)
+    assert second.id == first.id  # the name is free again
+    archive.remove(second.id)
+    assert len(list((home / "applications" / ".trash").iterdir())) == 2
+
+
+@pytest.mark.parametrize("bad_id", ["2026-01-01_nope_nope", "../profile", ".trash", ""])
+def test_remove_rejects_unknown_or_unsafe_ids(home: Path, resume: Resume, bad_id: str) -> None:
+    archive = ApplicationArchive(home)
+    archive.create(resume, request(), fake_compiler)
+    with pytest.raises(ApplicationNotFound):
+        archive.remove(bad_id)
+    assert len(archive.list()) == 1

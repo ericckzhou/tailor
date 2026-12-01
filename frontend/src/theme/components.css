@@ -80,3 +80,36 @@ button:disabled { opacity: 0.45; }
 th { background: var(--sunken); color: var(--muted); letter-spacing: 0.08em; }
 td { border-bottom-color: var(--line-faint); padding-top: 12px; padding-bottom: 12px; }
 tbody tr:hover { background: var(--hover); }
+
+/* ---------- application status and score ---------- */
+
+.status-select {
+  height: 24px; padding: 0 22px 0 10px; border-radius: 999px; border: 1px solid transparent;
+  font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+  appearance: none; -webkit-appearance: none;
+  background-color: var(--sunken);
+  /* a small chevron drawn in the text colour */
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-repeat: no-repeat;
+  background-size: 4px 4px, 4px 4px;
+  background-position: right 12px center, right 8px center;
+  color: var(--muted);
+}
+.status-select:disabled { opacity: 0.6; cursor: progress; }
+.status-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status-select option { color: var(--ink); background: var(--surface); }
+.status-applied { background-color: var(--accent-soft); color: var(--accent); }
+.status-interviewing { background-color: var(--warn-soft); color: var(--warn); }
+.status-offer { background-color: var(--pos-soft); color: var(--pos); }
+.status-rejected { background-color: var(--neg-soft); color: var(--neg); }
+.status-withdrawn { background-color: var(--sunken); color: var(--faint); border-color: var(--line); }
+
+.score { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-weight: 500; color: var(--ink); }
+.score-dot { width: 8px; height: 8px; border-radius: 999px; flex: none; }
+
+td.actions { text-align: right; white-space: nowrap; }
+.delete-confirm { margin: 0; flex-wrap: nowrap; justify-content: flex-end; gap: 6px; }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}

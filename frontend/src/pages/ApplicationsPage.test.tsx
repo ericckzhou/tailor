@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mockApi } from "../test/mockApi";
 import { ApplicationsPage } from "./ApplicationsPage";
 
@@ -16,6 +17,9 @@ const record = {
   pdf_sha256: "0".repeat(64),
   pages: 1,
   tailored: true,
+  coverage: 0.8125,
+  status: "applied" as const,
+  status_updated: null,
 };
 
 describe("ApplicationsPage", () => {
@@ -30,6 +34,189 @@ describe("ApplicationsPage", () => {
       "href",
       "/api/applications/2026-11-30_acme_dev/resume.pdf",
     );
+  });
+
+  it("shows each application's score and status", async () => {
+    const untailored = { ...record, id: "x", coverage: null, status: "rejected" as const, role: "Ops" };
+    mockApi({ "GET /api/applications": { body: { applications: [record, untailored] } } });
+    render(<ApplicationsPage />);
+    expect(await screen.findByText("81%")).toBeInTheDocument();
+    expect(screen.getByText("—")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Status of Dev at Acme" })).toHaveValue("applied");
+    expect(screen.getByRole("combobox", { name: "Status of Ops at Acme" })).toHaveValue("rejected");
+  });
+
+  it("saves a status change", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      "GET /api/applications": { body: { applications: [record] } },
+      "PUT /api/applications/2026-11-30_acme_dev/status": (body) => ({
+        body: { ...record, ...(body as object), status_updated: "2026-12-01T09:00:00+00:00" },
+      }),
+    });
+    render(<ApplicationsPage />);
+    const picker = await screen.findByRole("combobox", { name: "Status of Dev at Acme" });
+    await user.selectOptions(picker, "interviewing");
+    expect(picker).toHaveValue("interviewing");
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ status: "interviewing" });
+    expect(screen.getByText("in progress")).toBeInTheDocument();
+  });
+
+  it("keeps the old status and says why when saving fails", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/applications": { body: { applications: [record] } },
+      "PUT /api/applications/2026-11-30_acme_dev/status": { status: 404, body: { detail: "no such application" } },
+    });
+    render(<ApplicationsPage />);
+    const picker = await screen.findByRole("combobox", { name: "Status of Dev at Acme" });
+    await user.selectOptions(picker, "offer");
+    expect(await screen.findByRole("alert")).toHaveTextContent("no such application");
+    expect(picker).toHaveValue("applied");
+  });
+
+  it("deletes an application after confirming", async () => {
+    const user = userEvent.setup();
+    const other = { ...record, id: "2026-11-29_beta_ops", company: "Beta", role: "Ops" };
+    const calls = mockApi({
+      "GET /api/applications": { body: { applications: [record, other] } },
+      "POST /api/applications/2026-11-30_acme_dev/remove": { body: { removed: record.id } },
+    });
+    render(<ApplicationsPage />);
+    await user.click(await screen.findByRole("button", { name: "Delete Dev at Acme" }));
+    expect(calls.some((c) => c.method === "POST")).toBe(false); // nothing happens until confirmed
+    await user.click(screen.getByRole("button", { name: "Confirm delete Dev at Acme" }));
+    await waitFor(() => expect(screen.queryByText("Dev")).not.toBeInTheDocument());
+    expect(screen.getByText("Ops")).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  });
+
+  it("keeps an application when deletion is cancelled", async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({ "GET /api/applications": { body: { applications: [record] } } });
+    render(<ApplicationsPage />);
+    await user.click(await screen.findByRole("button", { name: "Delete Dev at Acme" }));
+    await user.click(screen.getByRole("button", { name: "Keep" }));
+    expect(screen.getByRole("link", { name: "Dev" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete Dev at Acme" })).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it("keeps the row and says why when deleting fails", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/applications": { body: { applications: [record] } },
+      "POST /api/applications/2026-11-30_acme_dev/remove": { status: 404, body: { detail: "no such application" } },
+    });
+    render(<ApplicationsPage />);
+    await user.click(await screen.findByRole("button", { name: "Delete Dev at Acme" }));
+    await user.click(screen.getByRole("button", { name: "Confirm delete Dev at Acme" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("no such application");
+    expect(screen.getByRole("link", { name: "Dev" })).toBeInTheDocument();
+  });
+
+  describe("date filter", () => {
+    const on = (id: string, role: string, date: string) => ({ ...record, id, role, date, job_url: null });
+    const applications = [
+      on("a", "Today role", "2026-11-30"),
+      on("b", "Week role", "2026-11-25"),
+      on("c", "Month role", "2026-11-05"),
+      on("d", "Year role", "2026-03-01"),
+      on("e", "Old role", "2024-06-01"),
+    ];
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 10, 30, 12));
+      mockApi({ "GET /api/applications": { body: { applications } } });
+    });
+    afterEach(() => vi.useRealTimers());
+
+    const shown = () => screen.queryAllByText(/ role$/).map((el) => el.textContent);
+
+    it("shows every application by default", async () => {
+      render(<ApplicationsPage />);
+      await screen.findByText("Old role");
+      expect(shown()).toHaveLength(5);
+      expect(screen.getByRole("button", { name: "All time" })).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("narrows to a preset window", async () => {
+      const user = userEvent.setup();
+      render(<ApplicationsPage />);
+      await screen.findByText("Old role");
+      await user.click(screen.getByRole("button", { name: "Today" }));
+      expect(shown()).toEqual(["Today role"]);
+      await user.click(screen.getByRole("button", { name: "1 week" }));
+      expect(shown()).toEqual(["Today role", "Week role"]);
+      await user.click(screen.getByRole("button", { name: "1 month" }));
+      expect(shown()).toHaveLength(3);
+      await user.click(screen.getByRole("button", { name: "1 year" }));
+      expect(shown()).toHaveLength(4);
+    });
+
+    it("filters by a custom range", async () => {
+      const user = userEvent.setup();
+      render(<ApplicationsPage />);
+      await screen.findByText("Old role");
+      expect(screen.queryByLabelText("From")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Custom" }));
+      fireEvent.change(screen.getByLabelText("From"), { target: { value: "2026-01-01" } });
+      fireEvent.change(screen.getByLabelText("To"), { target: { value: "2026-11-10" } });
+      expect(shown()).toEqual(["Month role", "Year role"]);
+    });
+
+    it("says so when nothing matches", async () => {
+      const user = userEvent.setup();
+      mockApi({ "GET /api/applications": { body: { applications: [applications[4]] } } });
+      render(<ApplicationsPage />);
+      await screen.findByText("Old role");
+      await user.click(screen.getByRole("button", { name: "Today" }));
+      expect(shown()).toHaveLength(0);
+      expect(screen.getByText(/No applications match these filters/)).toBeInTheDocument();
+    });
+  });
+
+  describe("status and score filters", () => {
+    const app = (id: string, role: string, status: string, coverage: number | null) => ({
+      ...record,
+      id,
+      role,
+      status,
+      coverage,
+      job_url: null,
+    });
+    const applications = [
+      app("a", "Strong role", "applied", 0.82),
+      app("b", "Middling role", "interviewing", 0.55),
+      app("c", "Weak role", "rejected", 0.2),
+      app("d", "Unscored role", "applied", null),
+    ];
+    const shown = () => screen.queryAllByText(/ role$/).map((el) => el.textContent);
+
+    it("narrows by status", async () => {
+      const user = userEvent.setup();
+      mockApi({ "GET /api/applications": { body: { applications } } });
+      render(<ApplicationsPage />);
+      await screen.findByText("Strong role");
+      await user.selectOptions(screen.getByRole("combobox", { name: "Filter by status" }), "applied");
+      expect(shown()).toEqual(["Strong role", "Unscored role"]);
+    });
+
+    it("narrows by score band and combines with status", async () => {
+      const user = userEvent.setup();
+      mockApi({ "GET /api/applications": { body: { applications } } });
+      render(<ApplicationsPage />);
+      await screen.findByText("Strong role");
+      const score = screen.getByRole("combobox", { name: "Filter by score" });
+      await user.selectOptions(score, "mid");
+      expect(shown()).toEqual(["Middling role"]);
+      await user.selectOptions(score, "none");
+      expect(shown()).toEqual(["Unscored role"]);
+      await user.selectOptions(screen.getByRole("combobox", { name: "Filter by status" }), "rejected");
+      expect(shown()).toEqual([]);
+      expect(screen.getByText(/No applications match these filters/)).toBeInTheDocument();
+    });
   });
 
   it("shows load errors", async () => {

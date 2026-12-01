@@ -7,9 +7,15 @@ from dataclasses import asdict
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import FileResponse, Response
-from pydantic import Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.export.archive import ApplicationArchive, ApplicationNotFound, ApplicationRequest, export_document
+from app.export.archive import (
+    ApplicationArchive,
+    ApplicationNotFound,
+    ApplicationRequest,
+    ApplicationStatus,
+    export_document,
+)
 from app.export.fit import FitResult, tailor_to_fit
 from app.latex.compile import CompileError
 from app.lexicon import default_lexicon
@@ -41,6 +47,12 @@ class CreateApplicationBody(ApplicationRequest):
         if tailoring and self.posting is None:
             raise ValueError("options, fit_one_page, rewordings and skills only apply when a posting is given")
         return self
+
+
+class StatusBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: ApplicationStatus
 
 
 def layout_info(fit: FitResult) -> dict:
@@ -97,6 +109,7 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
     resume = _profile(request)
     compiler = _compiler(request)
     attachments: dict[str, bytes] = {}
+    coverage: float | None = None
     try:
         if body.posting is not None:
             options = body.options or TailorOptions()
@@ -110,9 +123,10 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
                 details["layout"] = layout_info(fit)
             else:
                 result = tailor(
-                    resume, body.posting, default_lexicon(), options, rewordings=body.rewordings, skills=body.skills
-                )
-            resume = result.resume
+                    resume, body.posting, default_lexicon(), options,
+                    rewordings=body.rewordings, skills=body.skills,
+                )  # fmt: skip
+            resume, coverage = result.resume, result.report.coverage
             report = json.dumps({**asdict(result.report), **details}, indent=2, ensure_ascii=False) + "\n"
             attachments = {"posting.txt": body.posting.encode("utf-8"), "tailoring.json": report.encode("utf-8")}
             if body.rewordings:
@@ -122,7 +136,7 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
                 edited = {k: v for k, v in body.skills.items() if k in result.report.edited_skills}
                 attachments["skills.json"] = (json.dumps(edited, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
         record = _archive(request).create(
-            resume, body, compiler, tailored=body.posting is not None, attachments=attachments
+            resume, body, compiler, tailored=body.posting is not None, coverage=coverage, attachments=attachments
         )
     except CompileError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
@@ -132,6 +146,23 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
 @router.get("/api/applications")
 def list_applications(request: Request) -> dict:
     return {"applications": [r.model_dump() for r in _archive(request).list()]}
+
+
+@router.put("/api/applications/{application_id}/status")
+def update_application_status(application_id: str, body: StatusBody, request: Request) -> dict:
+    try:
+        return _archive(request).set_status(application_id, body.status).model_dump()
+    except ApplicationNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such application") from exc
+
+
+@router.post("/api/applications/{application_id}/remove")
+def remove_application(application_id: str, request: Request) -> dict:
+    try:
+        _archive(request).remove(application_id)
+    except ApplicationNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such application") from exc
+    return {"removed": application_id}
 
 
 @router.get("/api/applications/{application_id}/resume.pdf")

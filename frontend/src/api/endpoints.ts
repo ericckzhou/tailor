@@ -2,6 +2,7 @@ import { getJson, postForResponse, postJson, putJson } from "./client";
 import type {
   AiProviderId,
   ApplicationRecord,
+  ApplicationStatus,
   BankChange,
   BulletResult,
   BulletsResponse,
@@ -107,6 +108,10 @@ export const api = {
   },
 
   applications: () => getJson<{ applications: ApplicationRecord[] }>("/api/applications"),
+  setApplicationStatus: (id: string, status: ApplicationStatus) =>
+    putJson<ApplicationRecord>(`/api/applications/${encodeURIComponent(id)}/status`, { status }),
+  removeApplication: (id: string) =>
+    postJson<{ removed: string }>(`/api/applications/${encodeURIComponent(id)}/remove`, {}),
   createApplication: ({ rewordings, skills, ...application }: NewApplication) =>
     postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills })),
 };

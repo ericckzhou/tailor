@@ -262,7 +262,14 @@ export interface ApplicationRecord {
   pdf_sha256: string;
   pages: number | null;
   tailored: boolean;
+  /** Share of the posting shown on the page (0–1); null when the resume was sent as is. */
+  coverage: number | null;
+  status: ApplicationStatus;
+  status_updated: string | null;
 }
+
+export const APPLICATION_STATUSES = ["applied", "interviewing", "offer", "rejected", "withdrawn"] as const;
+export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 
 export interface NewApplication {
   company: string;

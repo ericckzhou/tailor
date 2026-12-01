@@ -158,3 +158,56 @@ def test_application_uses_skill_edits_and_records_them(client: TestClient, home)
 def test_skill_edits_need_a_posting(client: TestClient) -> None:
     body = {**APPLICATION, "skills": {"skill.tools-cloud": ["Docker"]}}
     assert client.post("/api/applications", json=body, headers=UI).status_code == 422
+
+
+def test_tailored_application_records_its_score(client: TestClient) -> None:
+    body = {**APPLICATION, "posting": "Requirements: FastAPI and PostgreSQL"}
+    created = client.post("/api/applications", json=body, headers=UI).json()
+    assert 0 < created["coverage"] <= 1
+    listed = client.get("/api/applications").json()["applications"][0]
+    assert listed["coverage"] == created["coverage"]
+    assert listed["status"] == "applied"
+
+
+def test_update_application_status(client: TestClient) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    url = f"/api/applications/{created['id']}/status"
+    response = client.put(url, json={"status": "offer"}, headers=UI)
+    assert response.status_code == 200
+    assert response.json()["status"] == "offer"
+    assert client.get("/api/applications").json()["applications"][0]["status"] == "offer"
+
+
+@pytest.mark.parametrize("body", [{"status": "hired"}, {}, {"status": "offer", "extra": 1}])
+def test_update_application_status_validates(client: TestClient, body: dict) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    assert client.put(f"/api/applications/{created['id']}/status", json=body, headers=UI).status_code == 422
+
+
+def test_update_status_of_unknown_application_is_404(client: TestClient) -> None:
+    response = client.put("/api/applications/2026-01-01_nope_nope/status", json={"status": "offer"}, headers=UI)
+    assert response.status_code == 404
+
+
+def test_update_status_requires_ui_header(client: TestClient) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    assert client.put(f"/api/applications/{created['id']}/status", json={"status": "offer"}).status_code == 403
+
+
+def test_remove_application(client: TestClient) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    response = client.post(f"/api/applications/{created['id']}/remove", json={}, headers=UI)
+    assert response.status_code == 200
+    assert response.json() == {"removed": created["id"]}
+    assert client.get("/api/applications").json()["applications"] == []
+    assert client.get(f"/api/applications/{created['id']}/resume.pdf").status_code == 404
+
+
+def test_remove_unknown_application_is_404(client: TestClient) -> None:
+    assert client.post("/api/applications/2026-01-01_nope_nope/remove", json={}, headers=UI).status_code == 404
+
+
+def test_remove_application_requires_ui_header(client: TestClient) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    assert client.post(f"/api/applications/{created['id']}/remove", json={}).status_code == 403
+    assert len(client.get("/api/applications").json()["applications"]) == 1

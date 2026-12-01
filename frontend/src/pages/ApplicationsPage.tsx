@@ -1,32 +1,190 @@
+import { useState } from "react";
+import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
+import { APPLICATION_STATUSES, type ApplicationRecord, type ApplicationStatus } from "../api/types";
+import { coverageColor } from "../components/coverage";
+import { DateFilter } from "../components/DateFilter";
+import { FilterSelect } from "../components/FilterSelect";
 import { ErrorNotice, InfoNotice } from "../components/Notice";
 import { PageHeader, plural, Stats } from "../components/PageHeader";
 import { useLoad } from "../components/useLoad";
+import { type CustomBounds, type DatePreset, inRange, rangeFor } from "./dateFilter";
+import { inScoreBand, SCORE_BAND_LABELS, SCORE_BANDS, type ScoreBand } from "./scoreFilter";
+import { DeleteIcon } from "../components/DeleteIcon";
+
+const STATUS_LABELS: Record<ApplicationStatus, string> = {
+  applied: "Applied",
+  interviewing: "Interviewing",
+  offer: "Offer",
+  rejected: "Rejected",
+  withdrawn: "Withdrawn",
+};
+
+type StatusFilter = ApplicationStatus | "all";
+const STATUS_FILTERS: readonly StatusFilter[] = ["all", ...APPLICATION_STATUSES];
+const STATUS_FILTER_LABELS: Record<StatusFilter, string> = { all: "All statuses", ...STATUS_LABELS };
+
+function Score({ coverage }: { coverage: number | null }) {
+  if (coverage === null) return <span className="muted">—</span>;
+  const percent = Math.round(coverage * 100);
+  return (
+    <span className="score" title="Share of the posting shown on the resume that was sent">
+      <span className="score-dot" style={{ background: coverageColor(percent) }} aria-hidden="true" />
+      {percent}%
+    </span>
+  );
+}
+
+interface StatusPickerProps {
+  application: ApplicationRecord;
+  saving: boolean;
+  onChange: (status: ApplicationStatus) => void;
+}
+
+function StatusPicker({ application, saving, onChange }: StatusPickerProps) {
+  return (
+    <select
+      className={`status-select status-${application.status}`}
+      value={application.status}
+      disabled={saving}
+      aria-label={`Status of ${application.role} at ${application.company}`}
+      onChange={(e) => onChange(e.target.value as ApplicationStatus)}
+    >
+      {APPLICATION_STATUSES.map((s) => (
+        <option key={s} value={s}>
+          {STATUS_LABELS[s]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+interface DeleteControlProps {
+  application: ApplicationRecord;
+  busy: boolean;
+  onDelete: () => void;
+}
+
+/** Delete asks once, in place, before removing the application. */
+function DeleteControl({ application, busy, onDelete }: DeleteControlProps) {
+  const [confirming, setConfirming] = useState(false);
+  const what = `${application.role} at ${application.company}`;
+  if (!confirming) {
+    return (
+      <button
+        type="button"
+        className="icon-delete"
+        aria-label={`Delete ${what}`}
+        title="Delete"
+        onClick={() => setConfirming(true)}
+      >
+        <DeleteIcon />
+      </button>
+    );
+  }
+  return (
+    <span className="row delete-confirm">
+      <button type="button" className="small danger" disabled={busy} aria-label={`Confirm delete ${what}`} onClick={onDelete}>
+        Delete
+      </button>
+      <button type="button" className="small" disabled={busy} onClick={() => setConfirming(false)}>
+        Keep
+      </button>
+    </span>
+  );
+}
 
 export function ApplicationsPage() {
   const list = useLoad(api.applications);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [preset, setPreset] = useState<DatePreset>("all");
+  const [custom, setCustom] = useState<CustomBounds>({ from: "", to: "" });
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [scoreBand, setScoreBand] = useState<ScoreBand>("any");
   if (list.loading && !list.data) return <p className="loading">Loading…</p>;
   const applications = list.data?.applications ?? [];
-  const companies = new Set(applications.map((a) => a.company.trim().toLowerCase())).size;
+  const range = rangeFor(preset, custom, new Date());
+  const visible = applications.filter(
+    (a) =>
+      inRange(a.date, range) &&
+      (statusFilter === "all" || a.status === statusFilter) &&
+      inScoreBand(a.coverage, scoreBand),
+  );
+  const companies = new Set(visible.map((a) => a.company.trim().toLowerCase())).size;
+  const active = visible.filter((a) => a.status === "interviewing" || a.status === "offer").length;
+
+  async function remove(id: string) {
+    setSaving(id);
+    setSaveError(null);
+    try {
+      await api.removeApplication(id);
+      list.setData({ applications: applications.filter((a) => a.id !== id) });
+    } catch (err) {
+      setSaveError(errorMessage(err));
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function changeStatus(id: string, status: ApplicationStatus) {
+    setSaving(id);
+    setSaveError(null);
+    try {
+      const updated = await api.setApplicationStatus(id, status);
+      list.setData({ applications: applications.map((a) => (a.id === id ? updated : a)) });
+    } catch (err) {
+      setSaveError(errorMessage(err));
+    } finally {
+      setSaving(null);
+    }
+  }
+
   return (
     <section>
       <PageHeader step="Step 3 · Track" title="Applications">
         {applications.length > 0 && (
           <Stats
             items={[
-              [applications.length, plural(applications.length, "application")],
+              [visible.length, plural(visible.length, "application")],
               [companies, companies === 1 ? "company" : "companies"],
+              [active, "in progress"],
             ]}
           />
         )}
       </PageHeader>
       <ErrorNotice error={list.error} />
+      <ErrorNotice error={saveError} />
       {list.data && applications.length === 0 && (
         <div className="empty">
           <InfoNotice>No applications yet. Tailor your resume to a job and save it to start the list.</InfoNotice>
         </div>
       )}
       {applications.length > 0 && (
+        <div className="filters">
+          <DateFilter preset={preset} custom={custom} onPreset={setPreset} onCustom={setCustom} />
+          <FilterSelect
+            label="Filter by status"
+            value={statusFilter}
+            options={STATUS_FILTERS}
+            labels={STATUS_FILTER_LABELS}
+            onChange={setStatusFilter}
+          />
+          <FilterSelect
+            label="Filter by score"
+            value={scoreBand}
+            options={SCORE_BANDS}
+            labels={SCORE_BAND_LABELS}
+            onChange={setScoreBand}
+          />
+        </div>
+      )}
+      {applications.length > 0 && visible.length === 0 && (
+        <div className="empty">
+          <InfoNotice>No applications match these filters. Widen them to see more.</InfoNotice>
+        </div>
+      )}
+      {visible.length > 0 && (
         <div className="card table-card table-wrap">
           <table>
             <thead>
@@ -34,11 +192,16 @@ export function ApplicationsPage() {
                 <th>Date</th>
                 <th>Company</th>
                 <th>Role</th>
+                <th>Status</th>
+                <th>Score</th>
                 <th>Resume</th>
+                <th>
+                  <span className="visually-hidden">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
-              {applications.map((a) => (
+              {visible.map((a) => (
                 <tr key={a.id}>
                   <td className="date">{a.date}</td>
                   <td>
@@ -59,6 +222,16 @@ export function ApplicationsPage() {
                     )}
                   </td>
                   <td>
+                    <StatusPicker
+                      application={a}
+                      saving={saving === a.id}
+                      onChange={(status) => void changeStatus(a.id, status)}
+                    />
+                  </td>
+                  <td>
+                    <Score coverage={a.coverage} />
+                  </td>
+                  <td>
                     <span className="file">
                       <a href={links.applicationPdf(a.id)} download>
                         {a.pdf_filename}
@@ -68,6 +241,9 @@ export function ApplicationsPage() {
                         {a.pages !== null && ` · ${a.pages}p`}
                       </span>
                     </span>
+                  </td>
+                  <td className="actions">
+                    <DeleteControl application={a} busy={saving === a.id} onDelete={() => void remove(a.id)} />
                   </td>
                 </tr>
               ))}

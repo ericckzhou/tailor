@@ -1,4 +1,6 @@
+import type { CSSProperties } from "react";
 import type { TailorReport, TermMatch } from "../api/types";
+import { coverageColor } from "./coverage";
 
 function Terms({ terms, good }: { terms: TermMatch[]; good: boolean }) {
   if (terms.length === 0) return <span className="muted">none</span>;
@@ -67,7 +69,13 @@ export function TailorReportView({ report, baseline = null, stale = false, resco
           <p>of what the posting asks for is shown on the page.</p>
           {baseline !== null && <Baseline percent={percent} baseline={baseline} />}
         </div>
-        <meter min={0} max={100} value={percent} aria-label="Posting coverage" />
+        <meter
+          min={0}
+          max={100}
+          value={percent}
+          aria-label="Posting coverage"
+          style={{ "--meter-fill": coverageColor(percent) } as CSSProperties}
+        />
       </div>
       {stale && <p className="hint">The limits changed since this score. Rescore to update it and the PDF.</p>}
       <dl className="terms">

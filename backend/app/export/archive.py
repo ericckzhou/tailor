@@ -6,7 +6,8 @@ Layout::
         Firstname-Lastname-Resume.pdf   the file that was sent
         resume.tex                      the LaTeX it was built from
         resume.yml                      the resume content at that moment
-        application.json                company, role, link, hashes
+        application.json                company, role, link, hashes, score
+        status.json                     where the application stands (changes later)
 
 A folder is assembled in a hidden staging directory and renamed into place
 only when every file is written, so a failed export leaves nothing behind.
@@ -27,7 +28,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal, get_args
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from pypdf.errors import PyPdfError
@@ -43,6 +44,7 @@ __all__ = [
     "ApplicationNotFound",
     "ApplicationRecord",
     "ApplicationRequest",
+    "ApplicationStatus",
     "ExportDocument",
     "export_document",
 ]
@@ -50,6 +52,9 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 META_FILE = "application.json"
+STATUS_FILE = "status.json"
+REPORT_FILE = "tailoring.json"
+TRASH_DIR = ".trash"  # removed applications; hidden from the list like every dot-folder
 ATTACHMENTS = frozenset({"posting.txt", "tailoring.json", "rewordings.json", "skills.json"})
 _ID_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}_[a-z0-9-]+_[a-z0-9-]+$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -88,6 +93,12 @@ class ApplicationRequest(BaseModel):
     job_url: JobUrl = None
 
 
+ApplicationStatus = Literal["applied", "interviewing", "offer", "rejected", "withdrawn"]
+STATUSES: frozenset[str] = frozenset(get_args(ApplicationStatus))
+# Kept outside application.json, which records what was sent and is never rewritten.
+_TRACKING = frozenset({"id", "status", "status_updated"})
+
+
 class ApplicationRecord(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -103,6 +114,9 @@ class ApplicationRecord(BaseModel):
     pdf_sha256: str
     pages: int | None = None  # None for records archived before page counts were kept
     tailored: bool = False
+    coverage: float | None = None  # share of the posting shown on the page; None when not tailored
+    status: ApplicationStatus = "applied"
+    status_updated: str | None = None
 
 
 class ApplicationNotFound(LookupError):
@@ -141,6 +155,33 @@ def _yaml_bytes(resume: Resume) -> bytes:
     return buffer.getvalue().encode("utf-8")
 
 
+def _read_json(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        log.warning("ignoring unreadable %s: %s", path, exc)
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _saved_coverage(folder: Path) -> float | None:
+    """The score from the tailoring report, for records archived before the score was kept with them."""
+    coverage = (_read_json(folder / REPORT_FILE) or {}).get("coverage")
+    if isinstance(coverage, (int, float)) and not isinstance(coverage, bool) and 0 <= coverage <= 1:
+        return float(coverage)
+    return None
+
+
+def _saved_status(folder: Path) -> dict:
+    saved = _read_json(folder / STATUS_FILE) or {}
+    if saved.get("status") not in STATUSES:
+        return {}
+    updated = saved.get("updated_at")
+    return {"status": saved["status"], "status_updated": updated if isinstance(updated, str) else None}
+
+
 def _write(path: Path, data: bytes) -> None:
     with open(path, "wb") as handle:
         handle.write(data)
@@ -160,6 +201,7 @@ class ApplicationArchive:
         compiler: Compiler,
         *,
         tailored: bool = False,
+        coverage: float | None = None,
         attachments: Mapping[str, bytes] | None = None,
     ) -> ApplicationRecord:
         """Compile ``resume`` and archive it. Raises whatever ``compiler`` raises, writing nothing.
@@ -185,8 +227,9 @@ class ApplicationArchive:
             pdf_sha256=hashlib.sha256(pdf).hexdigest(),
             pages=_pages_or_none(pdf),
             tailored=tailored,
+            coverage=coverage,
         )
-        meta = json.dumps(record.model_dump(exclude={"id"}), indent=2, ensure_ascii=False) + "\n"
+        meta = json.dumps(record.model_dump(exclude=_TRACKING), indent=2, ensure_ascii=False) + "\n"
         files = {
             record.pdf_filename: pdf,
             "resume.tex": doc.tex.encode("utf-8"),
@@ -216,8 +259,38 @@ class ApplicationArchive:
         return candidate
 
     def _load(self, folder: Path) -> ApplicationRecord:
-        data = json.loads((folder / META_FILE).read_text(encoding="utf-8"))
-        return ApplicationRecord.model_validate({**data, "id": folder.name})
+        data = {k: v for k, v in json.loads((folder / META_FILE).read_text(encoding="utf-8")).items() if k not in _TRACKING}
+        if data.get("coverage") is None:
+            data["coverage"] = _saved_coverage(folder)
+        return ApplicationRecord.model_validate({**data, **_saved_status(folder), "id": folder.name})
+
+    def set_status(self, application_id: str, status: ApplicationStatus) -> ApplicationRecord:
+        """Record where the application stands. Only ``status.json`` is written."""
+        if status not in STATUSES:
+            raise ValueError(f"unknown status: {status!r}")
+        with self._lock:
+            folder = self.root / self.get(application_id).id
+            saved = {"status": status, "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            staging = folder / f".{STATUS_FILE}.tmp"
+            _write(staging, (json.dumps(saved, indent=2) + "\n").encode("utf-8"))
+            os.replace(staging, folder / STATUS_FILE)
+        return self.get(application_id)
+
+    def remove(self, application_id: str) -> None:
+        """Take an application off the list by moving its folder to ``applications/.trash``.
+
+        Nothing is erased, so a mistaken delete can be undone by moving the folder back.
+        """
+        with self._lock:
+            folder = self.root / self.get(application_id).id
+            trash = self.root / TRASH_DIR
+            trash.mkdir(exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            target, n = trash / f"{folder.name}_{stamp}", 1
+            while target.exists():
+                n += 1
+                target = trash / f"{folder.name}_{stamp}-{n}"
+            os.replace(folder, target)
 
     def list(self) -> list[ApplicationRecord]:
         if not self.root.is_dir():
