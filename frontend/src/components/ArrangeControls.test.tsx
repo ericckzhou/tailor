@@ -1,21 +1,21 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { moveTo, type Group } from "./arrange";
-import { DragHandle, useDragReorder } from "./ArrangeControls";
+import { DragHandle, HOLD_MS, useDragReorder } from "./ArrangeControls";
 
 const LIST: Group = { kind: "bullets", entryId: "e" };
 const OTHER: Group = { kind: "projects" };
 
-function Harness({ disabled = false }: { disabled?: boolean }) {
+function Harness({ disabled = false, onClick = () => {} }: { disabled?: boolean; onClick?: () => void }) {
   const [items, setItems] = useState(["a", "b", "c"]);
   const drag = useDragReorder((group, from, to) => group.kind === "bullets" && setItems((list) => moveTo(list, from, to)), disabled);
   return (
     <>
       <ul>
         {items.map((id, index) => (
-          <li key={id} data-testid={id} {...drag.item(LIST, index, id)}>
-            {id}
+          <li key={id} data-testid={id} onClick={onClick} {...drag.item(LIST, index, id)}>
+            <span data-testid={`${id}-text`}>{id}</span>
             <DragHandle label={id} disabled={disabled} {...drag.handle(LIST, index, items.length, id)} />
           </li>
         ))}
@@ -27,37 +27,86 @@ function Harness({ disabled = false }: { disabled?: boolean }) {
 
 const order = () => screen.getAllByRole("listitem").map((li) => li.dataset.testid);
 
-/** Drop ``id`` on the top half of ``target`` (jsdom boxes are all zero, so the pointer is never past the middle). */
-function dragOnto(id: string, target: HTMLElement) {
-  fireEvent.pointerDown(screen.getByRole("button", { name: `Move ${id}` }));
-  const item = screen.getByTestId(id);
-  fireEvent.dragStart(item, { dataTransfer: { setData: () => {}, effectAllowed: "" } });
-  fireEvent.dragOver(target, { clientY: 0 });
-  fireEvent.drop(target, { clientY: 0 });
-  fireEvent.dragEnd(item);
+/** jsdom has no layout: point every hit test at ``el`` (whose zero-size box puts the pointer past its middle). */
+function pointAt(el: HTMLElement) {
+  document.elementFromPoint = () => el;
 }
 
+/** Drop onto ``target``, after it (jsdom boxes are all zero, so any y past 0 is the bottom half). */
+function dropOn(target: HTMLElement) {
+  pointAt(target);
+  fireEvent.pointerMove(window, { clientX: 0, clientY: 20 });
+  fireEvent.pointerUp(window, { clientX: 0, clientY: 20 });
+}
+
+function hold(el: HTMLElement) {
+  fireEvent.pointerDown(el, { button: 0, clientX: 0, clientY: 0 });
+  act(() => {
+    vi.advanceTimersByTime(HOLD_MS);
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.runOnlyPendingTimers(); // e.g. the drag's click swallower lets go
+  vi.useRealTimers();
+});
+
 describe("useDragReorder", () => {
-  it("is draggable only while its grip is pressed", () => {
+  it("moves an item held by its text", () => {
     render(<Harness />);
-    expect(screen.getByTestId("a")).toHaveAttribute("draggable", "false");
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Move a" }));
-    expect(screen.getByTestId("a")).toHaveAttribute("draggable", "true");
-    fireEvent.pointerUp(window);
-    expect(screen.getByTestId("a")).toHaveAttribute("draggable", "false");
+    hold(screen.getByTestId("a-text"));
+    expect(screen.getByTestId("a")).toHaveAttribute("data-dragging");
+    dropOn(screen.getByTestId("b"));
+    expect(order()).toEqual(["b", "a", "c"]);
   });
 
-  it("drops an item before the one it lands on", () => {
+  it("moves an item by its grip without a hold", () => {
     render(<Harness />);
-    dragOnto("c", screen.getByTestId("a"));
-    expect(order()).toEqual(["c", "a", "b"]);
-    dragOnto("c", screen.getByTestId("b"));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Move c" }), { button: 0 });
+    dropOn(screen.getByTestId("a"));
     expect(order()).toEqual(["a", "c", "b"]);
+  });
+
+  it("treats a quick press as a click, and moving at once as text selection", () => {
+    const onClick = vi.fn();
+    render(<Harness onClick={onClick} />);
+    fireEvent.pointerDown(screen.getByTestId("a-text"), { button: 0, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(window, { clientX: 30, clientY: 0 });
+    act(() => {
+      vi.advanceTimersByTime(HOLD_MS);
+    });
+    expect(screen.getByTestId("a")).not.toHaveAttribute("data-dragging");
+    fireEvent.pointerUp(window);
+    fireEvent.click(screen.getByTestId("a-text"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("swallows the click that ends a drag", () => {
+    const onClick = vi.fn();
+    render(<Harness onClick={onClick} />);
+    hold(screen.getByTestId("a-text"));
+    dropOn(screen.getByTestId("b"));
+    fireEvent.click(screen.getByTestId("a-text"));
+    expect(onClick).not.toHaveBeenCalled();
   });
 
   it("ignores a drop on another list", () => {
     render(<Harness />);
-    dragOnto("a", screen.getByTestId("other"));
+    hold(screen.getByTestId("a-text"));
+    dropOn(screen.getByTestId("other"));
+    expect(order()).toEqual(["a", "b", "c"]);
+  });
+
+  it("cancels on Escape", () => {
+    render(<Harness />);
+    hold(screen.getByTestId("a-text"));
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByTestId("a")).not.toHaveAttribute("data-dragging");
+    dropOn(screen.getByTestId("c"));
     expect(order()).toEqual(["a", "b", "c"]);
   });
 
@@ -73,6 +122,8 @@ describe("useDragReorder", () => {
   it("does nothing while disabled", () => {
     render(<Harness disabled />);
     fireEvent.keyDown(screen.getByRole("button", { name: "Move a" }), { key: "ArrowDown" });
+    hold(screen.getByTestId("a-text"));
+    dropOn(screen.getByTestId("c"));
     expect(order()).toEqual(["a", "b", "c"]);
   });
 });

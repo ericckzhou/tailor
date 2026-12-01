@@ -493,7 +493,7 @@ export function TailoredContent(props: Props) {
         />
       ) : (
         <>
-          <p className="hint">Drag the grip beside a bullet or project to move it, or × to leave it out of this resume.</p>
+          <p className="hint">Press and hold a bullet or project title, then drag to move it, or × to leave it out of this resume.</p>
           <TailoredEntries
             entries={entries}
             entryControls={(entry, place) => (

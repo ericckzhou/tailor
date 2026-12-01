@@ -693,6 +693,7 @@ button.danger:hover:not(:disabled) { background: var(--neg-soft); }
 .entry-arrange .leave-out { position: static; align-self: center; margin-left: auto; }
 /* Where a dragged item would land, and the item being dragged. */
 [data-dragging] { opacity: 0.45; }
+.is-reordering, .is-reordering * { -webkit-user-select: none; user-select: none; cursor: grabbing !important; }
 .bullets > li[data-drop="before"], .content-entry[data-drop="before"] { box-shadow: inset 0 2px 0 var(--accent); }
 .bullets > li[data-drop="after"], .content-entry[data-drop="after"] { box-shadow: inset 0 -2px 0 var(--accent); }
 /* What isn't on the page. */

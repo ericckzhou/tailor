@@ -2,7 +2,14 @@
  * Rearranging the tailored content by hand: a grip to drag (or move with the arrow keys),
  * a button to leave an item out, and the list of what isn't on the page to put back.
  */
-import { useEffect, useState, type DragEvent, type HTMLAttributes, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import type { LeftOut } from "../api/types";
 import { groupKey, type Group } from "./arrange";
 import { Markup } from "./Markup";
@@ -10,10 +17,21 @@ import { ContentSection } from "./TailoredEntries";
 
 type Move = (group: Group, from: number, to: number) => void;
 
+/** How long an item is held before it can be moved; letting go sooner is a plain click. */
+export const HOLD_MS = 250;
+/** Moving farther than this before the hold is up selects text instead. */
+const SLOP_PX = 6;
+/** Near the top or bottom of the window a drag scrolls the page. */
+const EDGE_PX = 48;
+const SCROLL_STEP_PX = 12;
+/** Pressing these inside an item uses them, not a drag. */
+const OWN_CONTROLS = "button, select, input, textarea, a, label, [contenteditable], .bullet-reword, .ai-note";
+
 interface Dragging {
   key: string;
   id: string;
   from: number;
+  group: Group;
 }
 
 interface Over {
@@ -23,81 +41,158 @@ interface Over {
 }
 
 export interface DragReorder {
-  /** Props for an item that can be dragged within ``group``; only its grip starts a drag. */
-  item: (group: Group, index: number, id: string) => HTMLAttributes<HTMLElement> & { draggable: boolean };
-  /** Props for an item's grip. */
+  /** Props for an item that can be moved within ``group`` by pressing and holding it. */
+  item: (group: Group, index: number, id: string) => HTMLAttributes<HTMLElement>;
+  /** Props for an item's grip, which starts a drag at once. */
   handle: (group: Group, index: number, count: number, id: string) => HandleProps;
 }
 
 interface HandleProps {
-  onPointerDown: () => void;
+  onPointerDown: (event: ReactPointerEvent) => void;
   onKeyDown: (event: KeyboardEvent) => void;
 }
 
+/** The item of list ``key`` under the pointer, and which half of it. */
+function dropTarget(x: number, y: number, key: string): Over | null {
+  let el = (document.elementFromPoint?.(x, y) ?? null) as HTMLElement | null;
+  while (el && el.dataset.reorderKey !== key) el = el.parentElement;
+  if (!el) return null;
+  const box = el.getBoundingClientRect();
+  return { key, index: Number(el.dataset.reorderIndex), after: y > box.top + box.height / 2 };
+}
+
+/** The click that ends a drag shouldn't also pick the bullet. */
+function swallowNextClick() {
+  const swallow = (event: MouseEvent) => {
+    event.stopPropagation();
+    event.preventDefault();
+  };
+  window.addEventListener("click", swallow, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+}
+
 /**
- * Drag to reorder with native drag and drop. An item becomes draggable only while its grip is
- * pressed, so dragging across its text still selects it. A drop is taken only within the same list.
+ * Drag to reorder with pointer events: press and hold an item (or press its grip) and move it.
+ * A quick click stays a click, and moving straight away still selects text. A drop is taken
+ * only within the item's own list; Escape cancels.
  */
 export function useDragReorder(onMove: Move, disabled: boolean): DragReorder {
-  const [armed, setArmed] = useState<string | null>(null);
   const [dragging, setDragging] = useState<Dragging | null>(null);
   const [over, setOver] = useState<Over | null>(null);
+  const onMoveRef = useRef(onMove);
+  const gesture = useRef<(() => void) | null>(null);
 
-  // A grip pressed and let go without a drag disarms wherever the pointer is released.
   useEffect(() => {
-    if (armed === null) return;
-    const disarm = () => setArmed(null);
-    window.addEventListener("pointerup", disarm);
-    return () => window.removeEventListener("pointerup", disarm);
-  }, [armed]);
+    onMoveRef.current = onMove;
+  });
+  useEffect(() => () => gesture.current?.(), []);
 
-  const end = () => {
-    setArmed(null);
-    setDragging(null);
-    setOver(null);
+  const start = (event: ReactPointerEvent, drag: Dragging, hold: boolean) => {
+    if (disabled || event.button !== 0 || gesture.current) return;
+    event.stopPropagation(); // a bullet's drag isn't its project's
+    const origin = { x: event.clientX, y: event.clientY };
+    const pointer = { ...origin };
+    let active = false;
+    let target: Over | null = null;
+    let timer = 0;
+    let frame = 0;
+
+    const locate = () => {
+      const next = dropTarget(pointer.x, pointer.y, drag.key);
+      if (next?.index !== target?.index || next?.after !== target?.after) {
+        target = next;
+        setOver(next);
+      }
+    };
+    const scroll = () => {
+      const step = pointer.y < EDGE_PX ? -SCROLL_STEP_PX : pointer.y > window.innerHeight - EDGE_PX ? SCROLL_STEP_PX : 0;
+      if (step !== 0) {
+        window.scrollBy(0, step);
+        locate();
+      }
+      frame = requestAnimationFrame(scroll);
+    };
+    const begin = () => {
+      active = true;
+      window.getSelection()?.removeAllRanges();
+      document.documentElement.classList.add("is-reordering");
+      setDragging(drag);
+      frame = requestAnimationFrame(scroll);
+    };
+    const finish = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("touchmove", block);
+      window.removeEventListener("contextmenu", block);
+      window.removeEventListener("keydown", escape);
+      document.documentElement.classList.remove("is-reordering");
+      gesture.current = null;
+      if (active) {
+        setDragging(null);
+        setOver(null);
+      }
+    };
+    const move = (e: PointerEvent) => {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      if (!active) {
+        if (Math.hypot(pointer.x - origin.x, pointer.y - origin.y) > SLOP_PX) finish();
+        return;
+      }
+      e.preventDefault();
+      window.getSelection()?.removeAllRanges();
+      locate();
+    };
+    const up = () => {
+      const moved = active;
+      const landing = target;
+      finish();
+      if (!moved) return;
+      swallowNextClick();
+      if (!landing) return;
+      let to = landing.after ? landing.index + 1 : landing.index;
+      if (drag.from < to) to -= 1;
+      if (to !== drag.from) onMoveRef.current(drag.group, drag.from, to);
+    };
+    // Mid-drag, a finger shouldn't scroll the page or open the long-press menu.
+    const block = (e: Event) => {
+      if (active) e.preventDefault();
+    };
+    const escape = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") finish();
+    };
+
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", finish);
+    window.addEventListener("touchmove", block, { passive: false });
+    window.addEventListener("contextmenu", block);
+    window.addEventListener("keydown", escape);
+    gesture.current = finish;
+    if (hold) timer = window.setTimeout(begin, HOLD_MS);
+    else begin();
   };
-
-  const sameList = (key: string) => dragging !== null && dragging.key === key;
 
   const item: DragReorder["item"] = (group, index, id) => {
     const key = groupKey(group);
     const target = over && over.key === key && over.index === index ? over : null;
     return {
-      draggable: !disabled && armed === id,
+      "data-reorder-key": key,
+      "data-reorder-index": index,
       "data-dragging": dragging?.id === id || undefined,
       "data-drop": target ? (target.after ? "after" : "before") : undefined,
-      onDragStart: (event: DragEvent) => {
-        if (armed !== id) return;
-        event.stopPropagation(); // a bullet's drag isn't its project's
-        event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData("text/plain", id);
-        setDragging({ key, id, from: index });
+      onPointerDown: (event: ReactPointerEvent) => {
+        if ((event.target as Element).closest(OWN_CONTROLS)) return;
+        start(event, { key, id, from: index, group }, true);
       },
-      onDragOver: (event: DragEvent) => {
-        if (!sameList(key)) return; // let it reach the list it belongs to
-        event.preventDefault();
-        event.stopPropagation();
-        const box = event.currentTarget.getBoundingClientRect();
-        const after = event.clientY > box.top + box.height / 2;
-        if (!target || target.after !== after) setOver({ key, index, after });
-      },
-      onDrop: (event: DragEvent) => {
-        if (!sameList(key) || !dragging) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const box = event.currentTarget.getBoundingClientRect();
-        const after = event.clientY > box.top + box.height / 2;
-        let to = after ? index + 1 : index;
-        if (dragging.from < to) to -= 1;
-        end();
-        if (to !== dragging.from) onMove(group, dragging.from, to);
-      },
-      onDragEnd: end,
-    };
+    } as HTMLAttributes<HTMLElement>;
   };
 
   const handle: DragReorder["handle"] = (group, index, count, id) => ({
-    onPointerDown: () => !disabled && setArmed(id),
+    onPointerDown: (event) => start(event, { key: groupKey(group), id, from: index, group }, false),
     onKeyDown: (event) => {
       const to = event.key === "ArrowUp" ? index - 1 : event.key === "ArrowDown" ? index + 1 : null;
       if (to === null) return;
