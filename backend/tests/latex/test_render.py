@@ -1,6 +1,6 @@
 from app.latex.importer import import_resume
 from app.latex.normalize import normalize_tex
-from app.latex.render import PREAMBLE, render_resume
+from app.latex.render import PREAMBLE, PdfMetadata, render_resume
 
 APPROVED_AT = "2026-11-30"
 
@@ -14,6 +14,14 @@ def test_preamble_is_byte_identical_to_template_design(sample_tex: str) -> None:
     rendered = render_resume(import_resume(sample_tex, approved_at=APPROVED_AT))
     assert rendered.startswith(PREAMBLE)
     assert sample_tex.startswith(PREAMBLE)
+
+
+def test_exported_pdf_opens_at_80_percent_not_fit_page(sample_tex: str) -> None:
+    # hyperref defaults to pdfstartview=Fit, which makes viewers open the whole page (~64% in the pane).
+    resume = import_resume(sample_tex, approved_at=APPROVED_AT)
+    exported = render_resume(resume, pdf_meta=PdfMetadata(title="T", author="A"))
+    assert "pdfstartview={XYZ null null 0.80}" in exported
+    assert "pdfstartview" not in render_resume(resume)  # reproduction output stays byte-identical
 
 
 def test_import_render_import_is_lossless(sample_tex: str) -> None:

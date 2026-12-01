@@ -65,8 +65,13 @@ def _pdf_string(text: str) -> str:
     return "".join(_PDF_STRING_ESCAPES.get(ch, ch) for ch in _WHITESPACE.sub(" ", text).strip())
 
 
+# hyperref defaults to pdfstartview=Fit, so viewers open the whole page shrunk to the pane.
+_START_VIEW = "pdfstartview={XYZ null null 0.80}"  # open at 80% zoom instead
+
+
 def _hypersetup(meta: PdfMetadata) -> str:
-    return f"\\hypersetup{{pdftitle={{{_pdf_string(meta.title)}}}, pdfauthor={{{_pdf_string(meta.author)}}}}}\n"
+    title, author = _pdf_string(meta.title), _pdf_string(meta.author)
+    return f"\\hypersetup{{pdftitle={{{title}}}, pdfauthor={{{author}}}, {_START_VIEW}}}\n"
 
 
 def _tex(markup: str) -> str:
