@@ -271,11 +271,13 @@ def _years_match(asked: YearsAsked, resume: Resume, lexicon: Lexicon, today: dat
     """The page's experience entries that count toward ``asked``, and how many years they cover.
 
     Years with a technology count only the jobs whose bullets on the page name it.
+    Jobs whose dates aren't known to the month can't be counted, so they aren't evidence.
     """
     entries = [
         e
         for e in resume.experience
-        if asked.term is None or any(asked.term in lexicon.find(markup_to_plain(b.variants[0].text)) for b in e.bullets)
+        if e.dates is not None
+        and (asked.term is None or any(asked.term in lexicon.find(markup_to_plain(b.variants[0].text)) for b in e.bullets))
     ]
     return YearsMatch(
         years=asked.years,

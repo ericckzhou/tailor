@@ -1,23 +1,12 @@
 import { useState } from "react";
 import { errorMessage } from "../api/client";
-import type { BankEntry, DateRange } from "../api/types";
+import type { BankEntry } from "../api/types";
 import { BulletEditor, type BulletActions } from "./BulletEditor";
+import { formatDates } from "./DatesFields";
 import { EntryForm, type EntrySubmission } from "./EntryForm";
 import { Markup } from "./Markup";
 import { ErrorNotice } from "./Notice";
 import { plural } from "./PageHeader";
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function month(value: string): string {
-  if (value === "present") return "Present";
-  const [year, m] = value.split("-");
-  return `${MONTHS[Number(m) - 1] ?? m} ${year}`;
-}
-
-export function formatDates(dates: DateRange): string {
-  return `${month(dates.start)} – ${month(dates.end)}`;
-}
 
 export interface EntryActions {
   bullets: BulletActions;
@@ -35,7 +24,7 @@ function Heading({ entry }: { entry: BankEntry }) {
       <p className="entry-meta">
         {entry.org && <span className="entry-org">{entry.org}</span>}
         {entry.location && <span>{entry.location}</span>}
-        <span>{formatDates(entry.dates)}</span>
+        {formatDates(entry) && <span>{formatDates(entry)}</span>}
         {entry.url && (
           <a href={entry.url} target="_blank" rel="noreferrer noopener">
             link

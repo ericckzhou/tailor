@@ -52,7 +52,7 @@ def _resume(*bullets: Bullet) -> Resume:
 
 def test_minimal_resume_is_valid() -> None:
     resume = _resume()
-    assert resume.schema_version == 1
+    assert resume.schema_version == 2
     assert resume.sections.experience == "Experience"
 
 

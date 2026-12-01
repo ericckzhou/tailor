@@ -530,3 +530,21 @@ button.danger:hover:not(:disabled) { background: var(--neg-soft); }
 }
 .skill-lines { margin: 10px 0 0; padding-left: 18px; }
 .skill-lines > li + li { margin-top: 4px; }
+
+/* Education, custom sections and section order (printed as written, never tailored) */
+.optional-note { font-weight: 400; color: var(--faint); }
+.plain-lines { margin: 8px 0 0; padding-left: 18px; font-size: 13.5px; display: grid; gap: 2px; }
+.custom-entry { border: 1px solid var(--line); border-radius: 10px; padding: 4px 14px 14px; margin: 14px 0 0; min-width: 0; }
+.custom-entry legend { padding: 0 6px; font-size: 13px; color: var(--muted); }
+.custom-entry-view + .custom-entry-view { margin-top: 10px; }
+.section-order { margin: 4px 0 0; padding-left: 22px; display: grid; gap: 6px; max-width: 420px; }
+.section-order li { display: flex; align-items: center; gap: 8px; }
+.section-order li span { flex: 1; min-width: 0; }
+
+/* ---------- settings ---------- */
+
+.settings-card { max-width: 640px; }
+.settings-days { display: flex; align-items: center; gap: 10px; margin: 12px 0 0 23px; }
+.settings-days input:not([type="checkbox"]) { width: 90px; }
+.settings-days input:disabled { opacity: 0.55; cursor: not-allowed; }
+.field-error { margin: 6px 0 0 23px; font-size: 12.5px; color: var(--neg); }

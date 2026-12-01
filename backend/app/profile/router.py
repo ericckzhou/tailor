@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.export.naming import pdf_filename
 from app.latex.importer import TexImportError, import_resume
 from app.latex.render import render_resume
-from app.models.experience import experience_months, months_to_years
+from app.models.experience import experience_months, months_to_years, undated
 from app.models.resume import Resume
 from app.profile.editing import bank_view
 from app.profile.store import ProfileStore, profile_version
@@ -44,6 +44,8 @@ def _summary(resume: Resume) -> dict:
         },
         # Work experience read from the Experience dates; overlapping jobs count once.
         "experience_years": months_to_years(experience_months(resume.experience)),
+        # Jobs whose dates aren't known to the month, so they are not in experience_years.
+        "experience_undated": undated(resume.experience),
     }
 
 

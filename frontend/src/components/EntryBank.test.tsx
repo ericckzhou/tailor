@@ -5,7 +5,7 @@ import type { BankChange, BulletResult } from "../api/types";
 import { bank, bullet, VERSION } from "../test/fixtures";
 import { mockApi } from "../test/mockApi";
 import { EntryBank } from "./EntryBank";
-import { formatDates } from "./EntryCard";
+import { formatRange as formatDates } from "./DatesFields";
 import { splitBullets, splitList } from "./EntryForm";
 
 const NEW_TEXT = "Built a FastAPI cache, cutting report time by 35%.";
@@ -22,6 +22,7 @@ function withVariant(): BulletResult {
 }
 
 const withProject: BankChange = {
+  ...bank,
   profile_version: NEXT_VERSION,
   created_id: "proj.tracker",
   skills: bank.skills,
@@ -36,6 +37,7 @@ const withProject: BankChange = {
       url: "https://example.com",
       tech: ["Python", "Redis"],
       dates: { start: "2026-01", end: "present" },
+      dates_text: null,
       bullets: [{ ...bullet, id: "b.tracker.1", text: "Built a Redis cache." }],
     },
   ],
@@ -124,7 +126,7 @@ describe("EntryBank", () => {
     const form = screen.getByRole("form", { name: "New project" });
     await user.type(within(form).getByLabelText("Project name"), "Tracker");
     await user.type(within(form).getByLabelText("Technologies (comma separated)"), "Python, Redis");
-    await user.type(within(form).getByLabelText("Start"), "2026-01");
+    await user.type(within(form).getByLabelText(/^Start/), "2026-01");
     await user.click(within(form).getByLabelText("Still ongoing"));
     await user.type(within(form).getByLabelText("Bullets (one per line)"), "- Built a Redis cache.");
     await user.click(within(form).getByRole("button", { name: "Add project" }));
@@ -137,6 +139,7 @@ describe("EntryBank", () => {
       tech: ["Python", "Redis"],
       start: "2026-01",
       end: "present",
+      dates_text: null,
       bullets: ["Built a Redis cache."],
       profile_version: VERSION,
     });
@@ -145,6 +148,7 @@ describe("EntryBank", () => {
 
   it("adds a bullet and removes an entry after confirming", async () => {
     const afterBullet: BankChange = {
+  ...bank,
       profile_version: NEXT_VERSION,
       created_id: "b.acme.2",
       skills: bank.skills,
@@ -214,6 +218,7 @@ describe("EntryBank", () => {
       location: "Toronto, ON",
       start: "2024-05",
       end: "present",
+      dates_text: null,
       profile_version: VERSION,
     });
   });

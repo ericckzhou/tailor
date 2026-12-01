@@ -14,7 +14,8 @@ from fastapi import APIRouter, HTTPException, Path, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.lexicon import Lexicon, default_lexicon
-from app.models.resume import ID_PATTERN, Bullet, Experience, Resume
+from app.latex.render import section_order
+from app.models.resume import ID_PATTERN, Bullet, CustomSection, Education, Experience, Resume, custom_ref
 from app.profile.store import ProfileConflict, ProfileMissing, ProfileStore, profile_version
 from app.profile.variants import (
     MAX_WORDING_CHARS,
@@ -93,7 +94,8 @@ def bullet_view(bullet: Bullet, lexicon: Lexicon) -> dict:
 def _entry_view(entry, lexicon: Lexicon) -> dict:
     common = {
         "id": entry.id,
-        "dates": entry.dates.model_dump(mode="json"),
+        "dates": entry.dates.model_dump(mode="json") if entry.dates else None,
+        "dates_text": entry.dates_text,
         "bullets": [bullet_view(b, lexicon) for b in entry.bullets],
     }
     if isinstance(entry, Experience):
@@ -103,12 +105,49 @@ def _entry_view(entry, lexicon: Lexicon) -> dict:
             "location": None, "url": entry.url, "tech": list(entry.tech)}
 
 
+def _dates_view(entry) -> dict:
+    return {"dates": entry.dates.model_dump(mode="json") if entry.dates else None, "dates_text": entry.dates_text}
+
+
+def _education_view(entry: Education) -> dict:
+    return {"id": entry.id, "school": entry.school, "degree": entry.degree, "location": entry.location,
+            **_dates_view(entry), "details": list(entry.details)}
+
+
+def _custom_view(section: CustomSection) -> dict:
+    entries = [
+        {"id": e.id, "heading": e.heading, "subheading": e.subheading, "location": e.location,
+         **_dates_view(e), "lines": list(e.lines)}
+        for e in section.entries
+    ]
+    return {"id": section.id, "title": section.title, "entries": entries}
+
+
+def _section_list(resume: Resume) -> list[dict]:
+    """Every section in display order, with its title: what the order editor shows."""
+    custom = {custom_ref(s.id): s.title for s in resume.custom}
+    return [
+        {"ref": ref, "title": custom.get(ref) or getattr(resume.sections, ref), "custom": ref in custom}
+        for ref in section_order(resume)
+    ]
+
+
 def bank_view(resume: Resume) -> dict:
-    """Every experience and project with its bullets, and the skills: the bank tailoring picks from."""
+    """Every experience and project with its bullets, and the skills: the bank tailoring picks from.
+
+    Education and custom sections ride along for editing; tailoring never picks from them.
+    """
     lexicon = default_lexicon()
     entries = [_entry_view(e, lexicon) for e in (*resume.experience, *resume.projects)]
     skills = [{"id": c.id, "label": c.label, "items": list(c.items)} for c in resume.skills]
-    return {"profile_version": profile_version(resume), "entries": entries, "skills": skills}
+    return {
+        "profile_version": profile_version(resume),
+        "entries": entries,
+        "skills": skills,
+        "education": [_education_view(e) for e in resume.education],
+        "custom": [_custom_view(s) for s in resume.custom],
+        "sections": _section_list(resume),
+    }
 
 
 def _store(request: Request) -> ProfileStore:

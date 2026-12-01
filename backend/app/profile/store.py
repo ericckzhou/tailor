@@ -22,7 +22,7 @@ from pathlib import Path
 
 from ruamel.yaml import YAML
 
-from app.models.resume import Resume
+from app.models.resume import SCHEMA_VERSION, Resume
 
 __all__ = ["ProfileConflict", "ProfileCorruptError", "ProfileMissing", "ProfileStore", "profile_version"]
 
@@ -91,7 +91,22 @@ class ProfileStore:
         buffer = io.StringIO()
         _yaml().dump(resume.model_dump(mode="json"), buffer)
         with self._lock:
+            self._backup_older_schema()
             _atomic_write(self.resume_path, buffer.getvalue().encode("utf-8"))
+
+    def _backup_older_schema(self) -> None:
+        """Before an older-schema profile is first overwritten, keep a copy of it."""
+        if not self.resume_path.is_file():
+            return
+        raw = self.resume_path.read_bytes()
+        try:
+            version = (_yaml().load(raw.decode("utf-8")) or {}).get("schema_version")
+        except Exception:  # unreadable: load() reports it; nothing to back up here
+            return
+        if isinstance(version, int) and version < SCHEMA_VERSION:
+            backup = self.resume_path.with_name(f"resume.v{version}.yml.bak")
+            if not backup.exists():
+                _atomic_write(backup, raw)
 
     def load_source(self) -> str | None:
         if not self.source_path.is_file():

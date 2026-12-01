@@ -47,9 +47,14 @@ export interface DateRange {
   end: string; // YYYY-MM or "present"
 }
 
+/** Month dates when known (null otherwise) and the dates exactly as written, e.g. "Summer 2023". */
+export interface EntryDates {
+  dates: DateRange | null;
+  dates_text: string | null;
+}
+
 /** An experience or project in the bank, with every bullet and its wordings. */
-export interface BankEntry extends Entry<BulletView> {
-  dates: DateRange;
+export interface BankEntry extends Entry<BulletView>, EntryDates {
   location: string | null;
   url: string | null;
   tech: string[];
@@ -69,26 +74,62 @@ export interface SkillCategoryInput {
   items: string[];
 }
 
+export interface EducationView extends EntryDates {
+  id: string;
+  school: string;
+  degree: string;
+  location: string | null;
+  /** GPA, coursework, honours: printed as written, never tailored. */
+  details: string[];
+}
+
+/** An entry of a custom section (Leadership, Awards...): printed as written, never tailored. */
+export interface CustomEntryView extends EntryDates {
+  id: string;
+  heading: string | null;
+  subheading: string | null;
+  location: string | null;
+  lines: string[];
+}
+
+export interface CustomSectionView {
+  id: string;
+  title: string;
+  entries: CustomEntryView[];
+}
+
+/** A section in printing order: a built-in one ("education"...) or "custom:<id>". */
+export interface SectionSlot {
+  ref: string;
+  title: string;
+  custom: boolean;
+}
+
 export interface BulletsResponse {
   profile_version: string;
   entries: BankEntry[];
   skills: SkillCategory[];
+  education: EducationView[];
+  custom: CustomSectionView[];
+  sections: SectionSlot[];
 }
 
 export interface BankChange extends BulletsResponse {
   created_id?: string;
 }
 
-interface Dated {
-  start: string;
-  end: string;
+/** Month dates (both or neither) and/or the dates as written. */
+export interface Dated {
+  start: string | null;
+  end: string | null;
+  dates_text: string | null;
 }
 
 /** A job's heading: what an edit can change without touching its bullets. */
 export interface ExperienceHeading extends Dated {
   title: string;
   company: string;
-  location: string;
+  location: string | null;
 }
 
 export interface ProjectHeading extends Dated {
@@ -103,6 +144,22 @@ export interface NewExperience extends ExperienceHeading {
 
 export interface NewProject extends ProjectHeading {
   bullets: string[];
+}
+
+export interface EducationInput extends Dated {
+  school: string;
+  degree: string;
+  location: string | null;
+  details: string[];
+}
+
+/** ``id`` is null for a new entry. */
+export interface CustomEntryInput extends Dated {
+  id: string | null;
+  heading: string | null;
+  subheading: string | null;
+  location: string | null;
+  lines: string[];
 }
 
 export interface BulletResult {
@@ -122,6 +179,8 @@ export interface ProfileSummary {
   counts: { experience: number; projects: number; bullets: number; skill_categories: number };
   /** Years of work experience read from the Experience dates; overlapping jobs count once. */
   experience_years: number;
+  /** Jobs whose dates aren't known to the month, so they aren't in experience_years. */
+  experience_undated: number;
 }
 
 export type ProfileStatus =

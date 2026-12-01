@@ -36,6 +36,7 @@ describe("Skills in the bank", () => {
 
   it("edits, reorders, removes and adds categories, then saves", async () => {
     const saved: BankChange = {
+  ...bank,
       profile_version: NEXT_VERSION,
       entries: bank.entries,
       skills: [

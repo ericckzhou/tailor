@@ -8,6 +8,13 @@ import { ErrorNotice } from "../components/Notice";
 import { PageHeader, plural, Stats } from "../components/PageHeader";
 import { useLoad } from "../components/useLoad";
 
+/** "years of experience", noting jobs without month dates, which can't be counted. */
+function yearsLabel(summary: ProfileSummary): string {
+  const label = `${plural(summary.experience_years, "year")} of experience`;
+  const undated = summary.experience_undated;
+  return undated > 0 ? `${label} (${undated} ${plural(undated, "job")} without month dates not counted)` : label;
+}
+
 function Counts({ summary }: { summary: ProfileSummary }) {
   const { experience, projects, bullets, skill_categories } = summary.counts;
   return (
@@ -17,7 +24,7 @@ function Counts({ summary }: { summary: ProfileSummary }) {
         [projects, plural(projects, "project")],
         [bullets, plural(bullets, "bullet")],
         [skill_categories, plural(skill_categories, "skill group")],
-        [summary.experience_years, `${plural(summary.experience_years, "year")} of experience`],
+        [summary.experience_years, yearsLabel(summary)],
       ]}
     />
   );

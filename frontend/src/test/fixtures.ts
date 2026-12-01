@@ -32,12 +32,21 @@ export const bank: BulletsResponse = {
       url: null,
       tech: [],
       dates: { start: "2024-05", end: "present" },
+      dates_text: null,
       bullets: [bullet],
     },
   ],
   skills: [
     { id: "skill.languages", label: "Languages", items: ["Python", "C#"] },
     { id: "skill.tools", label: "Tools", items: ["Docker", "Git"] },
+  ],
+  education: [],
+  custom: [],
+  sections: [
+    { ref: "education", title: "Education", custom: false },
+    { ref: "experience", title: "Experience", custom: false },
+    { ref: "projects", title: "Projects", custom: false },
+    { ref: "skills", title: "Technical Skills", custom: false },
   ],
 };
 

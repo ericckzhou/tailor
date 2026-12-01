@@ -101,3 +101,79 @@ def test_errors(client: TestClient) -> None:
     assert blank.status_code == 422
     missing = client.post("/api/profile/entries/proj.none/remove", json={"profile_version": v}, headers=UI)
     assert missing.status_code == 404
+
+
+# -- schema 2: optional location, dates as written, education, custom sections ----
+def test_experience_without_location_or_month_dates(client: TestClient) -> None:
+    body = {"profile_version": version(client), "title": "Volunteer", "company": "Food Bank",
+            "dates_text": "Summers 2019-2021", "bullets": []}
+    created = client.post("/api/profile/entries/experience", json=body, headers=UI)
+    assert created.status_code == 201, created.text
+    entry = next(e for e in created.json()["entries"] if e["id"] == created.json()["created_id"])
+    assert entry["location"] is None and entry["dates"] is None and entry["dates_text"] == "Summers 2019-2021"
+    assert client.get("/api/profile").json()["summary"]["experience_undated"] == 1
+
+
+def test_half_a_date_range_is_refused(client: TestClient) -> None:
+    body = {"profile_version": version(client), "title": "T", "company": "C", "start": "2020-01", "bullets": []}
+    response = client.post("/api/profile/entries/experience", json=body, headers=UI)
+    assert response.status_code == 422 and "both a start and an end" in response.text
+
+
+def test_education_crud(client: TestClient) -> None:
+    body = {"profile_version": version(client), "school": "Night School", "degree": "Certificate",
+            "details": ["GPA: 4.0"]}
+    created = client.post("/api/profile/entries/education", json=body, headers=UI)
+    assert created.status_code == 201, created.text
+    edu_id = created.json()["created_id"]
+    edu = next(e for e in created.json()["education"] if e["id"] == edu_id)
+    assert edu["details"] == ["GPA: 4.0"] and edu["location"] is None
+
+    edited = client.put(f"/api/profile/entries/education/{edu_id}",
+                        json={**body, "profile_version": version(client), "degree": "Diploma"}, headers=UI)
+    assert next(e for e in edited.json()["education"] if e["id"] == edu_id)["degree"] == "Diploma"
+
+    removed = client.post(f"/api/profile/entries/{edu_id}/remove",
+                          json={"profile_version": version(client)}, headers=UI)
+    assert all(e["id"] != edu_id for e in removed.json()["education"])
+
+
+def test_custom_section_crud_and_order(client: TestClient) -> None:
+    created = client.post("/api/profile/sections/custom",
+                          json={"profile_version": version(client), "title": "Leadership"}, headers=UI)
+    assert created.status_code == 201, created.text
+    section_id = created.json()["created_id"]
+    assert created.json()["sections"][-1] == {"ref": f"custom:{section_id}", "title": "Leadership", "custom": True}
+
+    entries = [{"heading": "Club president", "subheading": "Robotics Club", "dates_text": "2022",
+                "lines": ["Ran weekly builds"]}]
+    edited = client.put(f"/api/profile/sections/custom/{section_id}",
+                        json={"profile_version": version(client), "title": "Leadership", "entries": entries},
+                        headers=UI)
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["custom"][0]["entries"][0]["lines"] == ["Ran weekly builds"]
+    assert "Robotics Club" in client.get("/api/profile/rendered.tex").text
+
+    order = [f"custom:{section_id}", "education", "experience", "projects", "skills"]
+    reordered = client.put("/api/profile/sections/order",
+                           json={"profile_version": version(client), "order": order}, headers=UI)
+    assert [s["ref"] for s in reordered.json()["sections"]] == order
+    bad = client.put("/api/profile/sections/order",
+                     json={"profile_version": version(client), "order": ["education"]}, headers=UI)
+    assert bad.status_code == 422
+
+    removed = client.post(f"/api/profile/sections/custom/{section_id}/remove",
+                          json={"profile_version": version(client)}, headers=UI)
+    assert removed.json()["custom"] == []
+
+
+def test_custom_section_edit_with_stale_version_is_refused(client: TestClient) -> None:
+    created = client.post("/api/profile/sections/custom",
+                          json={"profile_version": version(client), "title": "Awards"}, headers=UI)
+    stale = created.json()["profile_version"]
+    client.put("/api/profile/sections/order", headers=UI, json={
+        "profile_version": stale,
+        "order": [s["ref"] for s in reversed(created.json()["sections"])]})
+    response = client.put(f"/api/profile/sections/custom/{created.json()['created_id']}", headers=UI,
+                          json={"profile_version": stale, "title": "Awards", "entries": []})
+    assert response.status_code == 409

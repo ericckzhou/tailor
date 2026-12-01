@@ -14,7 +14,10 @@ from pathlib import Path
 
 from app.models.resume import (
     DEFAULT_SECTION_ORDER,
+    CUSTOM_PREFIX,
     Bullet,
+    CustomEntry,
+    CustomSection,
     DateRange,
     Education,
     Experience,
@@ -91,13 +94,24 @@ def _month(value: str) -> str:
     return f"{_MONTHS[int(month) - 1]} {year}"
 
 
-def _dates(dates: DateRange) -> str:
+def _date_range(dates: DateRange) -> str:
     end = "Present" if dates.end == "present" else _month(dates.end)
     return f"{_month(dates.start)} -- {end}"
 
 
+def _dates(entry: Education | Experience | Project | CustomEntry) -> str:
+    """The dates as written when kept that way, else the range, else nothing."""
+    if entry.dates_text:
+        return _tex(entry.dates_text)
+    return _date_range(entry.dates) if entry.dates else ""
+
+
+def _opt(markup: str | None) -> str:
+    return _tex(markup) if markup else ""
+
+
 def _header(header: Header) -> str:
-    parts = [_tex(header.location)]
+    parts = [_tex(header.location)] if header.location else []
     if header.phone:
         parts.append(_tex(header.phone))
     email = _url(header.email)
@@ -112,30 +126,31 @@ def _header(header: Header) -> str:
     )
 
 
-def _items(bullets: tuple[Bullet, ...]) -> list[str]:
-    live = [b for b in bullets if not b.retired]
-    if not live:
+def _item_list(texts: list[str]) -> list[str]:
+    if not texts:
         return []
-    lines = ["    \\resumeItemListStart"]
-    lines += [f"      \\resumeItem{{{_tex(b.variants[0].text)}}}" for b in live]
-    lines.append("    \\resumeItemListEnd")
-    return lines
+    items = [f"      \\resumeItem{{{_tex(t)}}}" for t in texts]
+    return ["    \\resumeItemListStart", *items, "    \\resumeItemListEnd"]
+
+
+def _items(bullets: tuple[Bullet, ...]) -> list[str]:
+    return _item_list([b.variants[0].text for b in bullets if not b.retired])
 
 
 def _education(entry: Education) -> list[str]:
     return [
         "  \\resumeSubheading",
-        f"    {{{_tex(entry.school)}}}{{{_tex(entry.location)}}}",
-        f"    {{{_tex(entry.degree)}}}{{{_dates(entry.dates)}}}",
-        "    \\par\\vspace{5pt}",
+        f"    {{{_tex(entry.school)}}}{{{_opt(entry.location)}}}",
+        f"    {{{_tex(entry.degree)}}}{{{_dates(entry)}}}",
+        *(_item_list(list(entry.details)) or ["    \\par\\vspace{5pt}"]),
     ]
 
 
 def _experience(entry: Experience) -> list[str]:
     return [
         "  \\resumeSubheading",
-        f"    {{{_tex(entry.title)}}}{{{_dates(entry.dates)}}}",
-        f"    {{{_tex(entry.company)}}}{{{_tex(entry.location)}}}",
+        f"    {{{_tex(entry.title)}}}{{{_dates(entry)}}}",
+        f"    {{{_tex(entry.company)}}}{{{_opt(entry.location)}}}",
         *_items(entry.bullets),
     ]
 
@@ -149,9 +164,24 @@ def _project(entry: Project) -> list[str]:
         heading += f" $|$ \\emph{{{', '.join(_tex(t) for t in entry.tech)}}}"
     return [
         "  \\resumeProjectHeading",
-        f"    {{{heading}}}{{{_dates(entry.dates)}}}",
+        f"    {{{heading}}}{{{_dates(entry)}}}",
         *_items(entry.bullets),
     ]
+
+
+def _custom_entry(entry: CustomEntry) -> list[str]:
+    """Jake's layout: a two-line heading when there is a second line, else a one-line one."""
+    if entry.heading is None:
+        heading = ["  \\item"]  # lines only: an unlabelled item holding the list
+    elif entry.subheading or entry.location:
+        heading = [
+            "  \\resumeSubheading",
+            f"    {{{_tex(entry.heading)}}}{{{_dates(entry)}}}",
+            f"    {{{_opt(entry.subheading)}}}{{{_opt(entry.location)}}}",
+        ]
+    else:
+        heading = ["  \\resumeProjectHeading", f"    {{\\textbf{{{_tex(entry.heading)}}}}}{{{_dates(entry)}}}"]
+    return [*heading, *_item_list(list(entry.lines))]
 
 
 def _subheading_list(lines: list[str]) -> list[str]:
@@ -169,7 +199,9 @@ def _skills(categories: tuple[SkillCategory, ...]) -> list[str]:
     ]
 
 
-def _section_body(resume: Resume, key: SectionKey) -> list[str]:
+def _section_body(resume: Resume, key: SectionKey | CustomSection) -> list[str]:
+    if isinstance(key, CustomSection):
+        return _subheading_list([line for e in key.entries for line in _custom_entry(e)])
     if key == "education":
         return _subheading_list([line for e in resume.education for line in _education(e)])
     if key == "experience":
@@ -179,10 +211,24 @@ def _section_body(resume: Resume, key: SectionKey) -> list[str]:
     return _skills(resume.skills)
 
 
-def _section_order(resume: Resume) -> tuple[SectionKey, ...]:
-    """The imported order, plus any section that gained content since."""
+def section_order(resume: Resume) -> tuple[str, ...]:
+    """The stored order, plus any built-in section missing from it (they render last)."""
     missing = tuple(k for k in DEFAULT_SECTION_ORDER if k not in resume.section_order)
     return (*resume.section_order, *missing)
+
+
+def _sections(resume: Resume) -> list[tuple[str, SectionKey | CustomSection]]:
+    """(title, section) for every non-empty section, in order."""
+    custom = {s.id: s for s in resume.custom}
+    out: list[tuple[str, SectionKey | CustomSection]] = []
+    for ref in section_order(resume):
+        if ref.startswith(CUSTOM_PREFIX):
+            section = custom[ref.removeprefix(CUSTOM_PREFIX)]
+            if section.entries:
+                out.append((section.title, section))
+        elif getattr(resume, ref):
+            out.append((getattr(resume.sections, ref), ref))
+    return out
 
 
 def _preamble(meta: PdfMetadata | None) -> str:
@@ -198,10 +244,7 @@ def render_resume(resume: Resume, *, pdf_meta: PdfMetadata | None = None) -> str
     verification compares against the imported source.
     """
     chunks = [_preamble(pdf_meta), "\n", _header(resume.header)]
-    for key in _section_order(resume):
-        if not getattr(resume, key):
-            continue
-        title = getattr(resume.sections, key)
+    for title, key in _sections(resume):
         chunks.append(f"\n%-----------{title.upper()}-----------\n")
         chunks.append(f"\\section{{{_tex(title)}}}\n")
         chunks.append("\n".join(_section_body(resume, key)) + "\n")

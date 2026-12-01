@@ -153,8 +153,15 @@ def _bullets(slug: str, texts: Sequence[str], on: date, lexicon: Lexicon) -> tup
 
 
 # -- placement ----------------------------------------------------------------
-def _recency(dates: DateRange) -> tuple[str, str]:
+def _recency(dates: DateRange | None) -> tuple[str, str]:
+    """Sort key, most recent first; entries without month dates go last."""
+    if dates is None:
+        return ("", "")
     return ("9999-99" if dates.end == "present" else dates.end, dates.start)
+
+
+def _optional(value: str | None, label: str) -> str | None:
+    return _field(value, label) if value and value.strip() else None
 
 
 def _insert_by_date(entries: tuple[Entry, ...], new: Entry) -> tuple[Entry, ...]:
@@ -174,11 +181,12 @@ def add_experience(
     *,
     title: str,
     company: str,
-    location: str,
-    dates: DateRange,
+    location: str | None,
+    dates: DateRange | None,
     bullets: Sequence[str],
     on: date,
     lexicon: Lexicon,
+    dates_text: str | None = None,
 ) -> tuple[Resume, str]:
     company_text = _field(company, "company")
     slug = _entry_slug(resume, company_text)
@@ -186,8 +194,9 @@ def add_experience(
         id=f"exp.{slug}",
         title=_field(title, "title"),
         company=company_text,
-        location=_field(location, "location"),
+        location=_optional(location, "location"),
         dates=dates,
+        dates_text=_optional(dates_text, "dates"),
         bullets=_bullets(slug, bullets, on, lexicon),
     )
     updated = resume.model_copy(update={"experience": _insert_by_date(resume.experience, entry)})
@@ -200,10 +209,11 @@ def add_project(
     name: str,
     url: str | None,
     tech: Sequence[str],
-    dates: DateRange,
+    dates: DateRange | None,
     bullets: Sequence[str],
     on: date,
     lexicon: Lexicon,
+    dates_text: str | None = None,
 ) -> tuple[Resume, str]:
     name_text = _field(name, "project name")
     slug = _entry_slug(resume, name_text)
@@ -213,6 +223,7 @@ def add_project(
         url=_url(url),
         tech=_tech(tech),
         dates=dates,
+        dates_text=_optional(dates_text, "dates"),
         bullets=_bullets(slug, bullets, on, lexicon),
     )
     updated = resume.model_copy(update={"projects": _insert_by_date(resume.projects, entry)})
@@ -269,7 +280,7 @@ def remove_bullet(resume: Resume, bullet_id: str) -> Resume:
 
 def _replace_heading(resume: Resume, entry: Entry, updated: Entry) -> Resume:
     """Swap in ``updated``; if its dates changed, move it to its place by date."""
-    if updated.dates == entry.dates:
+    if _recency(updated.dates) == _recency(entry.dates):
         return _replace_entry(resume, updated)
     field = "experience" if isinstance(entry, Experience) else "projects"
     others = tuple(e for e in getattr(resume, field) if e.id != entry.id)
@@ -277,7 +288,8 @@ def _replace_heading(resume: Resume, entry: Entry, updated: Entry) -> Resume:
 
 
 def update_experience(
-    resume: Resume, entry_id: str, *, title: str, company: str, location: str, dates: DateRange
+    resume: Resume, entry_id: str, *, title: str, company: str, location: str | None, dates: DateRange | None,
+    dates_text: str | None = None,
 ) -> Resume:
     """Change a job's heading; its id and bullets stay as they are."""
     entry = _find_entry(resume, entry_id)
@@ -285,20 +297,23 @@ def update_experience(
         raise EntryNotFound(entry_id)
     updated = entry.model_copy(
         update={"title": _field(title, "title"), "company": _field(company, "company"),
-                "location": _field(location, "location"), "dates": dates}
+                "location": _optional(location, "location"), "dates": dates,
+                "dates_text": _optional(dates_text, "dates")}
     )
     return _replace_heading(resume, entry, updated)
 
 
 def update_project(
-    resume: Resume, entry_id: str, *, name: str, url: str | None, tech: Sequence[str], dates: DateRange
+    resume: Resume, entry_id: str, *, name: str, url: str | None, tech: Sequence[str], dates: DateRange | None,
+    dates_text: str | None = None,
 ) -> Resume:
     """Change a project's heading; its id and bullets stay as they are."""
     entry = _find_entry(resume, entry_id)
     if not isinstance(entry, Project):
         raise EntryNotFound(entry_id)
     updated = entry.model_copy(
-        update={"name": _field(name, "project name"), "url": _url(url), "tech": _tech(tech), "dates": dates}
+        update={"name": _field(name, "project name"), "url": _url(url), "tech": _tech(tech), "dates": dates,
+                "dates_text": _optional(dates_text, "dates")}
     )
     return _replace_heading(resume, entry, updated)
 

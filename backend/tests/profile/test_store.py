@@ -28,7 +28,7 @@ def test_yaml_is_human_readable(home: Path, sample_tex: str) -> None:
     store.save(_resume(sample_tex))
     text = store.resume_path.read_text(encoding="utf-8")
     assert "Cut report generation time by **35%**" in text
-    assert "schema_version: 1" in text
+    assert "schema_version: 2" in text
 
 
 def test_source_round_trip(home: Path, sample_tex: str) -> None:

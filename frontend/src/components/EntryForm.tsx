@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import type { BankEntry, NewExperience, NewProject } from "../api/types";
+import { DatesFields, datesPayload, datesReady, initialDates } from "./DatesFields";
 import { ErrorNotice } from "./Notice";
 
 export type EntryKind = "experience" | "project";
@@ -36,28 +37,26 @@ export function EntryForm({ kind, initial, onSubmit, onCancel }: Props) {
   const [location, setLocation] = useState(initial?.location ?? "");
   const [url, setUrl] = useState(initial?.url ?? "");
   const [tech, setTech] = useState(initial?.tech.join(", ") ?? "");
-  const [start, setStart] = useState(initial?.dates.start ?? "");
-  const [end, setEnd] = useState(initial && initial.dates.end !== "present" ? initial.dates.end : "");
-  const [present, setPresent] = useState(initial?.dates.end === "present");
+  const [dates, setDates] = useState(initialDates(initial));
   const [bullets, setBullets] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isProject = kind === "project";
   const editing = initial !== undefined;
-  const ready = title.trim() && start && (present || end) && (isProject || (org.trim() && location.trim()));
+  const ready = title.trim() && datesReady(dates) && (isProject || org.trim());
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!ready) return;
     setBusy(true);
     setError(null);
-    const dates = { start, end: present ? "present" : end, bullets: splitBullets(bullets) };
+    const common = { ...datesPayload(dates), bullets: splitBullets(bullets) };
     try {
       if (isProject) {
-        await onSubmit({ kind: "project", data: { ...dates, name: title, url: url.trim() || null, tech: splitList(tech) } });
+        await onSubmit({ kind: "project", data: { ...common, name: title, url: url.trim() || null, tech: splitList(tech) } });
       } else {
-        await onSubmit({ kind: "experience", data: { ...dates, title, company: org, location } });
+        await onSubmit({ kind: "experience", data: { ...common, title, company: org, location: location.trim() || null } });
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -104,25 +103,13 @@ export function EntryForm({ kind, initial, onSubmit, onCancel }: Props) {
               <input value={org} onChange={(e) => setOrg(e.target.value)} required maxLength={120} />
             </label>
             <label>
-              Location
-              <input value={location} onChange={(e) => setLocation(e.target.value)} required maxLength={120} placeholder="Toronto, ON" />
+              Location <span className="optional-note">(optional)</span>
+              <input value={location} onChange={(e) => setLocation(e.target.value)} maxLength={120} placeholder="Toronto, ON" />
             </label>
           </>
         )}
       </div>
-      <div className="grid">
-        <label>
-          Start
-          <input type="month" value={start} onChange={(e) => setStart(e.target.value)} required />
-        </label>
-        <label>
-          End
-          <input type="month" value={end} onChange={(e) => setEnd(e.target.value)} disabled={present} required={!present} />
-        </label>
-        <label className="check entry-present">
-          <input type="checkbox" checked={present} onChange={(e) => setPresent(e.target.checked)} /> Still ongoing
-        </label>
-      </div>
+      <DatesFields value={dates} onChange={setDates} />
       {!editing && (
         <>
           <label className="entry-bullets">

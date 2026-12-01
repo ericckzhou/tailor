@@ -4,6 +4,8 @@ import type {
   ApplicationRecord,
   ApplicationStatus,
   BankChange,
+  CustomEntryInput,
+  EducationInput,
   BulletResult,
   BulletsResponse,
   CheckResult,
@@ -82,6 +84,27 @@ export const api = {
     putJson<BankChange>(`${bullet(bulletId)}/text`, { text, profile_version: version }),
   saveSkills: (categories: SkillCategoryInput[], version: string) =>
     putJson<BankChange>("/api/profile/skills", { categories, profile_version: version }),
+  addEducation: (entry: EducationInput, version: string) =>
+    postJson<BankChange>("/api/profile/entries/education", { ...entry, profile_version: version }),
+  editEducation: (entryId: string, entry: EducationInput, version: string) =>
+    putJson<BankChange>(`/api/profile/entries/education/${encodeURIComponent(entryId)}`, {
+      ...entry,
+      profile_version: version,
+    }),
+  addSection: (title: string, version: string) =>
+    postJson<BankChange>("/api/profile/sections/custom", { title, profile_version: version }),
+  saveSection: (sectionId: string, title: string, entries: CustomEntryInput[], version: string) =>
+    putJson<BankChange>(`/api/profile/sections/custom/${encodeURIComponent(sectionId)}`, {
+      title,
+      entries,
+      profile_version: version,
+    }),
+  removeSection: (sectionId: string, version: string) =>
+    postJson<BankChange>(`/api/profile/sections/custom/${encodeURIComponent(sectionId)}/remove`, {
+      profile_version: version,
+    }),
+  reorderSections: (order: string[], version: string) =>
+    putJson<BankChange>("/api/profile/sections/order", { order, profile_version: version }),
 
   rewriteStatus: () => getJson<RewriteStatus>("/api/rewrite/status"),
   setAiProvider: (provider: AiProviderId) => putJson<RewriteStatus>("/api/rewrite/provider", { provider }),
@@ -120,6 +143,7 @@ export const api = {
     postJson<ApplicationRecord>(`/api/applications/${encodeURIComponent(id)}/restore`, {}),
   createApplication: ({ rewordings, skills, wordings, terms, ...application }: NewApplication) =>
     postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills, wordings, terms })),
+
 };
 
 export const links = {

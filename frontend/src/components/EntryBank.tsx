@@ -3,10 +3,13 @@ import { ApiError } from "../api/client";
 import { api } from "../api/endpoints";
 import type { BankChange, BankEntry, BulletResult, BulletsResponse } from "../api/types";
 import type { BulletActions } from "./BulletEditor";
+import { CustomSections, type CustomActions } from "./CustomSections";
+import { EducationSection, type EducationActions } from "./EducationSection";
 import { EntryCard, type EntryActions } from "./EntryCard";
 import { EntryForm, type EntryKind } from "./EntryForm";
 import { ErrorNotice } from "./Notice";
 import { plural, Stats } from "./PageHeader";
+import { SectionOrder } from "./SectionOrder";
 import { SkillsSection } from "./SkillsSection";
 import { useLoad } from "./useLoad";
 
@@ -51,8 +54,8 @@ export function EntryBank({ aiAvailable, onChanged }: Props) {
     }
   };
   const replaceAll = async (change: (version: string) => Promise<BankChange>) => {
-    const result = await guarded(change);
-    bank.setData({ profile_version: result.profile_version, entries: result.entries, skills: result.skills });
+    const { created_id: _created, ...result } = await guarded(change);
+    bank.setData(result);
     onChanged?.();
   };
 
@@ -79,6 +82,16 @@ export function EntryBank({ aiAvailable, onChanged }: Props) {
       }),
     addBullet: (id, text) => replaceAll((v) => api.addBullet(id, text, v)),
     remove: (id) => replaceAll((v) => api.removeEntry(id, v)),
+  };
+  const education: EducationActions = {
+    add: (entry) => replaceAll((v) => api.addEducation(entry, v)),
+    save: (id, entry) => replaceAll((v) => api.editEducation(id, entry, v)),
+    remove: (id) => replaceAll((v) => api.removeEntry(id, v)),
+  };
+  const custom: CustomActions = {
+    add: (title) => replaceAll((v) => api.addSection(title, v)),
+    save: (id, title, entries) => replaceAll((v) => api.saveSection(id, title, entries, v)),
+    remove: (id) => replaceAll((v) => api.removeSection(id, v)),
   };
 
   const experience = data.entries.filter((e) => e.kind === "experience");
@@ -135,9 +148,12 @@ export function EntryBank({ aiAvailable, onChanged }: Props) {
         />
       </div>
       <ErrorNotice error={bank.error} />
+      <EducationSection entries={data.education} actions={education} />
       {section("Experience", "experience", experience)}
       {section("Projects", "project", projects)}
       <SkillsSection skills={data.skills} onSave={(categories) => replaceAll((v) => api.saveSkills(categories, v))} />
+      <CustomSections sections={data.custom} actions={custom} />
+      <SectionOrder sections={data.sections} onSave={(order) => replaceAll((v) => api.reorderSections(order, v))} />
     </section>
   );
 }

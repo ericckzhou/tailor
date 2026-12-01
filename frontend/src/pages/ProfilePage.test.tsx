@@ -10,6 +10,7 @@ const summary = {
   name: "Jane Doe",
   counts: { experience: 2, projects: 1, bullets: 6, skill_categories: 3 },
   experience_years: 4.9,
+  experience_undated: 0,
 };
 const existing = { exists: true, summary, profile_version: VERSION, pdf_filename: "Jane-Doe-Resume.pdf" };
 const texFile = () => new File([TEX], "resume.tex", { type: "text/plain" });
