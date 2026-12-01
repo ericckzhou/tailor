@@ -83,15 +83,21 @@ export function TailorReportView({ report, baseline = null, stale = false, resco
       <div className="report-head">
         <p className="eyebrow section-label">Match</p>
         {onRescore && (
-          <button
-            type="button"
-            className={stale ? "small primary" : "small"}
-            disabled={rescoring}
-            title="Rebuild and score this resume with the current limits and wordings. The AI isn't asked again."
-            onClick={onRescore}
-          >
-            Rescore
-          </button>
+          <div className="report-actions">
+            {/* Said in plain sight, not a tooltip: touch and keyboard users never see those, and a
+                disabled button gives no hover in every browser. The stale case has its own line below. */}
+            {!stale && !rescoring && <span className="hint">Up to date</span>}
+            <button
+              type="button"
+              className={stale ? "small primary" : "small"}
+              // Edits and rewordings rebuild on their own; only the limits and the one-page box need this.
+              disabled={rescoring || !stale}
+              title={stale ? "Rebuild and score this resume with the current limits. The AI isn't asked again." : undefined}
+              onClick={onRescore}
+            >
+              Rescore
+            </button>
+          </div>
         )}
       </div>
       <div className="coverage">

@@ -377,12 +377,16 @@ describe("TailorPage", () => {
     await user.click(screen.getByRole("button", { name: "Tailor" }));
     await screen.findByText("Fits on one page");
     expect(screen.queryByText(/changed since this score/)).not.toBeInTheDocument();
+    // Nothing changed since the build, so there is nothing to rescore.
+    expect(screen.getByRole("button", { name: "Rescore" })).toBeDisabled();
 
     await user.type(screen.getByLabelText("Max bullets per entry"), "2");
     expect(screen.getByText(/changed since this score/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rescore" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Rescore" }));
     await screen.findByRole("button", { name: "Tailor" });
     expect(screen.queryByText(/changed since this score/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rescore" })).toBeDisabled();
     expect(calls.filter((c) => c.path === "/api/tailor/preview").at(-2)?.body).toEqual({
       posting: POSTING,
       options: { max_bullets_per_entry: 2, max_projects: null },
