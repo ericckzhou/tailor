@@ -41,6 +41,7 @@ from app.latex.compile import Compiler
 from app.latex.render import PdfMetadata, render_resume
 from app.models.resume import Resume
 from app.profile.store import _yaml, profile_version
+from app.tailor.compensation import Compensation
 
 __all__ = [
     "ApplicationArchive",
@@ -115,6 +116,11 @@ class ApplicationRecord(BaseModel):
     coverage: float | None = None  # share of the posting shown on the page; None when not tailored
     status: ApplicationStatus = "applied"
     status_updated: str | None = None
+    # The pay the posting offered, per ``salary_period``; all None when none was given.
+    salary_min: float | None = None
+    salary_max: float | None = None
+    salary_currency: str | None = None
+    salary_period: Literal["year", "month", "hour"] | None = None
     pdf_missing: bool = False  # the PDF is no longer at applications/<id>.pdf
 
 
@@ -181,6 +187,17 @@ def _load_json(text: str | None) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def _pay_fields(pay: Compensation | None) -> dict[str, Any]:
+    if pay is None:
+        return {}
+    return {
+        "salary_min": pay.minimum,
+        "salary_max": pay.maximum,
+        "salary_currency": pay.currency,
+        "salary_period": pay.period,
+    }
+
+
 def write_file(path: Path, data: bytes) -> None:
     with open(path, "wb") as handle:
         handle.write(data)
@@ -222,6 +239,7 @@ class ApplicationArchive:
         posting: str | None = None,
         report: dict[str, Any] | None = None,
         edits: dict[str, Any] | None = None,
+        pay: Compensation | None = None,
     ) -> ApplicationRecord:
         """Compile ``resume`` and archive it. Raises whatever ``compiler`` raises, writing nothing."""
         doc = export_document(resume)
@@ -239,6 +257,7 @@ class ApplicationArchive:
             pages=_pages_or_none(pdf),
             tailored=tailored,
             coverage=coverage,
+            **_pay_fields(pay),
         )
         row = {
             **record.model_dump(exclude={"id", "status_updated", "pdf_missing"}),

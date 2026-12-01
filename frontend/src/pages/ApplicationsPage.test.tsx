@@ -21,6 +21,10 @@ const record = {
   status: "applied" as const,
   status_updated: null,
   pdf_missing: false,
+  salary_min: 120_000,
+  salary_max: 150_000,
+  salary_currency: "USD",
+  salary_period: "year" as const,
 };
 
 describe("ApplicationsPage", () => {
@@ -250,6 +254,60 @@ describe("ApplicationsPage", () => {
       await screen.findByText("Strong role");
       const score = screen.getByRole("combobox", { name: "Filter by score" });
       expect(within(score).queryByRole("option", { name: "No score" })).toBeNull();
+    });
+  });
+
+  describe("pay", () => {
+    const paid = (id: string, role: string, max: number | null, period: "year" | "hour" = "year") => ({
+      ...record,
+      id,
+      role,
+      job_url: null,
+      salary_min: max === null ? null : max / 2,
+      salary_max: max,
+      salary_currency: max === null ? null : "USD",
+      salary_period: max === null ? null : period,
+    });
+    const applications = [
+      paid("a", "Rich role", 200_000),
+      paid("b", "Modest role", 90_000),
+      paid("c", "Hourly role", 60, "hour"),
+      paid("d", "Unpaid role", null),
+    ];
+    const shown = () => screen.queryAllByText(/ role$/).map((el) => el.textContent);
+
+    it("shows each application's pay", async () => {
+      mockApi({ "GET /api/applications": { body: { applications } } });
+      render(<ApplicationsPage />);
+      expect(await screen.findByText("$100k–$200k / yr")).toBeInTheDocument();
+      expect(screen.getByText("$30–$60 / hr")).toBeInTheDocument();
+    });
+
+    it("keeps applications whose pay reaches the minimum a year", async () => {
+      const user = userEvent.setup();
+      mockApi({ "GET /api/applications": { body: { applications } } });
+      render(<ApplicationsPage />);
+      await screen.findByText("Rich role");
+      const box = screen.getByRole("textbox", { name: "Minimum yearly pay" });
+
+      await user.type(box, "120k");
+      expect(shown()).toEqual(["Rich role", "Hourly role"]); // $60/hr is $124,800 a year
+      await user.clear(box);
+      await user.type(box, "90,000");
+      expect(shown()).toEqual(["Rich role", "Modest role", "Hourly role"]);
+      await user.clear(box);
+      expect(shown()).toHaveLength(4);
+    });
+
+    it("ignores a minimum it cannot read", async () => {
+      const user = userEvent.setup();
+      mockApi({ "GET /api/applications": { body: { applications } } });
+      render(<ApplicationsPage />);
+      await screen.findByText("Rich role");
+      const box = screen.getByRole("textbox", { name: "Minimum yearly pay" });
+      await user.type(box, "lots");
+      expect(box).toHaveAttribute("aria-invalid", "true");
+      expect(shown()).toHaveLength(4);
     });
   });
 

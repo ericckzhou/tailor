@@ -10,6 +10,7 @@ import { ErrorNotice, InfoNotice } from "../components/Notice";
 import { PageHeader, plural, Stats } from "../components/PageHeader";
 import { useLoad } from "../components/useLoad";
 import { type CustomBounds, type DatePreset, inRange, rangeFor } from "./dateFilter";
+import { formatPay, parseAmount, paysAtLeast } from "./payFilter";
 import { inScoreBand, SCORE_BAND_LABELS, SCORE_BANDS, type ScoreBand } from "./scoreFilter";
 import { DeleteIcon } from "../components/DeleteIcon";
 
@@ -103,14 +104,17 @@ export function ApplicationsPage() {
   const [custom, setCustom] = useState<CustomBounds>({ from: "", to: "" });
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [scoreBand, setScoreBand] = useState<ScoreBand>("any");
+  const [minPay, setMinPay] = useState("");
   if (list.loading && !list.data) return <p className="loading">Loading…</p>;
   const applications = list.data?.applications ?? [];
+  const minimum = parseAmount(minPay);
   const range = rangeFor(preset, custom, new Date());
   const visible = applications.filter(
     (a) =>
       inRange(a.date, range) &&
       (statusFilter === "all" || a.status === statusFilter) &&
-      inScoreBand(a.coverage, scoreBand),
+      inScoreBand(a.coverage, scoreBand) &&
+      paysAtLeast(a, minimum),
   );
   const companies = new Set(visible.map((a) => a.company.trim().toLowerCase())).size;
   const active = visible.filter((a) => a.status === "interviewing" || a.status === "offer").length;
@@ -178,6 +182,16 @@ export function ApplicationsPage() {
             labels={SCORE_BAND_LABELS}
             onChange={setScoreBand}
           />
+          <input
+            className={minimum === null ? "filter-input" : "filter-input is-set"}
+            aria-label="Minimum yearly pay"
+            title="Shows applications whose pay range reaches this much a year (hourly pay counts as full time)"
+            inputMode="decimal"
+            placeholder="Min pay, e.g. 120k"
+            value={minPay}
+            aria-invalid={minPay.trim() !== "" && minimum === null}
+            onChange={(e) => setMinPay(e.target.value)}
+          />
         </div>
       )}
       {applications.length > 0 && visible.length === 0 && (
@@ -195,6 +209,7 @@ export function ApplicationsPage() {
                 <th>Role</th>
                 <th>Status</th>
                 <th>Score</th>
+                <th>Pay</th>
                 <th>Resume</th>
                 <th>
                   <span className="visually-hidden">Actions</span>
@@ -232,6 +247,7 @@ export function ApplicationsPage() {
                   <td>
                     <Score coverage={a.coverage} />
                   </td>
+                  <td className="pay">{formatPay(a) ?? <span className="muted">—</span>}</td>
                   <td>
                     <span className="file">
                       {a.pdf_missing ? (

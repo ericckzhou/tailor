@@ -214,10 +214,12 @@ export interface TailoredBullet {
   wordings?: { id: string; text: string; default?: boolean }[];
 }
 
-/** The posting's company and role, guessed from its text; null when unsure. */
+/** The posting's company, role and pay, guessed from its text; null when unsure. */
 export interface JobGuess {
   company: string | null;
   role: string | null;
+  /** Pay as editable text, e.g. "$120,000 – $150,000 / year". */
+  compensation: string | null;
 }
 
 export interface TailorPreview {
@@ -286,7 +288,14 @@ export interface ApplicationRecord {
   status_updated: string | null;
   /** The PDF is no longer at private/applications/<id>.pdf. */
   pdf_missing: boolean;
+  /** The pay the posting offered, per ``salary_period``; all null when none was saved. */
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string | null;
+  salary_period: PayPeriod | null;
 }
+
+export type PayPeriod = "year" | "month" | "hour";
 
 export const APPLICATION_STATUSES = ["applied", "interviewing", "offer", "rejected", "withdrawn"] as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
@@ -296,6 +305,8 @@ export interface NewApplication {
   role: string;
   date: string;
   job_url: string | null;
+  /** Pay as text; the server reads the amounts from it. */
+  compensation?: string | null;
   posting: string | null;
   options: TailorOptions | null;
   fit_one_page: boolean;

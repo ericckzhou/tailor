@@ -19,6 +19,8 @@ export interface TailorDraft {
   fitOnePage: boolean;
   company: Guessable;
   role: Guessable;
+  /** The posting's pay as text, e.g. "$120,000 – $150,000 / year". Missing from drafts saved before it existed. */
+  pay?: Guessable;
   /** True once the posting was tailored, so the page is rebuilt (without the AI) on return. */
   tailored: boolean;
   gaps: GapsResponse | null;
@@ -44,6 +46,10 @@ const recordOf =
   (value) =>
     isObject(value) && Object.values(value).every(check);
 const isGuessable: Check = (value) => isObject(value) && isString(value.value) && isBoolean(value.typed);
+const optional =
+  (check: Check): Check =>
+  (value) =>
+    value === undefined || check(value);
 
 const isTweak: Check = (value) =>
   isObject(value) && isString(value.bullet_id) && isString(value.original) && isString(value.text) && isBoolean(value.ok);
@@ -69,6 +75,7 @@ const FIELDS: Record<keyof TailorDraft, Check> = {
   fitOnePage: isBoolean,
   company: isGuessable,
   role: isGuessable,
+  pay: optional(isGuessable),
   tailored: isBoolean,
   gaps: isGaps,
   ticked: isStrings,

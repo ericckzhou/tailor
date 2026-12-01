@@ -65,5 +65,5 @@ export const tailored: TailorPreview = {
     edited_skills: [],
   },
   baseline_coverage: null,
-  job: { company: "Acme", role: "Backend Developer" },
+  job: { company: "Acme", role: "Backend Developer", compensation: null },
 };

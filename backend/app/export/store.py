@@ -18,7 +18,7 @@ from pathlib import Path
 __all__ = ["COLUMNS", "DB_FILE", "SCHEMA_VERSION", "connect", "transaction"]
 
 DB_FILE = "tailor.db"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 COLUMNS = (
     "id",
@@ -43,6 +43,10 @@ COLUMNS = (
     "resume_yml",
     "removed_at",
     "trash_name",
+    "salary_min",
+    "salary_max",
+    "salary_currency",
+    "salary_period",
 )
 
 _SCHEMA = """
@@ -74,6 +78,15 @@ CREATE TABLE applications (
 CREATE UNIQUE INDEX applications_live_id ON applications(id) WHERE removed_at IS NULL;
 """
 
+# Version 2: the pay the posting offered, read from what the user saved (NULL when none).
+_V2 = (
+    "ALTER TABLE applications ADD COLUMN salary_min REAL",
+    "ALTER TABLE applications ADD COLUMN salary_max REAL",
+    "ALTER TABLE applications ADD COLUMN salary_currency TEXT",  # ISO code, e.g. USD
+    "ALTER TABLE applications ADD COLUMN salary_period TEXT",  # year, month or hour
+)
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
@@ -83,6 +96,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     with transaction(conn):
         if version < 1:
             for statement in filter(str.strip, _SCHEMA.split(";")):
+                conn.execute(statement)
+        if version < 2:
+            for statement in _V2:
                 conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

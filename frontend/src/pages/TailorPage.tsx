@@ -127,6 +127,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [company, setCompany] = useState<Guessable>(draft?.company ?? EMPTY);
   const [role, setRole] = useState<Guessable>(draft?.role ?? EMPTY);
+  const [pay, setPay] = useState<Guessable>(draft?.pay ?? EMPTY);
   const [tailored, setTailored] = useState(draft?.tailored ?? false);
 
   useEffect(() => {
@@ -137,6 +138,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
       fitOnePage,
       company,
       role,
+      pay,
       tailored,
       gaps,
       ticked: [...ticked],
@@ -148,7 +150,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
       places,
     };
     saveDraft(saved);
-  }, [posting, maxBullets, maxProjects, fitOnePage, company, role, tailored, gaps, ticked, baseSkills, bulletEdits, skillEdits, wordings, skillLabels, places]);
+  }, [posting, maxBullets, maxProjects, fitOnePage, company, role, pay, tailored, gaps, ticked, baseSkills, bulletEdits, skillEdits, wordings, skillLabels, places]);
   // Results from a run that was superseded (posting edited, Tailor clicked again) are dropped.
   const run = useRef(0);
 
@@ -160,6 +162,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   const autofill = (job: JobGuess) => {
     setCompany((field) => applyGuess(field, job.company));
     setRole((field) => applyGuess(field, job.role));
+    setPay((field) => applyGuess(field, job.compensation));
   };
 
   /**
@@ -319,7 +322,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   };
 
   const stale = built !== null && (built.fitOnePage !== fitOnePage || !sameLimits(built.options, options));
-  const guessed =(!company.typed && company.value !== "") || (!role.typed && role.value !== "");
+  const guessed = [company, role, pay].some((field) => !field.typed && field.value !== "");
 
   return (
     <section className="tailor-page">
@@ -368,6 +371,8 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 role={role.value}
                 onCompanyChange={(value) => setCompany(typeInto(value))}
                 onRoleChange={(value) => setRole(typeInto(value))}
+                pay={pay.value}
+                onPayChange={(value) => setPay(typeInto(value))}
                 guessed={guessed}
               />
               {score && (

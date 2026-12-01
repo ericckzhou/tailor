@@ -8,6 +8,7 @@ const draft: TailorDraft = {
   fitOnePage: true,
   company: { value: "Acme", typed: false },
   role: { value: "", typed: false },
+  pay: { value: "$120,000 – $150,000 / year", typed: false },
   tailored: true,
   gaps: {
     model: "claude-x",
@@ -57,6 +58,12 @@ describe("tailor draft", () => {
     const { places: _places, ...missing } = draft;
     expect(parseDraft(missing)).toBeNull();
     expect(parseDraft({ ...draft, gaps: null })).toEqual({ ...draft, gaps: null });
+    expect(parseDraft({ ...draft, pay: "$1" })).toBeNull();
+  });
+
+  it("loads drafts saved before pay was kept", () => {
+    const { pay: _pay, ...older } = draft;
+    expect(parseDraft(older)).toEqual(older);
   });
 
   it("carries on when storage is blocked", () => {

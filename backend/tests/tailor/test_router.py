@@ -31,13 +31,17 @@ def test_preview(client: TestClient, home) -> None:
     assert [b["id"] for b in acme["bullets"]] == ["b.acme-analytics.2", "b.acme-analytics.1"]
     assert acme["bullets"][0]["text"].startswith("Built a C#/ASP.NET")
     assert not (home / "applications").exists()
-    assert body["job"] == {"company": None, "role": None}
+    assert body["job"] == {"company": None, "role": None, "compensation": None}
 
 
 def test_preview_guesses_company_and_role(client: TestClient) -> None:
-    posting = "Backend Developer\nat Initech\n\n" + POSTING
+    posting = "Backend Developer\nat Initech\n\n" + POSTING + "\nSalary: $120K - $150K"
     body = client.post("/api/tailor/preview", json={"posting": posting}, headers=UI).json()
-    assert body["job"] == {"company": "Initech", "role": "Backend Developer"}
+    assert body["job"] == {
+        "company": "Initech",
+        "role": "Backend Developer",
+        "compensation": "$120,000 – $150,000 / year",
+    }
 
 
 def test_preview_with_options(client: TestClient) -> None:

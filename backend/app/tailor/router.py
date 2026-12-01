@@ -14,6 +14,7 @@ from app.latex.compile import CompileError
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
 from app.profile.store import ProfileStore, profile_version
+from app.tailor.compensation import format_compensation, guess_compensation
 from app.tailor.job import guess_job
 from app.tailor.plan import TailorOptions, TailorResult, tailor
 from app.tailor.posting import MAX_POSTING_CHARS
@@ -99,8 +100,13 @@ def preview(body: PreviewRequest, request: Request) -> dict:
         "skills": [{"id": c.id, "label": c.label, "items": list(c.items)} for c in result.resume.skills],
         "report": asdict(result.report),
         "baseline_coverage": baseline,
-        "job": asdict(guess_job(body.posting)),
+        "job": {**asdict(guess_job(body.posting)), "compensation": _pay_text(body.posting)},
     }
+
+
+def _pay_text(posting: str) -> str | None:
+    pay = guess_compensation(posting)
+    return None if pay is None else format_compensation(pay)
 
 
 @router.post("/pdf")

@@ -322,3 +322,34 @@ def test_restore_unknown_application(home: Path, resume: Resume) -> None:
         archive.restore(record.id)  # never removed
 
 
+def test_create_records_pay(home: Path, resume: Resume) -> None:
+    from app.tailor.compensation import Compensation
+
+    archive = ApplicationArchive(home)
+    record = archive.create(resume, request(), fake_compiler, pay=Compensation(40, 45, "CAD", "hour"))
+    saved = archive.get(record.id)
+    assert (saved.salary_min, saved.salary_max, saved.salary_currency, saved.salary_period) == (40, 45, "CAD", "hour")
+
+
+def test_version_1_database_gains_pay_columns(home: Path, resume: Resume) -> None:
+    from app.export.store import _SCHEMA
+
+    with sqlite3.connect(home / "tailor.db") as conn:
+        for statement in filter(str.strip, _SCHEMA.split(";")):
+            conn.execute(statement)
+        conn.execute(
+            "INSERT INTO applications (id, date, company, role, created_at, profile_version, pdf_filename,"
+            " pdf_title, pdf_sha256) VALUES ('2026-11-01_old_swe', '2026-11-01', 'Old', 'SWE', 'x', 'v',"
+            " 'A-Resume.pdf', 't', 's')"
+        )
+        conn.execute("PRAGMA user_version = 1")
+    conn.close()
+
+    archive = ApplicationArchive(home)
+    [old] = archive.list()
+    assert old.salary_max is None
+    archive.create(resume, request(), fake_compiler)
+    assert len(archive.list()) == 2
+    with sqlite3.connect(home / "tailor.db") as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    conn.close()

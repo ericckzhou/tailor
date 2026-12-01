@@ -246,3 +246,22 @@ def test_terms_need_a_posting(client: TestClient) -> None:
     assert client.post("/api/applications", json=body, headers=UI).status_code == 422
 
 
+def test_application_records_its_pay(client: TestClient) -> None:
+    body = {**APPLICATION, "compensation": "$120,000 – $150,000 / year"}
+    created = client.post("/api/applications", json=body, headers=UI).json()
+    assert (created["salary_min"], created["salary_max"]) == (120_000, 150_000)
+    assert (created["salary_currency"], created["salary_period"]) == ("USD", "year")
+    listed = client.get("/api/applications").json()["applications"][0]
+    assert listed["salary_max"] == 150_000
+
+
+@pytest.mark.parametrize("compensation", [None, "", "  "])
+def test_pay_is_optional(client: TestClient, compensation) -> None:
+    created = client.post("/api/applications", json={**APPLICATION, "compensation": compensation}, headers=UI).json()
+    assert [created[k] for k in ("salary_min", "salary_max", "salary_currency", "salary_period")] == [None] * 4
+
+
+def test_unreadable_pay_is_rejected(client: TestClient) -> None:
+    response = client.post("/api/applications", json={**APPLICATION, "compensation": "competitive"}, headers=UI)
+    assert response.status_code == 422
+    assert "compensation" in response.text
