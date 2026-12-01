@@ -55,7 +55,7 @@ META_FILE = "application.json"
 STATUS_FILE = "status.json"
 REPORT_FILE = "tailoring.json"
 TRASH_DIR = ".trash"  # removed applications; hidden from the list like every dot-folder
-ATTACHMENTS = frozenset({"posting.txt", "tailoring.json", "rewordings.json", "skills.json"})
+ATTACHMENTS = frozenset({"posting.txt", "tailoring.json", "rewordings.json", "skills.json", "terms.json"})
 _ID_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}_[a-z0-9-]+_[a-z0-9-]+$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 

@@ -50,6 +50,7 @@ export function ExportForm(props: Props) {
         rewordings: edits?.rewordings,
         skills: edits?.skills,
         wordings: edits?.wordings,
+        terms: edits?.terms,
       });
       setRecord(created);
       onCreated?.(created);

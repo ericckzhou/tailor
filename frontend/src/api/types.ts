@@ -172,15 +172,19 @@ export type SkillEdits = Record<string, string[]>;
 /** Bullet id -> the saved wording (variant id) to use on this tailored resume instead of the best match. */
 export type WordingChoices = Record<string, string>;
 
+/** Bullet id -> posting terms the user confirmed that bullet's experience covers; its rewording may name them. */
+export type AddedTerms = Record<string, string[]>;
+
 /** Everything changed for this one tailored resume, on top of the profile. */
 export interface ResumeEdits {
   rewordings: Rewordings;
   skills: SkillEdits;
   wordings?: WordingChoices;
+  terms?: AddedTerms;
 }
 
-/** Claude's rewording of one bullet, fact-checked against that bullet. */
-export interface Reworded {
+/** A small change to one bullet so it names a missing term, fact-checked with only that term added. */
+export interface BulletTweak {
   bullet_id: string;
   original: string;
   text: string;
@@ -189,9 +193,22 @@ export interface Reworded {
   error: string | null;
 }
 
-export interface RewordResponse {
+/** How the AI would show one missing posting term, using experience already on the resume. */
+export interface TermFill {
+  term: string;
+  required: boolean;
+  supported: boolean;
+  /** Why the resume backs the term up, or why it doesn't. */
+  reason: string;
+  /** Ids of the bullets, projects or skill categories that back it. */
+  evidence: string[];
+  skill: { category_id: string; category_label: string; item: string } | null;
+  bullets: BulletTweak[];
+}
+
+export interface GapsResponse {
   model: string;
-  rewordings: Reworded[];
+  terms: TermFill[];
 }
 
 export interface TailoredBullet {
@@ -288,4 +305,5 @@ export interface NewApplication {
   rewordings?: Rewordings;
   skills?: SkillEdits;
   wordings?: WordingChoices;
+  terms?: AddedTerms;
 }

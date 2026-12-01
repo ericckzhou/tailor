@@ -1,4 +1,4 @@
-"""Rewrite API: AI-suggested wordings for one bullet or a whole tailored resume. Never writes anything."""
+"""Rewrite API: AI-suggested wordings for one bullet, and ways to show a posting's missing terms. Never writes anything."""
 
 from __future__ import annotations
 
@@ -13,11 +13,11 @@ from app.profile.store import ProfileStore
 from app.profile.variants import BulletNotFound, find_bullet
 from app.rewrite.choice import AiChoice, Choice, ChoiceUnavailable
 from app.rewrite.provider import Rewriter, RewriterError
-from app.rewrite.resume import reword_resume
+from app.rewrite.gaps import fill_missing_terms
 from app.rewrite.service import MAX_SUGGESTIONS, suggest_rewrites
-from app.tailor.job import guess_job
-from app.tailor.plan import TailorOptions, tailor
+from app.tailor.plan import tailor
 from app.tailor.posting import MAX_POSTING_CHARS, analyze_posting
+from app.tailor.router import PreviewRequest
 
 __all__ = ["router"]
 
@@ -30,13 +30,6 @@ class SuggestBody(BaseModel):
     bullet_id: str = Field(pattern=ID_PATTERN, max_length=200)
     posting: str | None = Field(default=None, min_length=1, max_length=MAX_POSTING_CHARS)
     count: int = Field(default=3, ge=1, le=MAX_SUGGESTIONS)
-
-
-class ResumeBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    posting: str = Field(min_length=1, max_length=MAX_POSTING_CHARS)
-    options: TailorOptions = TailorOptions()
 
 
 class ProviderBody(BaseModel):
@@ -99,19 +92,22 @@ def suggest(body: SuggestBody, request: Request) -> dict:
     return {"bullet_id": bullet.id, "model": rewriter.model, "suggestions": [asdict(s) for s in suggestions]}
 
 
-@router.post("/resume")
-def reword_tailored_resume(body: ResumeBody, request: Request) -> dict:
-    """The chosen AI's rewording of every bullet the posting's tailoring keeps, each fact-checked."""
+@router.post("/gaps")
+def fill_gaps(body: PreviewRequest, request: Request) -> dict:
+    """For each posting term missing from the page as tailored with ``body``'s edits:
+    whether the resume backs it up, and a skill line and bullet tweaks to show it."""
     rewriter = _required_rewriter(request)
     store: ProfileStore = request.app.state.store
     resume = store.load()
     if resume is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no profile has been imported")
     lexicon = default_lexicon()
-    result = tailor(resume, body.posting, lexicon, body.options)
-    bullets = tuple(result.resume.all_bullets())
+    result = tailor(
+        resume, body.posting, lexicon, body.options,
+        rewordings=body.rewordings, skills=body.skills, wordings=body.wordings, terms=body.terms,
+    )  # fmt: skip
     try:
-        rewordings = reword_resume(bullets, result.posting, guess_job(body.posting).role, rewriter, lexicon)
+        fills = fill_missing_terms(result, rewriter, lexicon)
     except RewriterError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
-    return {"model": rewriter.model, "rewordings": [asdict(r) for r in rewordings]}
+    return {"model": rewriter.model, "terms": [asdict(f) for f in fills]}

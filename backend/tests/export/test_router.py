@@ -233,3 +233,22 @@ def test_remove_application_requires_ui_header(client: TestClient) -> None:
     created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
     assert client.post(f"/api/applications/{created['id']}/remove", json={}).status_code == 403
     assert len(client.get("/api/applications").json()["applications"]) == 1
+
+
+def test_application_records_confirmed_terms(client: TestClient, home) -> None:
+    import json
+
+    text = "Added React components and Jest tests (TDD) for the billing dashboard, raising coverage to 80%."
+    body = {
+        **APPLICATION, "posting": "Requirements\n- TDD",
+        "rewordings": {"b.widget-co.1": text}, "terms": {"b.widget-co.1": ["TDD"], "b.acme-analytics.1": ["TDD"]},
+    }  # fmt: skip
+    created = client.post("/api/applications", json=body, headers=UI)
+    assert created.status_code == 201
+    folder = home / "applications" / created.json()["id"]
+    assert json.loads((folder / "terms.json").read_text(encoding="utf-8")) == {"b.widget-co.1": ["TDD"]}
+
+
+def test_terms_need_a_posting(client: TestClient) -> None:
+    body = {**APPLICATION, "terms": {"b.widget-co.1": ["TDD"]}}
+    assert client.post("/api/applications", json=body, headers=UI).status_code == 422

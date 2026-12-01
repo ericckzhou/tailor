@@ -8,6 +8,7 @@ import type {
   BulletsResponse,
   CheckResult,
   ExperienceHeading,
+  GapsResponse,
   ImportPreview,
   NewApplication,
   NewExperience,
@@ -18,7 +19,6 @@ import type {
   Reproduction,
   ResumeEdits,
   SkillCategoryInput,
-  RewordResponse,
   RewriteStatus,
   SuggestResponse,
   TailorOptions,
@@ -30,12 +30,13 @@ const entryPath = (id: string) => `/api/profile/entries/${encodeURIComponent(id)
 
 const NO_EDITS: ResumeEdits = { rewordings: {}, skills: {} };
 
-/** Adds the one-off ``rewordings``, ``skills`` and ``wordings`` to a request body, each only when there are any. */
+/** Adds the one-off ``rewordings``, ``skills``, ``wordings`` and ``terms`` to a request body, each only when there are any. */
 export function withEdits<T extends object>(body: T, edits: Partial<ResumeEdits> = {}): T & Partial<ResumeEdits> {
   const out: T & Partial<ResumeEdits> = { ...body };
   if (edits.rewordings && Object.keys(edits.rewordings).length > 0) out.rewordings = edits.rewordings;
   if (edits.skills && Object.keys(edits.skills).length > 0) out.skills = edits.skills;
   if (edits.wordings && Object.keys(edits.wordings).length > 0) out.wordings = edits.wordings;
+  if (edits.terms && Object.keys(edits.terms).length > 0) out.terms = edits.terms;
   return out;
 }
 
@@ -87,8 +88,9 @@ export const api = {
   suggest: (bulletId: string, posting: string | null, count = 3) =>
     postJson<SuggestResponse>("/api/rewrite/suggest", { bullet_id: bulletId, posting, count }),
 
-  rewordResume: (posting: string, options: TailorOptions) =>
-    postJson<RewordResponse>("/api/rewrite/resume", { posting, options }),
+  /** How the chosen AI would show each posting term missing from the page as tailored with ``edits``. */
+  fillGaps: (posting: string, options: TailorOptions, edits: ResumeEdits = NO_EDITS) =>
+    postJson<GapsResponse>("/api/rewrite/gaps", withEdits({ posting, options }, edits)),
 
   tailorPreview: (posting: string, options: TailorOptions, edits: ResumeEdits = NO_EDITS) =>
     postJson<TailorPreview>("/api/tailor/preview", withEdits({ posting, options }, edits)),
@@ -113,8 +115,8 @@ export const api = {
     putJson<ApplicationRecord>(`/api/applications/${encodeURIComponent(id)}/status`, { status }),
   removeApplication: (id: string) =>
     postJson<{ removed: string }>(`/api/applications/${encodeURIComponent(id)}/remove`, {}),
-  createApplication: ({ rewordings, skills, wordings, ...application }: NewApplication) =>
-    postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills, wordings })),
+  createApplication: ({ rewordings, skills, wordings, terms, ...application }: NewApplication) =>
+    postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills, wordings, terms })),
 };
 
 export const links = {

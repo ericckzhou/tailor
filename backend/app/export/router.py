@@ -23,7 +23,7 @@ from app.models.resume import Resume
 from app.profile.store import ProfileStore
 from app.tailor.plan import TailorOptions, tailor
 from app.tailor.posting import MAX_POSTING_CHARS
-from app.tailor.rewordings import Rewordings, WordingChoices
+from app.tailor.rewordings import AddedTerms, Rewordings, WordingChoices
 from app.tailor.skill_edits import SkillEdits
 from app.verify.reproduction import Compiler
 
@@ -41,12 +41,15 @@ class CreateApplicationBody(ApplicationRequest):
     rewordings: Rewordings = {}
     skills: SkillEdits = {}
     wordings: WordingChoices = {}
+    terms: AddedTerms = {}
 
     @model_validator(mode="after")
     def _options_need_posting(self) -> "CreateApplicationBody":
-        tailoring = self.options is not None or self.fit_one_page or self.rewordings or self.skills or self.wordings
+        tailoring = (
+            self.options is not None or self.fit_one_page or self.rewordings or self.skills or self.wordings or self.terms
+        )
         if tailoring and self.posting is None:
-            raise ValueError("options, fit_one_page, rewordings, skills and wordings only apply when a posting is given")
+            raise ValueError("options, fit_one_page, rewordings, skills, wordings and terms only apply when a posting is given")
         return self
 
 
@@ -118,14 +121,14 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
             if body.fit_one_page:
                 fit = tailor_to_fit(
                     resume, body.posting, default_lexicon(), options, compiler,
-                    rewordings=body.rewordings, skills=body.skills, wordings=body.wordings,
+                    rewordings=body.rewordings, skills=body.skills, wordings=body.wordings, terms=body.terms,
                 )  # fmt: skip
                 result, compiler = fit.result, _reuse(fit.tex, fit.pdf, compiler)
                 details["layout"] = layout_info(fit)
             else:
                 result = tailor(
                     resume, body.posting, default_lexicon(), options,
-                    rewordings=body.rewordings, skills=body.skills, wordings=body.wordings,
+                    rewordings=body.rewordings, skills=body.skills, wordings=body.wordings, terms=body.terms,
                 )  # fmt: skip
             resume, coverage = result.resume, result.report.coverage
             report = json.dumps({**asdict(result.report), **details}, indent=2, ensure_ascii=False) + "\n"
@@ -133,6 +136,10 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
             if body.rewordings:
                 used = {k: v for k, v in body.rewordings.items() if k in result.report.reworded_bullets}
                 attachments["rewordings.json"] = (json.dumps(used, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+            if body.terms:
+                confirmed = {k: v for k, v in body.terms.items() if k in result.report.reworded_bullets}
+                if confirmed:
+                    attachments["terms.json"] = (json.dumps(confirmed, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
             if body.skills:
                 edited = {k: v for k, v in body.skills.items() if k in result.report.edited_skills}
                 attachments["skills.json"] = (json.dumps(edited, indent=2, ensure_ascii=False) + "\n").encode("utf-8")

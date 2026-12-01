@@ -251,3 +251,26 @@ def test_skill_edit_with_no_items_leaves_the_category_out(resume: Resume) -> Non
     result = tailor(resume, "We value kindness.", default_lexicon(), skills={"skill.databases": ()})
     assert [s.id for s in result.resume.skills] == ["skill.languages", "skill.frameworks-apis", "skill.tools-cloud"]
     assert result.report.edited_skills == ("skill.databases",)
+
+
+GAPS = "Requirements\n- TDD\n- Kubernetes"
+TDD_EDIT = "Added React components and Jest tests (TDD) for the billing dashboard, raising coverage to 80%."
+
+
+def test_added_terms_let_a_rewording_name_a_missing_posting_term(resume: Resume) -> None:
+    lexicon = default_lexicon()
+    rejected = tailor(resume, GAPS, lexicon, rewordings={"b.widget-co.1": TDD_EDIT})
+    assert rejected.report.reworded_bullets == ()
+    allowed = tailor(resume, GAPS, lexicon, rewordings={"b.widget-co.1": TDD_EDIT}, terms={"b.widget-co.1": ["tdd"]})
+    assert allowed.report.reworded_bullets == ("b.widget-co.1",)
+    assert "TDD" in [m.term for m in allowed.report.matched]
+
+
+def test_added_terms_must_be_posting_terms_and_apply_only_to_their_bullet(resume: Resume) -> None:
+    lexicon = default_lexicon()
+    k8s = "Added React components and Jest tests on Kubernetes for the billing dashboard, raising coverage to 80%."
+    not_in_posting = tailor(resume, "Requirements\n- TDD", lexicon, rewordings={"b.widget-co.1": k8s},
+                            terms={"b.widget-co.1": ["Kubernetes"]})  # fmt: skip
+    assert not_in_posting.report.reworded_bullets == ()
+    other_bullet = tailor(resume, GAPS, lexicon, rewordings={"b.widget-co.1": TDD_EDIT}, terms={"b.acme-analytics.1": ["TDD"]})
+    assert other_bullet.report.reworded_bullets == ()

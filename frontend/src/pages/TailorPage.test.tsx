@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tailored, VERSION } from "../test/fixtures";
 import { mockApi, type Reply } from "../test/mockApi";
-import type { Reworded, RewriteStatus } from "../api/types";
+import type { GapsResponse, RewriteStatus } from "../api/types";
 import { AiContext } from "../components/aiContext";
-import { activeRewordings, applyGuess, parseLimit, TailorPage, typeInto } from "./TailorPage";
+import { applyGuess, parseLimit, TailorPage, typeInto } from "./TailorPage";
 
 const POSTING = "Requirements: FastAPI";
 
@@ -226,7 +226,7 @@ describe("TailorPage", () => {
     expect(screen.getByLabelText("Engineer, bullet 1")).toHaveValue(tailored.entries[0]!.bullets[0]!.text);
     await user.click(screen.getByRole("button", { name: "Apply edits" }));
     expect(calls).toHaveLength(before);
-    expect(screen.getByRole("button", { name: "Reword for this job" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Fill missing terms" })).toBeDisabled();
   });
 
   it("shows why an edit was refused by the fact-check, and undoes it", async () => {
@@ -342,139 +342,7 @@ describe("TailorPage", () => {
   });
 });
 
-const AI_TEXT = "Built a **FastAPI** cache, cutting report time by 35%.";
-const reworded: Reworded[] = [
-  { bullet_id: "b.acme.1", original: tailored.entries[0]!.bullets[0]!.text, text: AI_TEXT, ok: true, violations: [], error: null },
-  {
-    bullet_id: "b.acme.2",
-    original: "Ran the build.",
-    text: "Led a Kubernetes rollout.",
-    ok: false,
-    violations: [{ kind: "tech", value: "Kubernetes", message: "mentions Kubernetes, which this bullet does not claim" }],
-    error: null,
-  },
-];
-const withAi = (rewordings: Record<string, string> | undefined) =>
-  rewordings
-    ? {
-        ...tailored,
-        entries: [{ ...tailored.entries[0]!, bullets: [{ ...tailored.entries[0]!.bullets[0]!, text: AI_TEXT }] }],
-        report: { ...tailored.report, reworded_bullets: ["b.acme.1"] },
-      }
-    : tailored;
-
-describe("activeRewordings", () => {
-  it("keeps fact-checked wordings the user has not switched back", () => {
-    const ai = { model: "m", rewordings: reworded };
-    expect(activeRewordings(null, new Set())).toEqual({});
-    expect(activeRewordings(ai, new Set())).toEqual({ "b.acme.1": AI_TEXT });
-    expect(activeRewordings(ai, new Set(["b.acme.1"]))).toEqual({});
-  });
-});
-
-describe("TailorPage with Claude rewording the whole resume", () => {
-  it("rewords, tailors with the passing wordings, lets a bullet go back, and exports them", async () => {
-    const calls = mockApi({
-      "POST /api/rewrite/resume": { body: { model: "claude-x", rewordings: reworded } },
-      "POST /api/tailor/preview": (body) => ({ body: withAi((body as { rewordings?: Record<string, string> }).rewordings) }),
-      "POST /api/tailor/pdf": fittedPdf,
-      "POST /api/applications": { status: 201, body: { id: "x", pdf_filename: "R.pdf", pages: 1, tailored: true } },
-    });
-    const user = userEvent.setup();
-    render(<TailorPage aiAvailable />);
-    await user.type(screen.getByLabelText("Job posting"), POSTING);
-    await user.click(screen.getByLabelText("Let Claude reword the whole resume for this job"));
-    await user.click(screen.getByRole("button", { name: "Tailor" }));
-
-    expect(await screen.findByText(/claude-x reworded 1 of 2 bullets/)).toBeInTheDocument();
-    await screen.findByText("Fits on one page");
-    expect(calls[0]).toMatchObject({ path: "/api/rewrite/resume", body: { posting: POSTING } });
-    const rewordings = { "b.acme.1": AI_TEXT };
-    expect(calls[1]?.body).toMatchObject({ rewordings });
-    expect(calls[2]?.body).toMatchObject({ rewordings, fit_one_page: true });
-    expect(screen.getByText("AI", { selector: ".tag" })).toBeInTheDocument();
-    expect(screen.getByText(/Your wording:/)).toBeInTheDocument();
-    expect(screen.getByText(/1 kept your wording because/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Save and export" }));
-    await screen.findByRole("link", { name: "Download R.pdf" });
-    expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject({ rewordings });
-
-    await user.click(screen.getByRole("button", { name: "Use my wording" }));
-    expect(await screen.findByRole("button", { name: "Use the AI wording" })).toBeInTheDocument();
-    await screen.findByRole("button", { name: "Tailor" });
-    const previews = calls.filter((c) => c.path === "/api/tailor/preview");
-    expect(previews.at(-2)?.body).toEqual({ posting: POSTING, options: { max_bullets_per_entry: null, max_projects: null } });
-    expect(previews.at(-1)?.body).not.toHaveProperty("rewordings");
-    expect(calls.filter((c) => c.path === "/api/rewrite/resume")).toHaveLength(1);
-  });
-
-  it("compares with the user's own wordings and rescores without asking Claude again", async () => {
-    const calls = mockApi({
-      "POST /api/rewrite/resume": { body: { model: "claude-x", rewordings: reworded } },
-      "POST /api/tailor/preview": (body) => {
-        const rewordings = (body as { rewordings?: Record<string, string> }).rewordings;
-        const preview = withAi(rewordings);
-        return { body: { ...preview, report: { ...preview.report, coverage: 0.8 }, baseline_coverage: rewordings ? 0.6 : null } };
-      },
-      "POST /api/tailor/pdf": fittedPdf,
-    });
-    const user = userEvent.setup();
-    render(<TailorPage aiAvailable />);
-    await user.type(screen.getByLabelText("Job posting"), POSTING);
-    await user.click(screen.getByLabelText("Let Claude reword the whole resume for this job"));
-    await user.click(screen.getByRole("button", { name: "Tailor" }));
-    await screen.findByText("Fits on one page");
-    await screen.findByRole("button", { name: "Tailor" });
-    expect(screen.getByText("80%")).toBeInTheDocument();
-    expect(screen.getByText(/With your saved wordings: 60% \(the new wordings add 20 points\)/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Rescore" }));
-    await screen.findByRole("button", { name: "Tailor" });
-    expect(calls.filter((c) => c.path === "/api/rewrite/resume")).toHaveLength(1);
-    expect(calls.filter((c) => c.path === "/api/tailor/preview").at(-1)?.body).toMatchObject({
-      rewordings: { "b.acme.1": AI_TEXT },
-    });
-  });
-
-  it("rewords every bullet with one button after tailoring, keeping the user's own edits", async () => {
-    const twoBullets = {
-      ...tailored,
-      entries: [
-        {
-          ...tailored.entries[0]!,
-          bullets: [tailored.entries[0]!.bullets[0]!, { id: "b.acme.2", variant_id: "v1", text: "Ran the build." }],
-        },
-      ],
-    };
-    const calls = mockApi({
-      "POST /api/rewrite/resume": { body: { model: "claude-x", rewordings: reworded } },
-      "POST /api/tailor/preview": { body: twoBullets },
-      "POST /api/tailor/pdf": fittedPdf,
-    });
-    const user = userEvent.setup();
-    render(<TailorPage aiAvailable />);
-    await user.type(screen.getByLabelText("Job posting"), POSTING);
-    await user.click(screen.getByRole("button", { name: "Tailor" }));
-    await screen.findByText("Fits on one page");
-    await screen.findByRole("button", { name: "Tailor" });
-    expect(screen.getAllByRole("button", { name: "Reword for this job" })).toHaveLength(1);
-
-    await user.click(screen.getByRole("button", { name: "Edit" }));
-    await user.clear(screen.getByLabelText("Engineer, bullet 1"));
-    await user.type(screen.getByLabelText("Engineer, bullet 1"), "My own wording.");
-    await user.click(screen.getByRole("button", { name: "Apply edits" }));
-    await screen.findByRole("button", { name: "Tailor" });
-
-    await user.click(screen.getByRole("button", { name: "Reword for this job" }));
-    expect(await screen.findByText(/claude-x reworded 1 of 2 bullets/)).toBeInTheDocument();
-    await screen.findByRole("button", { name: "Tailor" });
-    expect(calls.filter((c) => c.path === "/api/rewrite/resume")).toHaveLength(1);
-    expect(calls.filter((c) => c.path === "/api/tailor/preview").at(-2)?.body).toMatchObject({
-      rewordings: { "b.acme.1": "My own wording." },
-    });
-  });
-
+describe("TailorPage saved wordings", () => {
   it("uses the saved wording the user picks for a bullet, and exports with it", async () => {
     const SECOND = "Built a **FastAPI** cache that cut report time by **35%**.";
     const wordings = [
@@ -515,45 +383,160 @@ describe("TailorPage with Claude rewording the whole resume", () => {
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject(choice);
   });
 
-  it("keeps the current resume when the one-button rewording fails", async () => {
-    const calls = mockApi({
-      "POST /api/rewrite/resume": { status: 502, body: { detail: "Claude Code failed: x" } },
-      "POST /api/tailor/preview": { body: tailored },
-      "POST /api/tailor/pdf": fittedPdf,
-    });
-    const user = userEvent.setup();
-    render(<TailorPage aiAvailable />);
-    await user.type(screen.getByLabelText("Job posting"), POSTING);
-    await user.click(screen.getByRole("button", { name: "Tailor" }));
-    await screen.findByText("Fits on one page");
-    await screen.findByRole("button", { name: "Tailor" });
-    const builds = calls.filter((c) => c.path === "/api/tailor/preview").length;
+});
 
-    await user.click(screen.getByRole("button", { name: "Reword for this job" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("nothing was changed: Claude Code failed: x");
-    expect(screen.getByRole("button", { name: "Tailor" })).toBeEnabled();
-    expect(calls.filter((c) => c.path === "/api/tailor/preview")).toHaveLength(builds);
+const ORIGINAL = tailored.entries[0]!.bullets[0]!.text;
+const TWEAK = "Cut report time by **35%** with a test-first (TDD) FastAPI cache.";
+const SKILL = "TDD (Test-Driven Development)";
+const gaps: GapsResponse = {
+  model: "claude-x",
+  terms: [
+    { term: "Kubernetes", required: false, supported: false, reason: "No container work on the resume.", evidence: [], skill: null, bullets: [] },
+    {
+      term: "TDD",
+      required: true,
+      supported: true,
+      reason: "The FastAPI cache was built with tests first.",
+      evidence: ["b.acme.1"],
+      skill: { category_id: "skills.lang", category_label: "Languages", item: SKILL },
+      bullets: [
+        { bullet_id: "b.acme.1", original: ORIGINAL, text: TWEAK, ok: true, violations: [], error: null },
+        {
+          bullet_id: "b.acme.2",
+          original: "Ran the build.",
+          text: "Ran the TDD build on Kubernetes.",
+          ok: false,
+          violations: [{ kind: "tech", value: "Kubernetes", message: "mentions Kubernetes, which this bullet does not claim" }],
+          error: null,
+        },
+      ],
+    },
+  ],
+};
+
+/** The tailored page with the request's rewording and skill edits applied, as the server would. */
+const applied = (body: unknown) => {
+  const { rewordings, skills } = body as { rewordings?: Record<string, string>; skills?: Record<string, string[]> };
+  const bullet = { ...tailored.entries[0]!.bullets[0]!, text: rewordings?.["b.acme.1"] ?? ORIGINAL };
+  return {
+    body: {
+      ...tailored,
+      entries: [{ ...tailored.entries[0]!, bullets: [bullet] }],
+      skills: [{ ...tailored.skills[0]!, items: skills?.["skills.lang"] ?? tailored.skills[0]!.items }],
+      report: { ...tailored.report, reworded_bullets: rewordings ? ["b.acme.1"] : [] },
+    },
+  };
+};
+
+async function tailorThenFill(aiAvailable = true) {
+  const user = userEvent.setup();
+  render(<TailorPage aiAvailable={aiAvailable} />);
+  await user.type(screen.getByLabelText("Job posting"), POSTING);
+  await user.click(screen.getByRole("button", { name: "Tailor" }));
+  await screen.findByText("Fits on one page");
+  await screen.findByRole("button", { name: "Tailor" });
+  return user;
+}
+
+const previews = (calls: { path: string; body?: unknown }[]) => calls.filter((c) => c.path === "/api/tailor/preview");
+
+describe("TailorPage filling missing terms", () => {
+  it("proposes changes, shows ticked ones as diffs on the page, and exports them", async () => {
+    const calls = mockApi({
+      "POST /api/rewrite/gaps": { body: gaps },
+      "POST /api/tailor/preview": applied,
+      "POST /api/tailor/pdf": fittedPdf,
+      "POST /api/applications": { status: 201, body: { id: "x", pdf_filename: "R.pdf", pages: 1, tailored: true } },
+    });
+    const user = await tailorThenFill();
+    const builds = previews(calls).length;
+
+    await user.click(screen.getByRole("button", { name: "Fill missing terms" }));
+    expect(await screen.findByText(/claude-x found related experience for 1 of 2 missing terms/)).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/api/rewrite/gaps")?.body).toEqual({
+      posting: POSTING,
+      options: { max_bullets_per_entry: null, max_projects: null },
+    });
+    expect(screen.getByText("No container work on the resume.")).toBeInTheDocument();
+    expect(screen.getByText("Not added")).toBeInTheDocument();
+    expect(screen.getByText(/1 bullet change was dropped by the fact-check/)).toBeInTheDocument();
+    // Proposals change nothing until ticked; their diffs show in the panel only.
+    expect(previews(calls)).toHaveLength(builds);
+    expect(screen.getAllByText("test-first (TDD)", { selector: "ins" })).toHaveLength(1);
+
+    await user.click(screen.getByRole("checkbox", { name: /Add TDD \(Test-Driven Development\) to Languages/ }));
+    await screen.findByRole("button", { name: "Tailor" });
+    await user.click(screen.getByRole("checkbox", { name: "Update Acme, bullet 1" }));
+    await screen.findByRole("button", { name: "Tailor" });
+
+    const edits = {
+      rewordings: { "b.acme.1": TWEAK },
+      skills: { "skills.lang": ["Python", "C#", SKILL] },
+      terms: { "b.acme.1": ["TDD"] },
+    };
+    expect(previews(calls).at(-1)?.body).toMatchObject(edits);
+    expect(calls.filter((c) => c.path === "/api/tailor/pdf").at(-1)?.body).toMatchObject(edits);
+    // On the page: the bullet's tag and diff, and the added skill highlighted.
+    expect(screen.getByText("+TDD", { selector: ".tag" })).toBeInTheDocument();
+    expect(screen.getAllByText("test-first (TDD)", { selector: "ins" })).toHaveLength(2);
+    expect(screen.getAllByText(SKILL, { selector: "ins" })).toHaveLength(2);
+
+    await user.click(screen.getByRole("button", { name: "Save and export" }));
+    await screen.findByRole("link", { name: "Download R.pdf" });
+    expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject(edits);
+
+    await user.click(screen.getByRole("checkbox", { name: "Update Acme, bullet 1" }));
+    await screen.findByRole("button", { name: "Tailor" });
+    const last = previews(calls).at(-1)?.body;
+    expect(last).not.toHaveProperty("rewordings");
+    expect(last).not.toHaveProperty("terms");
+    expect(screen.queryByText("+TDD", { selector: ".tag" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Discard my edits" }));
+    await screen.findByRole("button", { name: "Tailor" });
+    expect(previews(calls).at(-1)?.body).not.toHaveProperty("skills");
+    expect(screen.getByRole("checkbox", { name: /Add TDD/ })).not.toBeChecked();
   });
 
-  it("falls back to the user's wordings when Claude fails", async () => {
+  it("asks again with only the user's own edits, clearing earlier ticks", async () => {
     const calls = mockApi({
-      "POST /api/rewrite/resume": { status: 502, body: { detail: "Claude Code failed: x" } },
+      "POST /api/rewrite/gaps": { body: gaps },
+      "POST /api/tailor/preview": applied,
+      "POST /api/tailor/pdf": fittedPdf,
+    });
+    const user = await tailorThenFill();
+    await user.click(screen.getByRole("button", { name: "Fill missing terms" }));
+    await screen.findByText(/found related experience/);
+    await user.click(screen.getByRole("checkbox", { name: /Add TDD/ }));
+    await screen.findByRole("button", { name: "Tailor" });
+
+    await user.click(screen.getByRole("button", { name: "Fill missing terms" }));
+    await screen.findByRole("button", { name: "Tailor" });
+    const asks = calls.filter((c) => c.path === "/api/rewrite/gaps");
+    expect(asks).toHaveLength(2);
+    expect(asks[1]?.body).not.toHaveProperty("skills");
+    expect(screen.getByRole("checkbox", { name: /Add TDD/ })).not.toBeChecked();
+    expect(previews(calls).at(-1)?.body).not.toHaveProperty("skills");
+  });
+
+  it("keeps the current resume when the AI fails", async () => {
+    const calls = mockApi({
+      "POST /api/rewrite/gaps": { status: 502, body: { detail: "Claude Code failed: x" } },
       "POST /api/tailor/preview": { body: tailored },
       "POST /api/tailor/pdf": fittedPdf,
     });
-    const user = userEvent.setup();
-    render(<TailorPage aiAvailable />);
-    await user.type(screen.getByLabelText("Job posting"), POSTING);
-    await user.click(screen.getByLabelText("Let Claude reword the whole resume for this job"));
-    await user.click(screen.getByRole("button", { name: "Tailor" }));
-    await screen.findByText("Fits on one page");
-    expect(screen.getByRole("alert")).toHaveTextContent("so your own wordings are used: Claude Code failed: x");
-    expect(calls.find((c) => c.path === "/api/tailor/preview")?.body).not.toHaveProperty("rewordings");
+    const user = await tailorThenFill();
+    const builds = previews(calls).length;
+    await user.click(screen.getByRole("button", { name: "Fill missing terms" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Claude couldn't look for the missing terms: Claude Code failed: x");
+    expect(screen.getByRole("button", { name: "Tailor" })).toBeEnabled();
+    expect(previews(calls)).toHaveLength(builds);
+    expect(screen.queryByText("Missing key terms")).not.toBeInTheDocument();
   });
 
   it("names the local model when it is the chosen AI", async () => {
     mockApi({
-      "POST /api/rewrite/resume": { status: 502, body: { detail: "no local model answered" } },
+      "POST /api/rewrite/gaps": { status: 502, body: { detail: "no local model answered" } },
       "POST /api/tailor/preview": { body: tailored },
       "POST /api/tailor/pdf": fittedPdf,
     });
@@ -565,16 +548,16 @@ describe("TailorPage with Claude rewording the whole resume", () => {
       </AiContext.Provider>,
     );
     await user.type(screen.getByLabelText("Job posting"), POSTING);
-    await user.click(screen.getByLabelText("Let your local model reword the whole resume for this job"));
     await user.click(screen.getByRole("button", { name: "Tailor" }));
     await screen.findByText("Fits on one page");
-    expect(screen.getByRole("alert")).toHaveTextContent("Your local model couldn't reword the resume");
+    await screen.findByRole("button", { name: "Tailor" });
+    await user.click(screen.getByRole("button", { name: "Fill missing terms" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your local model couldn't look for the missing terms");
   });
 
-  it("is unavailable when AI is off", () => {
-    mockApi({});
-    render(<TailorPage aiAvailable={false} />);
-    expect(screen.getByLabelText("Let Claude reword the whole resume for this job")).toBeDisabled();
-    expect(screen.getByText(/AI is off/)).toBeInTheDocument();
+  it("is unavailable when AI is off", async () => {
+    mockApi({ "POST /api/tailor/preview": { body: tailored }, "POST /api/tailor/pdf": fittedPdf });
+    await tailorThenFill(false);
+    expect(screen.getByRole("button", { name: "Fill missing terms" })).toBeDisabled();
   });
 });

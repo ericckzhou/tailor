@@ -1,12 +1,13 @@
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
-import type { Reworded, Rewordings, SkillEdits, TailoredBullet, TailorPreview, Violation } from "../api/types";
+import type { BulletTweak, Rewordings, SkillEdits, TailoredBullet, TailorPreview, Violation } from "../api/types";
 import { useAiName } from "./aiContext";
 import { Markup } from "./Markup";
 import { ErrorNotice } from "./Notice";
 import { ContentSection, TailoredEntries } from "./TailoredEntries";
 import { Violations } from "./Violations";
+import { WordDiff } from "./WordDiff";
 
 const MAX_WORDING_CHARS = 600;
 const MAX_SKILL_CHARS = 80;
@@ -77,12 +78,10 @@ export function collectEdits(
   return { bullets, skills };
 }
 
-interface AiProps {
-  /** The AI's rewording of this bullet, when the whole resume was reworded. */
-  ai?: Reworded;
-  /** True when the page shows the AI's wording for this bullet. */
-  usingAi: boolean;
-  onUseAi: (use: boolean) => void;
+/** A ticked change that works a missing posting term into a bullet. */
+export interface FillOnBullet {
+  term: string;
+  tweak: BulletTweak;
 }
 
 function SaveWordingButton({ bulletId, text, label, onSaved }: { bulletId: string; text: string; label: string; onSaved: () => Promise<void> }) {
@@ -112,45 +111,6 @@ function SaveWordingButton({ bulletId, text, label, onSaved }: { bulletId: strin
       </button>
       <ErrorNotice error={error} />
     </>
-  );
-}
-
-function AiWording({ bulletId, ai, usingAi, onUseAi, onSaved }: AiProps & { bulletId: string; ai: Reworded; onSaved: () => Promise<void> }) {
-  if (!ai.ok && ai.text === ai.original) {
-    return <p className="hint ai-note">The AI left this bullet as it was.</p>;
-  }
-  if (!ai.ok) {
-    return (
-      <details className="ai-note">
-        <summary className="hint">Kept your wording: the AI version didn't pass the fact-check</summary>
-        {ai.text !== ai.original && (
-          <p className="muted">
-            <Markup text={ai.text} />
-          </p>
-        )}
-        {ai.error && <p className="hint">{ai.error}</p>}
-        <Violations violations={ai.violations} />
-      </details>
-    );
-  }
-  return (
-    <div className="ai-note">
-      {usingAi ? (
-        <p className="hint">
-          Your wording: <Markup text={ai.original} />
-        </p>
-      ) : (
-        <p className="hint">
-          AI wording: <Markup text={ai.text} />
-        </p>
-      )}
-      <div className="row">
-        <button type="button" onClick={() => onUseAi(!usingAi)}>
-          {usingAi ? "Use my wording" : "Use the AI wording"}
-        </button>
-        <SaveWordingButton bulletId={bulletId} text={ai.text} label="Save the AI wording to my wordings" onSaved={onSaved} />
-      </div>
-    </div>
   );
 }
 
@@ -223,32 +183,37 @@ function WordingPicker({ bullet, current, disabled, onChoose }: {
   );
 }
 
-function BulletItem(props: AiProps & {
+function BulletItem(props: {
   bullet: TailoredBullet;
   edit?: string;
   rejected?: Violation[];
+  /** The ticked missing-term change for this bullet, if any. */
+  fill: FillOnBullet | null;
   busy: boolean;
   onUndo: () => void;
   onSaved: () => Promise<void>;
   onChooseWording: (variantId: string) => void;
 }) {
-  const { bullet, edit, rejected, busy, onUndo, onSaved, ai, usingAi, onUseAi, onChooseWording } = props;
-  const ownWording = (edit === undefined || rejected !== undefined) && !usingAi;
+  const { bullet, edit, rejected, fill, busy, onUndo, onSaved, onChooseWording } = props;
+  // The page shows the change only when no edit of the user's overrides it and it passed the fact-check.
+  const filled = edit === undefined && fill !== null && bullet.text === fill.tweak.text;
+  const ownWording = (edit === undefined || rejected !== undefined) && !filled;
   return (
     <li>
       <div className="bullet-line">
         <div className="bullet-text">
           {edit !== undefined && !rejected && <span className="tag tag-edit">Edited</span>}
-          {edit === undefined && usingAi && <span className="tag tag-ai">AI</span>}
+          {filled && <span className="tag tag-ai">+{fill.term}</span>}
           <Markup text={bullet.text} />
         </div>
         <WordingPicker bullet={bullet} current={ownWording ? bullet.variant_id : null} disabled={busy} onChoose={onChooseWording} />
       </div>
-      {edit !== undefined ? (
-        <EditNote bulletId={bullet.id} text={edit} rejected={rejected} onUndo={onUndo} onSaved={onSaved} />
-      ) : (
-        ai && <AiWording bulletId={bullet.id} ai={ai} usingAi={usingAi} onUseAi={onUseAi} onSaved={onSaved} />
+      {filled && (
+        <p className="hint ai-note tweak-diff">
+          <WordDiff before={fill.tweak.original} after={fill.tweak.text} />
+        </p>
       )}
+      {edit !== undefined && <EditNote bulletId={bullet.id} text={edit} rejected={rejected} onUndo={onUndo} onSaved={onSaved} />}
     </li>
   );
 }
@@ -327,23 +292,41 @@ function Editor({ preview, categories, bulletEdits, skillEdits, onApply, onCance
   );
 }
 
+/** A category's skills, with the ones ticked to show missing terms highlighted as added. */
+function SkillItems({ items, added }: { items: string[]; added?: ReadonlySet<string> }) {
+  if (!added) return <>{items.join(", ")}</>;
+  return (
+    <>
+      {items.map((item, index) => (
+        <Fragment key={item}>
+          {index > 0 && ", "}
+          {added.has(item) ? <ins className="diff-inline">{item}</ins> : item}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 interface Props {
   preview: TailorPreview;
   aiAvailable: boolean;
-  /** True while the resume is being reworded, tailored or compiled. */
+  /** True while missing terms are looked for, or the resume is tailored or compiled. */
   busy: boolean;
-  /** The AI's rewordings by bullet id, when the whole resume was reworded. */
-  ai: ReadonlyMap<string, Reworded>;
+  /** The ticked missing-term change for a bullet, if any. */
+  fillOn: (bulletId: string) => FillOnBullet | null;
+  /** Skill category id -> skill lines ticked to show missing terms. */
+  addedSkills: ReadonlyMap<string, ReadonlySet<string>>;
+  /** True when any missing-term change is ticked. */
+  hasFills: boolean;
   /** The user's own edits for this resume. */
   bulletEdits: Rewordings;
   skillEdits: SkillEdits;
   /** Labels of every skill category seen, so an emptied one can still be named. */
   skillLabels: Readonly<Record<string, string>>;
-  onUseAi: (bulletId: string, use: boolean) => void;
   /** Use one of a bullet's saved wordings on this resume. */
   onChooseWording: (bulletId: string, variantId: string) => void;
-  /** Ask the chosen AI to reword every bullet on the page in one request. */
-  onReword: () => void;
+  /** Ask the chosen AI how to show the posting's missing key terms. */
+  onFillGaps: () => void;
   onApplyEdits: (bullets: Rewordings, skills: SkillEdits) => void;
   onUndoEdit: (bulletId: string) => void;
   onDiscardEdits: () => void;
@@ -352,16 +335,15 @@ interface Props {
 }
 
 export function TailoredContent(props: Props) {
-  const { preview, aiAvailable, busy, ai, bulletEdits, skillEdits, skillLabels } = props;
+  const { preview, aiAvailable, busy, bulletEdits, skillEdits, skillLabels, addedSkills } = props;
   const [editing, setEditing] = useState(false);
   const aiName = useAiName();
-  const reworded = new Set(preview.report.reworded_bullets);
   const editedSkills = new Set(preview.report.edited_skills ?? []);
   const rejected = new Map(
     preview.report.rejected_variants.filter((v) => REWORDING_ID.test(v.variant_id)).map((v) => [v.bullet_id, v.violations]),
   );
   const categories = skillCategories(preview, skillEdits, skillLabels);
-  const hasEdits = Object.keys(bulletEdits).length > 0 || Object.keys(skillEdits).length > 0;
+  const hasEdits = props.hasFills || Object.keys(bulletEdits).length > 0 || Object.keys(skillEdits).length > 0;
 
   const apply = (bullets: Rewordings, skills: SkillEdits) => {
     setEditing(false);
@@ -385,9 +367,9 @@ export function TailoredContent(props: Props) {
               className="small"
               disabled={busy || !aiAvailable}
               title={aiAvailable ? undefined : "AI is off. Choose Claude or a running local model in the top right."}
-              onClick={props.onReword}
+              onClick={props.onFillGaps}
             >
-              Reword for this job
+              Fill missing terms
             </button>
             <button type="button" className="small" disabled={busy} onClick={() => setEditing(true)}>
               Edit
@@ -397,8 +379,8 @@ export function TailoredContent(props: Props) {
       </div>
       {!editing && aiAvailable && (
         <p className="hint">
-          Reword for this job has {aiName} reword every bullet at once (a minute or more); each wording is fact-checked, and
-          bullets you edited keep your edit.
+          Fill missing terms has {aiName} look for related experience behind each key term the page is missing, and propose a
+          skill line and small bullet changes for each (a minute or more). Nothing changes until you tick it.
         </p>
       )}
 
@@ -421,13 +403,11 @@ export function TailoredContent(props: Props) {
                 bullet={b}
                 edit={bulletEdits[b.id]}
                 rejected={rejected.get(b.id)}
+                fill={props.fillOn(b.id)}
                 busy={busy}
                 onChooseWording={(variantId) => props.onChooseWording(b.id, variantId)}
                 onUndo={() => props.onUndoEdit(b.id)}
                 onSaved={props.onSaved}
-                ai={ai.get(b.id)}
-                usingAi={reworded.has(b.id)}
-                onUseAi={(use) => props.onUseAi(b.id, use)}
               />
             )}
           />
@@ -441,8 +421,8 @@ export function TailoredContent(props: Props) {
                   </li>
                 ) : (
                   <li key={c.id}>
-                    {editedSkills.has(c.id) && <span className="tag tag-edit">Edited</span>}
-                    <strong>{c.label}:</strong> {c.items.join(", ")}
+                    {editedSkills.has(c.id) && !addedSkills.has(c.id) && <span className="tag tag-edit">Edited</span>}
+                    <strong>{c.label}:</strong> <SkillItems items={c.items} added={addedSkills.get(c.id)} />
                   </li>
                 ),
               )}

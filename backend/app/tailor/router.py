@@ -17,7 +17,7 @@ from app.profile.store import ProfileStore, profile_version
 from app.tailor.job import guess_job
 from app.tailor.plan import TailorOptions, TailorResult, tailor
 from app.tailor.posting import MAX_POSTING_CHARS
-from app.tailor.rewordings import Rewordings, WordingChoices
+from app.tailor.rewordings import AddedTerms, Rewordings, WordingChoices
 from app.tailor.skill_edits import SkillEdits
 
 __all__ = ["router"]
@@ -33,6 +33,7 @@ class PreviewRequest(BaseModel):
     rewordings: Rewordings = {}
     skills: SkillEdits = {}
     wordings: WordingChoices = {}
+    terms: AddedTerms = {}
 
 
 class PdfRequest(PreviewRequest):
@@ -81,7 +82,7 @@ def preview(body: PreviewRequest, request: Request) -> dict:
     lexicon = default_lexicon()
     result = tailor(
         resume, body.posting, lexicon, body.options,
-        rewordings=body.rewordings, skills=body.skills, wordings=body.wordings,
+        rewordings=body.rewordings, skills=body.skills, wordings=body.wordings, terms=body.terms,
     )  # fmt: skip
     baseline = (
         tailor(resume, body.posting, lexicon, body.options, skills=body.skills, wordings=body.wordings).report.coverage
@@ -114,6 +115,7 @@ def preview_pdf(body: PdfRequest, request: Request) -> Response:
         fit = tailor_to_fit(
             resume, body.posting, default_lexicon(), body.options, compiler,
             max_pages=max_pages, rewordings=body.rewordings, skills=body.skills, wordings=body.wordings,
+            terms=body.terms,
         )  # fmt: skip
     except CompileError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc

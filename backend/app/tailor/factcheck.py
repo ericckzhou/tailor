@@ -7,6 +7,7 @@ already recorded as a claim of that bullet.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal
 
@@ -32,11 +33,19 @@ def claimed_scope(bullet: Bullet) -> ScopeLevel:
     return max(levels, key=_SCOPE_RANK.__getitem__) if levels else "built"
 
 
-def check_wording(bullet: Bullet, text: str, lexicon: Lexicon) -> tuple[Violation, ...]:
-    """Every way ``text`` (profile markup) asserts more than ``bullet``'s claims allow."""
+def check_wording(
+    bullet: Bullet, text: str, lexicon: Lexicon, *, extra_tech: Collection[str] = ()
+) -> tuple[Violation, ...]:
+    """Every way ``text`` (profile markup) asserts more than ``bullet``'s claims allow.
+
+    ``extra_tech`` are canonical terms the user confirmed for this bullet on one
+    resume only; they, and the terms they are made of, may be named on top of its claims.
+    """
     plain = markup_to_plain(text)
     metrics = {c.value for c in bullet.claims if isinstance(c, MetricClaim)}
     tech = {v for c in bullet.claims if isinstance(c, TechClaim) for v in c.values}
+    for term in extra_tech:
+        tech |= {term, *lexicon.parts(term)}
 
     violations = [
         Violation("metric", value, f"states {value!r}, which is not a recorded number for this bullet")

@@ -34,6 +34,7 @@ button.icon-delete {
   width: 28px; height: 28px; min-height: 0; padding: 0;
   border: 1px solid transparent; border-radius: 6px; background: none; color: var(--neg); box-shadow: none;
 }
+.variants button.icon-delete { width: 22px; height: 22px; vertical-align: middle; }
 button.icon-delete:hover:not(:disabled) { background: var(--neg-soft); border-color: transparent; color: var(--neg); }
 
 button.link { color: var(--accent); }
@@ -113,3 +114,20 @@ td.actions { text-align: right; white-space: nowrap; }
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
+
+/* Word diffs: what a change removes (struck, red) and adds (green), in both themes. */
+.diff del, .missing-terms .hint del { background: var(--neg-soft); color: var(--neg); text-decoration: line-through; border-radius: 3px; padding: 0 2px; }
+.diff ins, .diff-inline, .missing-terms .hint ins { background: var(--pos-soft); color: var(--pos); text-decoration: none; border-radius: 3px; padding: 0 2px; }
+.diff-rewrite { display: flex; flex-direction: column; gap: 4px; }
+.tweak-diff { margin: 4px 0 0 24px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.ai-note.tweak-diff { margin-left: 0; }
+
+/* Missing key terms: one row per term, its proposals as checkboxes. */
+.term-fills { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.term-fill { padding-top: 12px; border-top: 1px solid var(--line); }
+.term-fill:first-child { padding-top: 0; border-top: 0; }
+.term-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.term-fill .hint { margin: 4px 0; }
+.term-fill .check { margin-top: 6px; }
+.term-tweak { margin-top: 4px; }
+.tag-muted { background: var(--sunken); color: var(--faint); border-color: transparent; }

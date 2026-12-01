@@ -230,3 +230,31 @@ def test_pdf_uses_chosen_wording(home, sample_tex: str) -> None:
 def test_preview_rejects_malformed_wordings(client: TestClient, wordings: dict) -> None:
     response = client.post("/api/tailor/preview", json={"posting": POSTING, "wordings": wordings}, headers=UI)
     assert response.status_code == 422
+
+
+GAP_POSTING = "Requirements\n- TDD\n- Jest"
+TDD_A = "Added React components and Jest tests (TDD) for the billing dashboard, raising coverage to 80%."
+
+
+def test_preview_and_pdf_accept_confirmed_terms(home, sample_tex: str) -> None:
+    ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-11-30"))
+    seen: list[str] = []
+
+    def compiler(tex: str) -> bytes:
+        seen.append(tex)
+        return make_pdf(["resume"])
+
+    client = TestClient(create_app(Settings(home=home, port=PORT), compiler=compiler), base_url=f"http://127.0.0.1:{PORT}")
+    body = {"posting": GAP_POSTING, "rewordings": {"b.widget-co.1": TDD_A}, "terms": {"b.widget-co.1": ["TDD"]}}
+    preview = client.post("/api/tailor/preview", json=body, headers=UI).json()
+    assert preview["report"]["reworded_bullets"] == ["b.widget-co.1"]
+    assert client.post("/api/tailor/pdf", json=body, headers=UI).status_code == 200
+    assert "(TDD)" in seen[-1]
+    without = {**body, "terms": {}}
+    assert client.post("/api/tailor/preview", json=without, headers=UI).json()["report"]["reworded_bullets"] == []
+
+
+@pytest.mark.parametrize("terms", [{"B.Bad": ["TDD"]}, {"b.widget-co.1": [""]}, {"b.widget-co.1": ["x" * 81]}])
+def test_preview_rejects_malformed_terms(client: TestClient, terms: dict) -> None:
+    response = client.post("/api/tailor/preview", json={"posting": POSTING, "terms": terms}, headers=UI)
+    assert response.status_code == 422

@@ -104,8 +104,15 @@ class _Tailor:
         rewordings: Mapping[str, str],
         skill_edits: Mapping[str, Sequence[str]],
         wordings: Mapping[str, str],
+        terms: Mapping[str, Sequence[str]],
     ) -> None:
         self.posting = posting
+        # Only terms the posting asks for may be confirmed for a bullet.
+        wanted = {t.term for t in posting.terms}
+        self.terms = {
+            bullet_id: frozenset(c for t in found if (c := lexicon.canonical(t)) in wanted)
+            for bullet_id, found in terms.items()
+        }
         self.lexicon = lexicon
         self.options = options
         self.rewordings = rewordings
@@ -126,7 +133,7 @@ class _Tailor:
         text = self.rewordings.get(bullet.id)
         if text is None:
             return None
-        violations = check_wording(bullet, text, self.lexicon)
+        violations = check_wording(bullet, text, self.lexicon, extra_tech=self.terms.get(bullet.id, frozenset()))
         if violations:
             self.rejected.append(RejectedVariant(bullet.id, REWORDING_ID, violations))
             return None
@@ -283,15 +290,18 @@ def tailor(
     rewordings: Mapping[str, str] | None = None,
     skills: Mapping[str, Sequence[str]] | None = None,
     wordings: Mapping[str, str] | None = None,
+    terms: Mapping[str, Sequence[str]] | None = None,
 ) -> TailorResult:
     """Tailor ``resume`` to a posting. ``rewordings`` (bullet id -> wording) are
     used in place of the approved wordings when they pass fact-check.
     ``skills`` (category id -> items) are the user's own skill lists for this
     resume, used as given; unknown categories are ignored. ``wordings``
     (bullet id -> variant id) pick which saved wording a bullet uses, when that
-    wording is approved and passes fact-check; a rewording still comes first."""
+    wording is approved and passes fact-check; a rewording still comes first.
+    ``terms`` (bullet id -> terms) are posting terms the user confirmed their
+    experience covers: that bullet's rewording may name them; others are ignored."""
     posting = analyze_posting(posting_text, lexicon)
-    state = _Tailor(posting, lexicon, options or TailorOptions(), rewordings or {}, skills or {}, wordings or {})
+    state = _Tailor(posting, lexicon, options or TailorOptions(), rewordings or {}, skills or {}, wordings or {}, terms or {})
     tailored = resume.model_copy(
         update={
             "experience": state.experience(resume.experience),

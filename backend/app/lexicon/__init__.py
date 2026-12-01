@@ -71,6 +71,25 @@ class Lexicon:
     def canonical(self, term: str) -> str | None:
         return self._lookup.get(term.strip().lower())
 
+    def aliases(self, term: str) -> tuple[str, ...]:
+        canonical = self.canonical(term)
+        return self._terms[canonical].aliases if canonical else ()
+
+    def parts(self, term: str) -> frozenset[str]:
+        """Other canonical terms named inside ``term``'s spellings, e.g. LLM in "LLM Evaluation"."""
+        canonical = self.canonical(term)
+        if canonical is None:
+            return frozenset()
+        found: set[str] = set()
+        for form in (canonical, *self._terms[canonical].aliases):
+            words = form.split()
+            for start in range(len(words)):
+                for end in range(start + 1, len(words) + 1):
+                    if end - start < len(words):
+                        found.update(self.find(" ".join(words[start:end])))
+        found.discard(canonical)
+        return frozenset(found)
+
     def tags(self, term: str) -> tuple[str, ...]:
         canonical = self.canonical(term)
         return self._terms[canonical].tags if canonical else ()

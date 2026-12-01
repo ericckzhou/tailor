@@ -112,7 +112,9 @@ Rewording suggestions are optional. Tailoring works without them, and the top-ri
 - **Local, nothing leaves your machine:** install [Ollama](https://ollama.com), run `ollama pull llama3.1`, leave it running, and switch the toggle to *Local*. Any OpenAI-compatible server works (set `TAILOR_LOCAL_LLM_URL`). Small models fail the fact-check or return malformed output more often, so a 7B+ instruction model works best.
 - **Off:** set `TAILOR_AI_PROVIDER=off`.
 
-Only the bullet being reworded and the posting terms it already claims are sent. Every suggestion goes through the same fact-check as your own wordings.
+Rewording one bullet sends only that bullet and the posting terms it already claims. Every suggestion goes through the same fact-check as your own wordings.
+
+**Fill missing terms** (on the Tailor tab) sends the posting's missing key terms, the bullets on the page with the technologies each claims, the projects' tech lists and your skill categories, but never the posting text or contact details. For each missing term, the AI says whether your resume backs it up and why, then proposes a skill line and small bullet changes. Each bullet change is fact-checked with only that one term allowed. Nothing changes until you tick it, the changes show as a diff (struck red = removed, green = added), and they apply to that resume only.
 
 ## Tests
 

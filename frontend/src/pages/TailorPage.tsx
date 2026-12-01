@@ -2,11 +2,10 @@ import { useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
 import type {
+  GapsResponse,
   JobGuess,
   PdfPreview,
   ResumeEdits,
-  Reworded,
-  RewordResponse,
   Rewordings,
   SkillEdits,
   TailorOptions,
@@ -16,10 +15,12 @@ import type {
 } from "../api/types";
 import { useAiName } from "../components/aiContext";
 import { ExportForm } from "../components/ExportForm";
+import { MissingTerms } from "../components/MissingTerms";
 import { ErrorNotice } from "../components/Notice";
 import { ResumePane } from "../components/ResumePane";
 import { TailoredContent } from "../components/TailoredContent";
 import { TailorReportView } from "../components/TailorReportView";
+import { combineEdits, fillItems, tickFill, tweakOn } from "../components/termFills";
 
 const MAX_POSTING = 50_000;
 const NONE: ReadonlySet<string> = new Set();
@@ -48,24 +49,16 @@ export function typeInto(value: string): Guessable {
   return { value, typed: value.trim() !== "" };
 }
 
-/** The AI's fact-checked wordings, minus the bullets the user switched back to their own. */
-export function activeRewordings(ai: RewordResponse | null, declined: ReadonlySet<string>): Rewordings {
-  if (!ai) return {};
-  return Object.fromEntries(ai.rewordings.filter((r) => r.ok && !declined.has(r.bullet_id)).map((r) => [r.bullet_id, r.text]));
+/** Bullet id -> where it sits on the page, e.g. "Widget Co, bullet 1". */
+function bulletPlaces(preview: TailorPreview): Map<string, string> {
+  return new Map(
+    preview.entries.flatMap((entry) => entry.bullets.map((b, index) => [b.id, `${entry.org ?? entry.title}, bullet ${index + 1}`] as const)),
+  );
 }
 
-/**
- * What this resume uses on top of the profile: the AI's wordings, overridden by the user's own edits,
- * and the saved wording picked for a bullet where neither applies.
- */
-export function combineEdits(
-  ai: RewordResponse | null,
-  declined: ReadonlySet<string>,
-  bulletEdits: Rewordings,
-  skills: SkillEdits,
-  wordings: WordingChoices = {},
-): ResumeEdits {
-  return { rewordings: { ...activeRewordings(ai, declined), ...bulletEdits }, skills, wordings };
+/** Each skill category's items on the page, minus the skill lines ticked to show missing terms. */
+function skillsWithout(preview: TailorPreview, added: ReadonlyMap<string, ReadonlySet<string>>): Record<string, string[]> {
+  return Object.fromEntries(preview.skills.map((c) => [c.id, c.items.filter((item) => !added.get(c.id)?.has(item))]));
 }
 
 const NO_EDITS: ResumeEdits = { rewordings: {}, skills: {}, wordings: {} };
@@ -88,44 +81,31 @@ interface Built {
   fitOnePage: boolean;
 }
 
-type Busy = "reword" | "tailor" | "pdf" | "score";
+type Busy = "gaps" | "tailor" | "pdf" | "score";
 
 const BUSY_LABEL: Record<Busy, string> = {
-  reword: "Rewording…",
+  gaps: "Looking for missing terms…",
   tailor: "Tailoring…",
   pdf: "Compiling PDF…",
   score: "Scoring…",
 };
 
-function AiSummary({ ai }: { ai: RewordResponse }) {
-  const ok = ai.rewordings.filter((r) => r.ok).length;
-  const unchanged = ai.rewordings.filter((r) => !r.ok && r.text === r.original).length;
-  const rejected = ai.rewordings.length - ok - unchanged;
-  return (
-    <p className="notice notice-info">
-      {ai.model} reworded {ok} of {ai.rewordings.length} bullets.
-      {unchanged > 0 && ` ${unchanged} left as they were.`}
-      {rejected > 0 && ` ${rejected} kept your wording because the AI version didn't pass the fact-check.`} These
-      wordings are used for this resume only; save any you like to your wordings.
-    </p>
-  );
-}
-
 export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   const aiName = useAiName(true);
-  const aiNameInline = useAiName();
   const [posting, setPosting] = useState("");
   const [maxBullets, setMaxBullets] = useState("");
   const [maxProjects, setMaxProjects] = useState("");
   const [fitOnePage, setFitOnePage] = useState(true);
-  const [rewordAll, setRewordAll] = useState(false);
   const [preview, setPreview] = useState<TailorPreview | null>(null);
   const [score, setScore] = useState<Score | null>(null);
   const [built, setBuilt] = useState<Built | null>(null);
   const [pdf, setPdf] = useState<{ preview: PdfPreview; fitted: boolean } | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
-  const [ai, setAi] = useState<RewordResponse | null>(null);
-  const [declined, setDeclined] = useState<ReadonlySet<string>>(NONE);
+  // The AI's proposals for the posting's missing terms, which of them the user ticked, and each
+  // skill category's items on the page before any was ticked.
+  const [gaps, setGaps] = useState<GapsResponse | null>(null);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(NONE);
+  const [baseSkills, setBaseSkills] = useState<Readonly<Record<string, string[]>>>({});
   // The user's own edits for this job: bullet id -> wording, skill category id -> skills.
   const [bulletEdits, setBulletEdits] = useState<Rewordings>({});
   const [skillEdits, setSkillEdits] = useState<SkillEdits>({});
@@ -198,73 +178,79 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     void build(++run.current, applied);
   };
 
-  /**
-   * The chosen AI's rewording of every bullet the limits keep, or null when it failed (``failure`` is
-   * shown) or run ``id`` was superseded.
-   */
-  const askAi = async (id: number, failure: string): Promise<RewordResponse | null> => {
-    setBusy("reword");
-    try {
-      const response = await api.rewordResume(posting, options);
-      if (run.current !== id) return null;
-      setAi(response);
-      setDeclined(NONE);
-      return response;
-    } catch (err) {
-      if (run.current === id) setError(`${failure}: ${errorMessage(err)}`);
-      return null;
-    }
-  };
+  const fills = gaps?.terms ?? null;
+  const addedSkills = fillItems(fills, ticked);
 
   const tailorToPosting = async () => {
-    const id = ++run.current;
     setError(null);
-    setDeclined(NONE);
-    let response: RewordResponse | null = null;
-    if (rewordAll && aiAvailable) {
-      response = await askAi(id, `${aiName} couldn't reword the resume, so your own wordings are used`);
+    await build(++run.current, combineEdits(fills, ticked, baseSkills, bulletEdits, skillEdits, wordings));
+  };
+
+  /**
+   * Ask the chosen AI how to show each key term the page is missing. It sees the page with the user's
+   * own edits only, so earlier ticks are cleared (and the page rebuilt without them).
+   */
+  const fillGaps = async () => {
+    const id = ++run.current;
+    const current = () => run.current === id;
+    setError(null);
+    setBusy("gaps");
+    const ownEdits = combineEdits(null, NONE, {}, bulletEdits, skillEdits, wordings);
+    try {
+      const response = await api.fillGaps(posting, options, ownEdits);
+      if (!current()) return;
+      if (preview) setBaseSkills(skillsWithout(preview, addedSkills));
+      setGaps(response);
+      setTicked(NONE);
+      if (ticked.size > 0) {
+        await build(id, ownEdits);
+        return;
+      }
+    } catch (err) {
+      if (current()) setError(`${aiName} couldn't look for the missing terms: ${errorMessage(err)}`);
     }
-    if (run.current !== id) return;
-    if (!response) setAi(null);
-    await build(id, combineEdits(response, NONE, bulletEdits, skillEdits, wordings));
+    if (current()) setBusy(null);
   };
 
-  /** Reword every bullet on the page in one request; bullets the user edited keep their edit. */
-  const rewordForJob = async () => {
-    const id = ++run.current;
+  /** Tick or untick one proposal. A bullet change replaces the user's edit of that bullet, which it was made from. */
+  const toggleFill = (key: string, on: boolean, bulletId?: string) => {
     setError(null);
-    const response = await askAi(id, `${aiName} couldn't reword the resume; nothing was changed`);
-    if (run.current !== id) return;
-    if (response) await build(id, combineEdits(response, NONE, bulletEdits, skillEdits, wordings));
-    else setBusy(null);
+    const next = tickFill(fills ?? [], ticked, key, on);
+    let edits = bulletEdits;
+    if (on && bulletId !== undefined && bulletId in bulletEdits) {
+      const { [bulletId]: _replaced, ...rest } = bulletEdits;
+      edits = rest;
+      setBulletEdits(rest);
+    }
+    setTicked(next);
+    void build(++run.current, combineEdits(fills, next, baseSkills, edits, skillEdits, wordings));
   };
 
-  const useAi = (bulletId: string, use: boolean) => {
-    const next = new Set(declined);
-    if (use) next.delete(bulletId);
-    else next.add(bulletId);
-    setDeclined(next);
-    void build(++run.current, combineEdits(ai, next, bulletEdits, skillEdits, wordings));
+  /** Ticked changes to ``bulletId``, unticked. */
+  const untickBullet = (bulletId: string): ReadonlySet<string> => {
+    const on = tweakOn(fills, ticked, bulletId);
+    return on ? tickFill(fills ?? [], ticked, JSON.stringify(["bullet", on.term, bulletId]), false) : ticked;
   };
 
-  /** Use one of the bullet's saved wordings on this resume, in place of its edit or the AI's wording. */
+  /** Use one of the bullet's saved wordings on this resume, in place of its edit or missing-term change. */
   const chooseWording = (bulletId: string, variantId: string) => {
     setError(null);
     const { [bulletId]: _edit, ...edits } = bulletEdits;
-    const nextDeclined = ai ? new Set(declined).add(bulletId) : declined;
+    const nextTicked = untickBullet(bulletId);
     const nextWordings = { ...wordings, [bulletId]: variantId };
     setBulletEdits(edits);
-    setDeclined(nextDeclined);
+    setTicked(nextTicked);
     setWordings(nextWordings);
-    void build(++run.current, combineEdits(ai, nextDeclined, edits, skillEdits, nextWordings));
+    void build(++run.current, combineEdits(fills, nextTicked, baseSkills, edits, skillEdits, nextWordings));
   };
 
   /** Use the user's own edits for this job and rebuild. */
-  const applyEdits = (bullets: Rewordings, skills: SkillEdits) => {
+  const applyEdits = (bullets: Rewordings, skills: SkillEdits, nextTicked: ReadonlySet<string> = ticked) => {
     setError(null);
     setBulletEdits(bullets);
     setSkillEdits(skills);
-    void build(++run.current, combineEdits(ai, declined, bullets, skills, wordings));
+    setTicked(nextTicked);
+    void build(++run.current, combineEdits(fills, nextTicked, baseSkills, bullets, skills, wordings));
   };
 
   const undoEdit = (bulletId: string) => {
@@ -280,8 +266,9 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setBuilt(null);
     setPdf(null);
     setPdfError(null);
-    setAi(null);
-    setDeclined(NONE);
+    setGaps(null);
+    setTicked(NONE);
+    setBaseSkills({});
     setBulletEdits({});
     setSkillEdits({});
     setWordings({});
@@ -292,7 +279,6 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
 
   const stale = built !== null && (built.fitOnePage !== fitOnePage || !sameLimits(built.options, options));
   const guessed =(!company.typed && company.value !== "") || (!role.typed && role.value !== "");
-  const aiByBullet = new Map<string, Reworded>((ai?.rewordings ?? []).map((r) => [r.bullet_id, r]));
 
   return (
     <section className="tailor-page">
@@ -322,20 +308,6 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
               <input type="checkbox" checked={fitOnePage} onChange={(e) => setFitOnePage(e.target.checked)} /> Keep it to
               one page
             </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={rewordAll && aiAvailable}
-                disabled={!aiAvailable}
-                onChange={(e) => setRewordAll(e.target.checked)}
-              />{" "}
-              Let {aiNameInline} reword the whole resume for this job
-            </label>
-            <p className="hint check-hint">
-              {aiAvailable
-                ? "Sends the chosen bullets (with the facts each may use), the job's technology terms and the role title. Every wording is fact-checked and any that adds a fact is dropped. Takes about a minute."
-                : "AI is off. Choose Claude or a running local model in the top right."}
-            </p>
             <div className="row">
               <button type="button" className="primary" disabled={!posting.trim() || busy !== null} onClick={tailorToPosting}>
                 {busy ? BUSY_LABEL[busy] : "Tailor"}
@@ -346,7 +318,6 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
 
           {preview && (
             <>
-              {ai && <AiSummary ai={ai} />}
               <ExportForm
                 posting={posting}
                 options={options}
@@ -367,20 +338,24 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                   onRescore={rescore}
                 />
               )}
+              {gaps && (
+                <MissingTerms gaps={gaps} ticked={ticked} where={bulletPlaces(preview)} busy={busy !== null} onToggle={toggleFill} />
+              )}
               <TailoredContent
                 preview={preview}
                 aiAvailable={aiAvailable}
                 busy={busy !== null}
-                ai={aiByBullet}
+                fillOn={(bulletId) => tweakOn(fills, ticked, bulletId)}
+                addedSkills={addedSkills}
+                hasFills={ticked.size > 0}
                 bulletEdits={bulletEdits}
                 skillEdits={skillEdits}
                 skillLabels={skillLabels}
-                onUseAi={useAi}
                 onChooseWording={chooseWording}
-                onReword={rewordForJob}
-                onApplyEdits={applyEdits}
+                onFillGaps={fillGaps}
+                onApplyEdits={(bullets, skills) => applyEdits(bullets, skills)}
                 onUndoEdit={undoEdit}
-                onDiscardEdits={() => applyEdits({}, {})}
+                onDiscardEdits={() => applyEdits({}, {}, NONE)}
                 onSaved={() => build(++run.current, applied)}
               />
             </>

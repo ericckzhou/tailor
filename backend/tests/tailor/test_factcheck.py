@@ -51,3 +51,18 @@ def test_humbler_scope_is_allowed(bullet: Bullet) -> None:
 def test_violation_has_readable_message(bullet: Bullet) -> None:
     (violation,) = check_wording(bullet, "Led the caching work.", default_lexicon())
     assert "led" in violation.message and "built" in violation.message
+
+
+def test_extra_tech_allows_only_the_confirmed_terms(bullet: Bullet) -> None:
+    text = "Cut report time by 35% with TDD, caching PostgreSQL queries behind FastAPI on AWS and Kubernetes."
+    found = check_wording(bullet, text, default_lexicon(), extra_tech={"TDD"})
+    assert [(v.kind, v.value) for v in found] == [("tech", "Kubernetes")]
+
+
+def test_extra_tech_also_allows_the_terms_it_is_made_of(bullet: Bullet) -> None:
+    lexicon = default_lexicon()
+    assert lexicon.parts("LLM Evaluation") == {"LLM"}
+    assert lexicon.parts("TDD") == frozenset() and lexicon.parts("nope") == frozenset()
+    text = "Cut report time by 35% with an LLM evaluation harness over PostgreSQL."
+    assert {v.value for v in check_wording(bullet, text, lexicon)} == {"LLM Evaluation", "LLM"}
+    assert check_wording(bullet, text, lexicon, extra_tech={"LLM Evaluation"}) == ()
