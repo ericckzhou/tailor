@@ -171,8 +171,10 @@ def remove_application(application_id: str, request: Request) -> dict:
 
 @router.get("/api/applications/{application_id}/resume.pdf")
 def application_pdf(application_id: str, request: Request) -> FileResponse:
+    archive = _archive(request)
     try:
-        path = _archive(request).pdf_path(application_id)
+        path = archive.pdf_path(application_id)
+        filename = archive.get(application_id).pdf_filename  # the name a company sees, not the file's own
     except ApplicationNotFound as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such application") from exc
-    return FileResponse(path, media_type="application/pdf", headers=_attachment(path.name))
+    return FileResponse(path, media_type="application/pdf", headers=_attachment(filename))

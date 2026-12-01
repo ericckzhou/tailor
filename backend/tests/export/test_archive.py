@@ -34,10 +34,9 @@ def test_create_keeps_the_pdf_as_a_file_and_the_rest_in_the_database(home: Path,
     archive = ApplicationArchive(home)
     record = archive.create(resume, request(job_url="https://jobs.example.com/1"), fake_compiler)
 
-    folder = home / "applications" / "2026-11-30_acme-inc_software-engineer"
-    assert record.id == folder.name
-    assert [p.name for p in folder.iterdir()] == ["Alex-Example-Resume.pdf"]
-    assert (folder / "Alex-Example-Resume.pdf").read_bytes() == FAKE_PDF
+    assert record.id == "2026-11-30_acme-inc_software-engineer"
+    assert [p.name for p in (home / "applications").iterdir()] == ["2026-11-30_acme-inc_software-engineer.pdf"]
+    assert archive.pdf_file(record.id).read_bytes() == FAKE_PDF
 
     saved = archive.get(record.id)
     assert saved == record
@@ -177,7 +176,7 @@ def test_list_is_empty_before_anything_is_saved(home: Path) -> None:
 def test_missing_pdf_is_flagged_not_hidden(home: Path, resume: Resume) -> None:
     archive = ApplicationArchive(home)
     record = archive.create(resume, request(), fake_compiler)
-    (home / "applications" / record.id / "Alex-Example-Resume.pdf").unlink()
+    archive.pdf_file(record.id).unlink()
     [listed] = archive.list()
     assert listed.id == record.id and listed.pdf_missing is True
     with pytest.raises(ApplicationNotFound):
@@ -188,7 +187,7 @@ def test_pdf_lookup(home: Path, resume: Resume) -> None:
     archive = ApplicationArchive(home)
     record = archive.create(resume, request(), fake_compiler)
     path = archive.pdf_path(record.id)
-    assert path.name == "Alex-Example-Resume.pdf"
+    assert path.name == f"{record.id}.pdf"
     assert path.read_bytes() == FAKE_PDF
 
 
@@ -258,7 +257,7 @@ def test_remove_moves_the_pdf_folder_to_trash_and_keeps_the_row(home: Path, resu
     assert [r.id for r in archive.list()] == [keep.id]
     trashed = list((home / "applications" / ".trash").iterdir())
     assert len(trashed) == 1 and trashed[0].name.startswith(gone.id)
-    assert (trashed[0] / "Alex-Example-Resume.pdf").read_bytes() == FAKE_PDF
+    assert trashed[0].suffix == ".pdf" and trashed[0].read_bytes() == FAKE_PDF
     with pytest.raises(ApplicationNotFound):
         archive.get(gone.id)
     with sqlite3.connect(home / "tailor.db") as conn:
@@ -278,8 +277,7 @@ def test_removing_twice_keeps_both_copies_in_trash(home: Path, resume: Resume) -
 def test_remove_works_when_the_pdf_folder_is_gone(home: Path, resume: Resume) -> None:
     archive = ApplicationArchive(home)
     record = archive.create(resume, request(), fake_compiler)
-    (home / "applications" / record.id / "Alex-Example-Resume.pdf").unlink()
-    (home / "applications" / record.id).rmdir()
+    archive.pdf_file(record.id).unlink()
     archive.remove(record.id)
     assert archive.list() == []
 

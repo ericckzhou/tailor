@@ -4,14 +4,15 @@ Details live in one row per application in ``<home>/tailor.db`` (see
 ``app.export.store``). The PDF stays a plain file, so it can be attached to
 the application as is::
 
-    <home>/applications/<date>_<company>_<role>[-N]/Firstname-Lastname-Resume.pdf
+    <home>/applications/<date>_<company>_<role>[-N].pdf
 
-Every PDF has the same name, hence one folder per application. The folder name
-is the application's id; its path is derived from the id, never stored.
+The file name is the application's id (its path is derived from the id, never
+stored), so saved PDFs are told apart at a glance. Downloads are still named
+``Firstname-Lastname-Resume.pdf`` (``pdf_filename``), the name a company sees.
 
-A PDF is written to a hidden staging folder, the row is inserted, the folder is
+A PDF is written to a hidden staging file, the row is inserted, the file is
 renamed into place, and only then is the row committed, so a failed export
-leaves neither a row nor a folder behind.
+leaves neither a row nor a file behind.
 """
 
 from __future__ import annotations
@@ -22,7 +23,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import sqlite3
 import tempfile
 import threading
@@ -115,7 +115,7 @@ class ApplicationRecord(BaseModel):
     coverage: float | None = None  # share of the posting shown on the page; None when not tailored
     status: ApplicationStatus = "applied"
     status_updated: str | None = None
-    pdf_missing: bool = False  # the PDF file is no longer in its folder
+    pdf_missing: bool = False  # the PDF is no longer at applications/<id>.pdf
 
 
 class ApplicationDetails(BaseModel):
@@ -252,26 +252,36 @@ class ApplicationArchive:
 
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
-            staging = Path(tempfile.mkdtemp(dir=self.root, prefix=".tmp-"))
+            handle, name = tempfile.mkstemp(dir=self.root, prefix=".tmp-", suffix=".pdf")
+            os.close(handle)
+            staging = Path(name)
             target: Path | None = None
             try:
-                write_file(staging / record.pdf_filename, pdf)
+                write_file(staging, pdf)
                 with connect(self.db_path) as conn, transaction(conn):
-                    free = self._free_path(conn, application_dir_name(request.on, request.company, request.role))
-                    insert_row(conn, {**row, "id": free.name})
-                    os.replace(staging, free)
-                    target = free  # only the commit is left; if it fails, the folder goes too
+                    application_id = self._free_id(conn, application_dir_name(request.on, request.company, request.role))
+                    insert_row(conn, {**row, "id": application_id})
+                    os.replace(staging, self.pdf_file(application_id))
+                    target = self.pdf_file(application_id)  # only the commit is left; if it fails, the PDF goes too
             except BaseException:
-                shutil.rmtree(target or staging, ignore_errors=True)
+                (target or staging).unlink(missing_ok=True)
                 raise
-        return record.model_copy(update={"id": target.name})
+        return record.model_copy(update={"id": application_id})
 
-    def _free_path(self, conn: sqlite3.Connection, base: str) -> Path:
+    def pdf_file(self, application_id: str) -> Path:
+        """Where an application's PDF is kept: ``applications/<id>.pdf``."""
+        return self.root / f"{application_id}.pdf"
+
+    def _free_id(self, conn: sqlite3.Connection, base: str) -> str:
         candidate, n = base, 1
-        while (self.root / candidate).exists() or self._live_row(conn, candidate) is not None:
+        while (
+            self.pdf_file(candidate).exists()
+            or (self.root / candidate).exists()  # a folder from the older layout
+            or self._live_row(conn, candidate) is not None
+        ):
             n += 1
             candidate = f"{base}-{n}"
-        return self.root / candidate
+        return candidate
 
     def set_status(self, application_id: str, status: ApplicationStatus) -> ApplicationRecord:
         """Record where the application stands. Only the row's status changes."""
@@ -287,26 +297,26 @@ class ApplicationArchive:
         return self.get(application_id)
 
     def remove(self, application_id: str) -> None:
-        """Take an application off the list. The row is kept and its PDF folder moves to ``applications/.trash``."""
+        """Take an application off the list. The row is kept and its PDF moves to ``applications/.trash``."""
         with self._lock, connect(self.db_path) as conn, transaction(conn):
             if self._live_row(conn, self._checked(application_id)) is None:
                 raise ApplicationNotFound(application_id)
-            folder = self.root / application_id
+            pdf = self.pdf_file(application_id)
             trash_name = None
-            if folder.is_dir():
+            if pdf.is_file():
                 trash = self.root / TRASH_DIR
                 trash.mkdir(exist_ok=True)
                 stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-                trash_name, n = f"{application_id}_{stamp}", 1
+                trash_name, n = f"{application_id}_{stamp}.pdf", 1
                 while (trash / trash_name).exists():
                     n += 1
-                    trash_name = f"{application_id}_{stamp}-{n}"
+                    trash_name = f"{application_id}_{stamp}-{n}.pdf"
             conn.execute(
                 "UPDATE applications SET removed_at = ?, trash_name = ? WHERE id = ? AND removed_at IS NULL",
                 (_now(), trash_name, application_id),
             )
             if trash_name is not None:
-                os.replace(folder, self.root / TRASH_DIR / trash_name)
+                os.replace(pdf, self.root / TRASH_DIR / trash_name)
 
     def restore(self, application_id: str) -> ApplicationRecord:
         """Put the most recently removed application with this id back on the list.
@@ -322,15 +332,16 @@ class ApplicationArchive:
             ).fetchone()
             if row is None:
                 raise ApplicationNotFound(application_id)
-            target = self._free_path(conn, application_id)
+            restored_id = self._free_id(conn, application_id)
             conn.execute(
                 "UPDATE applications SET id = ?, removed_at = NULL, trash_name = NULL WHERE pk = ?",
-                (target.name, row["pk"]),
+                (restored_id, row["pk"]),
             )
             trashed = self.root / TRASH_DIR / row["trash_name"] if row["trash_name"] else None
-            if trashed is not None and trashed.is_dir():
-                os.replace(trashed, target)
-        return self.get(target.name)
+            if trashed is not None and trashed.is_file():
+                self.root.mkdir(parents=True, exist_ok=True)
+                os.replace(trashed, self.pdf_file(restored_id))
+        return self.get(restored_id)
 
     # -- reading ---------------------------------------------------------------
 
@@ -358,7 +369,7 @@ class ApplicationArchive:
 
     def pdf_path(self, application_id: str) -> Path:
         record = self.get(application_id)
-        path = self.root / record.id / record.pdf_filename
+        path = self.pdf_file(record.id)
         if not path.is_file():
             raise ApplicationNotFound(application_id)
         return path
@@ -391,5 +402,5 @@ class ApplicationArchive:
         if status not in STATUSES:
             data["status"] = "applied"
         data["tailored"] = bool(data["tailored"])
-        data["pdf_missing"] = not (self.root / row["id"] / row["pdf_filename"]).is_file()
+        data["pdf_missing"] = not self.pdf_file(row["id"]).is_file()
         return ApplicationRecord.model_validate(data)

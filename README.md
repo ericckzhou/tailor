@@ -86,22 +86,24 @@ Every application you saved, with its date, match score, status (applied, interv
 
 **Save and export** keeps two things for each application:
 
-- **The PDF**, as a plain file you can attach when you apply, in its own folder:
+- **The PDF**, as a plain file named after the job, all in one folder:
 
   ```
-  private/applications/<date>_<company>_<role>/Firstname-Lastname-Resume.pdf
+  private/applications/<date>_<company>_<role>.pdf
   ```
 
-  For example, `private/applications/2026-12-01_acme_software-developer/`. Every PDF has the same name, so each gets its own folder. If the same date, company and role come up again, a `-2`, `-3`, and so on is added.
+  For example, `private/applications/2026-12-01_acme_software-developer.pdf`. If the same date, company and role come up again, a `-2`, `-3`, and so on is added.
+
+  The **Download** button on the Applications page names your copy `Firstname-Lastname-Resume.pdf`, so the company sees your name, not its own. If you attach the file straight from `private/applications/`, it keeps the job name, so rename it first.
 - **Everything else**, in one database file, `private/tailor.db`: company, role, link, date, status, match score, the job posting, what was picked, dropped and matched, any bullet and skill edits and missing terms you confirmed for this resume, and the LaTeX and resume content the PDF was built from.
 
 To back up your applications, copy the whole `private/` folder. Copy it while tailor is stopped: the database also uses `tailor.db-wal` and `tailor.db-shm` files while it runs.
 
-If you used an older version of tailor, its application folders (with `application.json`, `posting.txt`, `tailoring.json` and so on) are imported into the database the first time tailor starts. Each PDF stays where it was, and the other files are moved to `private/applications.imported/` as a backup. You can delete that folder once you've checked the Applications page.
+If you used an older version of tailor, its application folders (with `application.json`, `posting.txt`, `tailoring.json` and so on) are imported into the database the first time tailor starts. Each PDF moves out of its folder to `private/applications/<id>.pdf`, and the other files are moved to `private/applications.imported/` as a backup. You can delete that folder once you've checked the Applications page.
 
 Downloading a PDF also opens a **Save as** dialog in Chrome and Edge, so you can keep an extra copy wherever you like. Firefox and Safari save to your downloads folder unless "Always ask where to save files" is on. The copy in `private/applications/` is always kept either way.
 
-Deleting an application takes it off the list but keeps its details in the database, and moves its PDF folder to `private/applications/.trash/`. There's no undo button yet, and moving the folder back by hand won't bring it back to the list.
+Deleting an application takes it off the list but keeps its details in the database, and moves its PDF to `private/applications/.trash/`. There's no undo button yet, and moving the file back by hand won't bring it back to the list.
 
 ## AI suggestions (optional)
 

@@ -63,7 +63,7 @@ def test_folders_become_rows_and_only_the_pdf_stays(home: Path) -> None:
     assert details.tex == "\\documentclass{article}"
     assert details.resume_yml == "header: {}\n"
 
-    assert [p.name for p in (root / record.id).iterdir()] == [PDF]
+    assert [p.name for p in root.iterdir()] == [f"{record.id}.pdf"]  # out of its folder, renamed
     backup = home / "applications.imported" / record.id
     assert sorted(p.name for p in backup.iterdir()) == [
         "application.json", "posting.txt", "resume.tex", "resume.yml", "status.json", "tailoring.json",
@@ -97,6 +97,7 @@ def test_trashed_folders_become_removed_rows_that_can_be_restored(home: Path) ->
     assert restored.id == "2026-11-30_acme_developer"
     assert archive.pdf_path(restored.id).read_bytes() == FAKE_PDF
     assert (home / "applications.imported" / ".trash" / "2026-11-30_acme_developer_20261201T101500Z").is_dir()
+    assert list((root / ".trash").iterdir()) == []
 
 
 def test_broken_folders_are_left_alone(home: Path) -> None:
@@ -151,3 +152,42 @@ def test_new_exports_never_reuse_an_imported_id(home: Path, sample_tex: str) -> 
     request = ApplicationRequest(company="Acme", role="Developer", on=date(2026, 11, 30))
     record = archive.create(resume, request, lambda tex: FAKE_PDF)
     assert record.id == "2026-11-30_acme_developer-2"
+
+
+def test_folders_from_the_first_database_layout_are_flattened(home: Path) -> None:
+    """Rows saved while each PDF still had its own folder (no application.json, only the PDF)."""
+    from app.export.legacy import flatten_folders
+
+    root = home / "applications"
+    archive = ApplicationArchive(home)
+    make_folder(root, "2026-11-30_acme_developer")
+    (root / "2026-11-30_acme_developer" / "application.json").unlink()
+    kept = make_folder(root, "2026-11-29_other_role")  # still holds more than the PDF: left alone
+    assert flatten_folders(archive) == 1
+    assert (root / "2026-11-30_acme_developer.pdf").read_bytes() == FAKE_PDF
+    assert not (root / "2026-11-30_acme_developer").exists()
+    assert (kept / PDF).exists()
+
+
+def test_trashed_pdf_folders_are_flattened_and_still_restore(home: Path, sample_tex: str) -> None:
+    from datetime import date
+
+    from app.export.archive import ApplicationRequest
+    from app.export.legacy import flatten_folders
+    from app.latex.importer import import_resume
+
+    archive = ApplicationArchive(home)
+    resume = import_resume(sample_tex, approved_at="2026-11-30")
+    record = archive.create(resume, ApplicationRequest(company="Acme", role="Dev", on=date(2026, 11, 30)), lambda t: FAKE_PDF)
+    archive.remove(record.id)
+    # put the trashed PDF back in the older one-folder-per-application layout
+    [trashed] = (home / "applications" / ".trash").iterdir()
+    folder = trashed.with_suffix("")
+    folder.mkdir()
+    trashed.rename(folder / PDF)
+    import sqlite3
+
+    with sqlite3.connect(home / "tailor.db") as conn:
+        conn.execute("UPDATE applications SET trash_name = ?", (folder.name,))
+    assert flatten_folders(archive) == 1
+    assert archive.restore(record.id).pdf_missing is False

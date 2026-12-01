@@ -284,7 +284,7 @@ export interface ApplicationRecord {
   coverage: number | null;
   status: ApplicationStatus;
   status_updated: string | null;
-  /** The PDF is no longer in its folder under private/applications/. */
+  /** The PDF is no longer at private/applications/<id>.pdf. */
   pdf_missing: boolean;
 }
 

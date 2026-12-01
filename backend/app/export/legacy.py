@@ -2,10 +2,11 @@
 
 Each ``applications/<id>/`` folder with an ``application.json`` becomes a row,
 and each one under ``applications/.trash/`` becomes a removed row. Everything is
-inserted in one transaction. Afterwards the PDF stays where it is and the other
-files move to ``<home>/applications.imported/`` as a backup, so the next start
-finds nothing left to import. A folder whose row is already there (an import
-that stopped before the files were moved) is not imported twice.
+inserted in one transaction. Afterwards the other files move to
+``<home>/applications.imported/`` as a backup, so the next start finds nothing
+left to import, and the PDF moves out of its folder to ``applications/<id>.pdf``.
+A folder whose row is already there (an import that stopped before the files
+were moved) is not imported twice.
 
 Folders whose ``application.json`` cannot be read are left untouched.
 """
@@ -148,11 +149,62 @@ def _back_up(folder: Path, backup: Path, keep: str) -> None:
             os.replace(path, backup / path.name)
 
 
+def _lone_pdf(folder: Path) -> Path | None:
+    """The folder's only entry, if that is a PDF."""
+    entries = list(folder.iterdir())
+    if len(entries) == 1 and entries[0].is_file() and entries[0].suffix.lower() == ".pdf":
+        return entries[0]
+    return None
+
+
+def flatten_folders(archive: ApplicationArchive) -> int:
+    """Turn ``applications/<id>/<Name>.pdf`` into ``applications/<id>.pdf``; the same under ``.trash``.
+
+    Only folders that hold nothing but one PDF are flattened, so anything else is left as found.
+    Returns how many PDFs were moved.
+    """
+    moved = 0
+    trash = archive.root / TRASH_DIR
+    with archive._lock:
+        for parent in (archive.root, trash):
+            if not parent.is_dir():
+                continue
+            for folder in sorted(parent.iterdir()):
+                if not folder.is_dir() or folder.name.startswith("."):
+                    continue
+                pdf, target = _lone_pdf(folder), parent / f"{folder.name}.pdf"
+                if pdf is None or target.exists():
+                    continue
+                try:
+                    if parent == trash:
+                        with connect(archive.db_path) as conn, transaction(conn):
+                            conn.execute(
+                                "UPDATE applications SET trash_name = ? WHERE trash_name = ?", (target.name, folder.name)
+                            )
+                            os.replace(pdf, target)
+                    else:
+                        os.replace(pdf, target)
+                    folder.rmdir()
+                    moved += 1
+                except OSError as exc:
+                    log.warning("could not move %s to %s: %s", pdf, target, exc)
+    if moved:
+        log.info("moved %d PDF(s) out of their folders to applications/<id>.pdf", moved)
+    return moved
+
+
 def import_folders(archive: ApplicationArchive) -> int:
-    """Import every archived folder into the database; returns how many rows were added."""
+    """Import every archived folder into the database; returns how many rows were added.
+
+    Then each PDF left alone in its folder is moved to ``applications/<id>.pdf``.
+    """
     found = _candidates(archive.root)
-    if not found:
-        return 0
+    added = _import(archive, found) if found else 0
+    flatten_folders(archive)
+    return added
+
+
+def _import(archive: ApplicationArchive, found: list[tuple[Path, dict[str, Any]]]) -> int:
     added = 0
     with archive._lock, connect(archive.db_path) as conn:
         with transaction(conn):

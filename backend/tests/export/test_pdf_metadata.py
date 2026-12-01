@@ -30,6 +30,7 @@ def test_metadata_with_accents_and_specials(home, sample_tex: str) -> None:
     record = ApplicationArchive(home).create(resume, ApplicationRequest(company="A", role="B"), compile_tex)
 
     pdf = ApplicationArchive(home).pdf_path(record.id)
-    assert pdf.name == "Jose-Muller-Co-100-Resume.pdf"
+    assert pdf.name == f"{record.id}.pdf"
+    assert record.pdf_filename == "Jose-Muller-Co-100-Resume.pdf"  # the name downloads get
     info = PdfReader(io.BytesIO(pdf.read_bytes())).metadata
     assert info.title == "José Müller & Co_ 100% – Resume"

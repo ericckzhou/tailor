@@ -235,7 +235,7 @@ export function ApplicationsPage() {
                   <td>
                     <span className="file">
                       {a.pdf_missing ? (
-                        <span className="muted" title={`The PDF is no longer in private/applications/${a.id}/`}>
+                        <span className="muted" title={`The PDF is no longer at private/applications/${a.id}.pdf`}>
                           {a.pdf_filename} · PDF missing
                         </span>
                       ) : (

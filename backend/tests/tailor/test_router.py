@@ -75,7 +75,7 @@ def test_tailored_application_archives_posting_and_report(client: TestClient, ho
     assert details.posting == POSTING
     assert details.report["dropped_entries"] == ["proj.notebook"]
     assert details.edits == {}
-    assert [p.name for p in (home / "applications" / record["id"]).iterdir()] == [record["pdf_filename"]]
+    assert [p.name for p in (home / "applications").iterdir()] == [f"{record['id']}.pdf"]
     tex = details.tex
     assert tex.index("C\\#/ASP.NET export tool") < tex.index("caching PostgreSQL")
     assert "hybrid retrieval" not in tex

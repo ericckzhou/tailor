@@ -42,7 +42,7 @@ def test_create_application(client: TestClient, home) -> None:
     body = response.json()
     assert body["id"] == "2026-11-30_acme-inc_software-engineer"
     assert body["pdf_filename"] == "Alex-Example-Resume.pdf"
-    assert (home / "applications" / body["id"] / "Alex-Example-Resume.pdf").read_bytes() == FAKE_PDF
+    assert (home / "applications" / f"{body['id']}.pdf").read_bytes() == FAKE_PDF
     assert "path" not in body  # never expose absolute local paths
 
 
