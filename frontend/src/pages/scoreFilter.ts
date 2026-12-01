@@ -5,15 +5,15 @@ export type ScoreBand = (typeof SCORE_BANDS)[number];
 
 export const SCORE_BAND_LABELS: Record<ScoreBand, string> = {
   any: "Any score",
-  high: "70% and up",
+  high: "≥70%",
   mid: "50–69%",
   low: "30–49%",
-  poor: "Under 30%",
+  poor: "<30%",
   none: "No score",
 };
 
 /** Whether a coverage (0–1, or null when unscored) falls in a band. Uses the rounded
- * percent the table shows, so a row reading "70%" is never filtered out of "70% and up". */
+ * percent the table shows, so a row reading "70%" is never filtered out of "≥70%". */
 export function inScoreBand(coverage: number | null, band: ScoreBand): boolean {
   if (band === "any") return true;
   if (coverage === null) return band === "none";
