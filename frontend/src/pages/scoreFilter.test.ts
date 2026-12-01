@@ -17,9 +17,9 @@ describe("inScoreBand", () => {
     expect(inScoreBand(0.29, "low")).toBe(false);
   });
 
-  it("separates unscored applications", () => {
-    expect(inScoreBand(null, "none")).toBe(true);
-    expect(inScoreBand(null, "high")).toBe(false);
-    expect(inScoreBand(0.8, "none")).toBe(false);
+  it("keeps unscored applications out of every band but any", () => {
+    for (const band of ["high", "mid", "low", "poor"] as const) {
+      expect(inScoreBand(null, band)).toBe(false);
+    }
   });
 });

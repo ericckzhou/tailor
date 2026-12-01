@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { mockApi } from "../test/mockApi";
 import { ApplicationsPage } from "./ApplicationsPage";
 
@@ -211,11 +211,19 @@ describe("ApplicationsPage", () => {
       const score = screen.getByRole("combobox", { name: "Filter by score" });
       await user.selectOptions(score, "mid");
       expect(shown()).toEqual(["Middling role"]);
-      await user.selectOptions(score, "none");
-      expect(shown()).toEqual(["Unscored role"]);
+      await user.selectOptions(score, "high");
+      expect(shown()).toEqual(["Strong role"]);
       await user.selectOptions(screen.getByRole("combobox", { name: "Filter by status" }), "rejected");
       expect(shown()).toEqual([]);
       expect(screen.getByText(/No applications match these filters/)).toBeInTheDocument();
+    });
+
+    it("does not offer a No score option", async () => {
+      mockApi({ "GET /api/applications": { body: { applications } } });
+      render(<ApplicationsPage />);
+      await screen.findByText("Strong role");
+      const score = screen.getByRole("combobox", { name: "Filter by score" });
+      expect(within(score).queryByRole("option", { name: "No score" })).toBeNull();
     });
   });
 
