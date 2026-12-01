@@ -148,7 +148,7 @@ describe("EntryBank", () => {
 
   it("adds a bullet and removes an entry after confirming", async () => {
     const afterBullet: BankChange = {
-  ...bank,
+      ...bank,
       profile_version: NEXT_VERSION,
       created_id: "b.acme.2",
       skills: bank.skills,
@@ -157,7 +157,7 @@ describe("EntryBank", () => {
     const calls = mockApi({
       "GET /api/profile/bullets": { body: bank },
       "POST /api/profile/entries/exp.acme/bullets": { status: 201, body: afterBullet },
-      "POST /api/profile/entries/exp.acme/remove": { body: { profile_version: "1111111111111111", entries: [], skills: [] } },
+      "POST /api/profile/entries/exp.acme/remove": { body: { ...bank, profile_version: "1111111111111111", entries: [], skills: [] } },
     });
     const user = userEvent.setup();
     render(<EntryBank aiAvailable={false} />);
