@@ -74,10 +74,7 @@ describe("TailorPage", () => {
     expect(screen.getByText(/filled in from the posting/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Save and export" }));
-    expect(await screen.findByRole("link", { name: "Download Jane-Doe-Resume.pdf" })).toHaveAttribute(
-      "href",
-      "/api/applications/2026-11-30_acme_dev/resume.pdf",
-    );
+    expect(await screen.findByRole("button", { name: "Download Jane-Doe-Resume.pdf" })).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject({
       company: "Acme",
       role: "Backend Developer",
@@ -196,7 +193,7 @@ describe("TailorPage", () => {
     expect(screen.getAllByText("Edited", { selector: ".tag" })).toHaveLength(2);
 
     await user.click(screen.getByRole("button", { name: "Save and export" }));
-    await screen.findByRole("link", { name: "Download R.pdf" });
+    await screen.findByRole("button", { name: "Download R.pdf" });
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject(edits);
 
     await user.click(screen.getByRole("button", { name: "Discard my edits" }));
@@ -379,7 +376,7 @@ describe("TailorPage saved wordings", () => {
     expect(calls.filter((c) => c.path === "/api/tailor/pdf").at(-1)?.body).toMatchObject(choice);
 
     await user.click(screen.getByRole("button", { name: "Save and export" }));
-    await screen.findByRole("link", { name: "Download a.pdf" });
+    await screen.findByRole("button", { name: "Download a.pdf" });
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject(choice);
   });
 
@@ -482,7 +479,7 @@ describe("TailorPage filling missing terms", () => {
     expect(screen.getAllByText(SKILL, { selector: "ins" })).toHaveLength(2);
 
     await user.click(screen.getByRole("button", { name: "Save and export" }));
-    await screen.findByRole("link", { name: "Download R.pdf" });
+    await screen.findByRole("button", { name: "Download R.pdf" });
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject(edits);
 
     await user.click(screen.getByRole("checkbox", { name: "Update Acme, bullet 1" }));

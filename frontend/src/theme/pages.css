@@ -147,4 +147,4 @@ label.check { margin-right: 24px; }
 /* ---------- applications ---------- */
 
 .company { gap: 12px; }
-.file a { color: var(--accent); }
+.file button.link { color: var(--accent); }

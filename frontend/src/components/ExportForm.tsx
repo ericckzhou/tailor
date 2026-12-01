@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
 import type { ApplicationRecord, ResumeEdits, TailorOptions } from "../api/types";
+import { DownloadButton } from "./DownloadButton";
 import { ErrorNotice } from "./Notice";
 
 export function today(): string {
@@ -93,9 +94,9 @@ export function ExportForm(props: Props) {
         <p className="notice notice-info">
           Saved as {record.id}
           {record.pages !== null && ` (${record.pages} page${record.pages === 1 ? "" : "s"})`}.{" "}
-          <a href={links.applicationPdf(record.id)} download>
+          <DownloadButton className="link" path={links.applicationPdf(record.id)} filename={record.pdf_filename}>
             Download {record.pdf_filename}
-          </a>
+          </DownloadButton>
         </p>
       )}
     </form>

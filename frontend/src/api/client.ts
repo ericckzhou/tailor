@@ -68,6 +68,10 @@ export async function getJson<T>(path: string): Promise<T> {
   return (await send(path)).json() as Promise<T>;
 }
 
+export async function getBlob(path: string): Promise<Blob> {
+  return (await send(path)).blob();
+}
+
 export async function postJson<T>(path: string, body: unknown): Promise<T> {
   const response = await send(path, { method: "POST", headers: CLIENT_HEADERS, body: JSON.stringify(body) });
   return response.json() as Promise<T>;

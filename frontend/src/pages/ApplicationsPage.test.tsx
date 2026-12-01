@@ -30,10 +30,28 @@ describe("ApplicationsPage", () => {
     expect(await screen.findByRole("link", { name: "Dev" })).toHaveAttribute("href", "https://jobs.example/1");
     expect(screen.getByText("tailored · 1p")).toBeInTheDocument();
     expect(screen.getByText("as is")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Jane-Doe-Resume.pdf" })[0]).toHaveAttribute(
-      "href",
-      "/api/applications/2026-11-30_acme_dev/resume.pdf",
-    );
+    expect(screen.getAllByRole("button", { name: "Jane-Doe-Resume.pdf" })).toHaveLength(2);
+  });
+
+  it("asks where to save an application's PDF", async () => {
+    const calls = mockApi({
+      "GET /api/applications": { body: { applications: [record] } },
+      "GET /api/applications/2026-11-30_acme_dev/resume.pdf": { raw: "%PDF-1.5" },
+    });
+    const write = vi.fn(async () => undefined);
+    const picker = vi.fn(async () => ({ createWritable: async () => ({ write, close: async () => undefined }) }));
+    vi.stubGlobal("showSaveFilePicker", picker);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const user = userEvent.setup();
+    render(<ApplicationsPage />);
+
+    await user.click(await screen.findByRole("button", { name: "Jane-Doe-Resume.pdf" }));
+
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    expect(picker).toHaveBeenCalledWith(expect.objectContaining({ suggestedName: "Jane-Doe-Resume.pdf" }));
+    expect(calls.map((c) => c.path)).toContain("/api/applications/2026-11-30_acme_dev/resume.pdf");
   });
 
   it("shows each application's score and status", async () => {

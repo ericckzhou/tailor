@@ -473,7 +473,7 @@ td.date { color: var(--muted); font-variant-numeric: tabular-nums; white-space: 
 td a { font-weight: 500; text-decoration: none; }
 td a:hover { text-decoration: underline; }
 .file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.file a { font-family: var(--mono); font-size: 12px; font-weight: 400; }
+.file button.link { padding: 0; font-family: var(--mono); font-size: 12px; font-weight: 400; }
 
 /* Experience & project bank (Profile tab) */
 .bank { margin-top: 32px; }

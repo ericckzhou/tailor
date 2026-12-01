@@ -3,6 +3,7 @@ import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
 import { APPLICATION_STATUSES, type ApplicationRecord, type ApplicationStatus } from "../api/types";
 import { coverageColor } from "../components/coverage";
+import { DownloadButton } from "../components/DownloadButton";
 import { DateFilter } from "../components/DateFilter";
 import { FilterSelect } from "../components/FilterSelect";
 import { ErrorNotice, InfoNotice } from "../components/Notice";
@@ -233,9 +234,9 @@ export function ApplicationsPage() {
                   </td>
                   <td>
                     <span className="file">
-                      <a href={links.applicationPdf(a.id)} download>
+                      <DownloadButton className="link" path={links.applicationPdf(a.id)} filename={a.pdf_filename}>
                         {a.pdf_filename}
-                      </a>
+                      </DownloadButton>
                       <span className={a.tailored ? "tag tag-accent" : "tag"}>
                         {a.tailored ? "tailored" : "as is"}
                         {a.pages !== null && ` · ${a.pages}p`}
