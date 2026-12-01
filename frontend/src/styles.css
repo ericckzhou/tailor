@@ -267,9 +267,63 @@ textarea:focus-visible, input:not([type="checkbox"]):focus-visible { outline: no
 
 .bullet-line { display: flex; align-items: flex-start; gap: 12px; }
 .bullet-text { flex: 1; min-width: 0; }
-.bullet-reword { margin: 8px 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-item); background: var(--sunken); }
-.bullet-reword form input { flex: 1; min-width: 12rem; }
-.bullet-reword .hint { margin: 6px 0 0; }
+.bullet-reword { margin: 8px 0 4px; padding: 8px 12px 10px; border: 1px solid var(--line); border-radius: var(--r-item); background: var(--sunken); animation: reword-in 180ms var(--ease-out); }
+.bullet-reword-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bullet-reword-head .hint { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.icon-close {
+  width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; box-shadow: none;
+  font-size: 15px; line-height: 1; color: var(--faint); background: transparent; cursor: pointer;
+}
+.icon-close:hover { color: var(--ink); background: var(--hover); }
+.spinner {
+  width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--line-strong); border-top-color: var(--accent);
+  animation: spin 700ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes reword-in { from { opacity: 0; transform: translateY(-3px); } }
+
+/* Picking bullets to reword: a check takes the bullet dot's place. */
+.bullet-check {
+  position: absolute; left: 19px; top: 10px; z-index: 1;
+  display: grid; place-items: center; width: 18px; height: 18px; padding: 0;
+  border: 1.5px solid var(--line-strong); border-radius: 50%; background: var(--surface); box-shadow: none;
+  color: transparent; cursor: pointer; opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out), background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+.bullet-check svg { transform: scale(0.4); opacity: 0; transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 120ms var(--ease-out); }
+.bullet-item:hover .bullet-check, .bullet-item.is-selecting .bullet-check, .bullet-check:focus-visible { opacity: 1; }
+.bullet-item.is-selectable { cursor: pointer; }
+.bullet-item.is-selectable .bullet-reword, .bullet-item.is-selectable .ai-note, .bullet-item.is-selectable select { cursor: auto; }
+.bullet-item.is-selectable:hover .bullet-check:not([aria-checked="true"]) { border-color: var(--accent); }
+.content-entry .bullets > li.bullet-item:hover::before,
+.content-entry .bullets > li.bullet-item.is-selecting::before { opacity: 0; }
+.bullet-check:hover:not(:disabled) { border-color: var(--accent); transform: scale(1.08); }
+.bullet-check:active:not(:disabled) { transform: scale(0.92); }
+.bullet-check[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.bullet-check[aria-checked="true"] svg { transform: scale(1); opacity: 1; }
+.bullet-check:disabled { cursor: default; }
+.bullet-item { transition: background-color 200ms var(--ease-out), box-shadow 200ms var(--ease-out); }
+.content-entry .bullets > li.bullet-item.is-selected {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* The bar for the picked bullets, pinned to the bottom of the scrolling column. */
+.reword-bar {
+  position: sticky; bottom: 12px; z-index: 5;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px -8px -8px; padding: 10px 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-item); background: var(--surface); box-shadow: var(--shadow-card);
+  animation: bar-in 220ms var(--ease-out);
+}
+.reword-bar input { flex: 1; min-width: 12rem; }
+.reword-count { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.reword-count strong { color: var(--ink); }
+.reword-limit { color: var(--warn, var(--neg)); }
+.reword-bar-hint { flex-basis: 100%; margin: 0; }
+@keyframes bar-in { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) {
+  .bullet-check, .bullet-check svg, .bullet-item, .reword-bar, .bullet-reword, .spinner { transition: none; animation: none; }
+}
 .wording-select { flex: none; margin-top: -1px; color: var(--ink); background-color: var(--accent-soft); }
 .wording-select.is-custom { color: var(--muted); background-color: var(--sunken); }
 
@@ -540,6 +594,7 @@ button.danger:hover:not(:disabled) { background: var(--neg-soft); }
 .content-entry-org { font-size: 13px; line-height: 20px; color: var(--muted); }
 .content-entry .bullets > li { position: relative; padding: 8px 22px 8px 40px; border-top: none; }
 .content-entry .bullets > li::before {
+  transition: opacity var(--dur-fast) var(--ease-out);
   content: ""; position: absolute; left: 26px; top: 16px; width: 5px; height: 5px; border-radius: 50%; background: var(--faint);
 }
 .content-entry .bullets > li + li::after {

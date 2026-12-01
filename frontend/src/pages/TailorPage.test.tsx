@@ -144,6 +144,65 @@ describe("TailorPage", () => {
     expect(screen.queryByText("Tailored content")).not.toBeInTheDocument();
   });
 
+  it("picks bullets with their checks, rewords them together, and uses one", async () => {
+    const original = tailored.entries[0]!.bullets[0]!;
+    const three = [1, 2, 3].map((n) => ({ ...original, id: `b.acme.${n}`, text: `Bullet number ${n}.` }));
+    const GOOD = "Cut report time with a FastAPI cache.";
+    const calls = mockApi({
+      "POST /api/tailor/preview": (body) => {
+        const rewordings = (body as { rewordings?: Record<string, string> }).rewordings ?? {};
+        const bullets = three.map((b) => ({ ...b, text: rewordings[b.id] ?? b.text }));
+        return { body: { ...tailored, entries: [{ ...tailored.entries[0]!, bullets }] } };
+      },
+      "POST /api/tailor/pdf": fittedPdf,
+      "POST /api/rewrite/suggest": (body) => {
+        const id = (body as { bullet_id: string }).bullet_id;
+        if (id === "b.acme.3") return { status: 502, body: { detail: "Claude Code failed: overloaded" } };
+        return { body: { bullet_id: id, model: "m", suggestions: [{ text: GOOD, ok: true, violations: [], error: null }] } };
+      },
+    });
+    const user = userEvent.setup();
+    render(<TailorPage aiAvailable={true} />);
+    await user.type(screen.getByLabelText("Job posting"), POSTING);
+    await user.click(screen.getByRole("button", { name: "Tailor" }));
+    await screen.findByText("Fits on one page");
+    expect(screen.queryByRole("button", { name: "Reword this bullet" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Reword the selected bullets" })).not.toBeInTheDocument();
+
+    const checks = screen.getAllByRole("checkbox", { name: "Select for rewording" });
+    expect(checks).toHaveLength(3);
+    // Clicking the bullet itself picks it, and again unpicks it.
+    await user.click(screen.getByText("Bullet number 2."));
+    expect(checks[1]).toHaveAttribute("aria-checked", "true");
+    await user.click(screen.getByText("Bullet number 2."));
+    expect(checks[1]).toHaveAttribute("aria-checked", "false");
+    await user.click(checks[0]!);
+    await user.keyboard("{Shift>}");
+    await user.click(checks[2]!);
+    await user.keyboard("{/Shift}");
+    expect(checks.map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "true", "true"]);
+    await user.click(checks[1]!);
+    expect(checks[1]).toHaveAttribute("aria-checked", "false");
+    const bar = screen.getByRole("form", { name: "Reword the selected bullets" });
+    expect(bar).toHaveTextContent("2 selected");
+
+    await user.type(screen.getByRole("textbox", { name: "How to reword (optional)" }), "shorter");
+    await user.click(screen.getByRole("button", { name: "Reword" }));
+
+    expect(await screen.findByText(/overloaded/)).toBeInTheDocument();
+    const asks = calls.filter((c) => c.path === "/api/rewrite/suggest").map((c) => c.body as { bullet_id: string; instruction: string });
+    expect(asks.map((a) => a.bullet_id).sort()).toEqual(["b.acme.1", "b.acme.3"]);
+    expect(asks.every((a) => a.instruction === "shorter")).toBe(true);
+    expect(screen.queryByRole("form", { name: "Reword the selected bullets" })).not.toBeInTheDocument();
+
+    const use = await screen.findAllByRole("button", { name: "Use on this resume" });
+    expect(use).toHaveLength(1);
+    await user.click(use[0]!);
+    expect(await screen.findByText(GOOD)).toBeInTheDocument();
+    const last = calls.filter((c) => c.path === "/api/tailor/preview").at(-1);
+    expect(last?.body).toMatchObject({ rewordings: { "b.acme.1": GOOD } });
+  });
+
   it("edits every bullet and skill in one go, uses the edits everywhere, and exports them", async () => {
     const EDIT = "Built a FastAPI cache that cut report time by 35%.";
     const calls = mockApi({

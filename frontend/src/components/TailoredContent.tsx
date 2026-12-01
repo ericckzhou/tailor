@@ -3,7 +3,7 @@ import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
 import type { BulletTweak, Rewordings, SkillEdits, TailoredBullet, TailorPreview, Violation } from "../api/types";
 import { useAiName } from "./aiContext";
-import { BulletReword } from "./BulletReword";
+import { RewordBar, RewordResults, useRewords, type RewordResult } from "./BulletReword";
 import { Markup } from "./Markup";
 import { ErrorNotice } from "./Notice";
 import { ContentSection, TailoredEntries } from "./TailoredEntries";
@@ -192,9 +192,16 @@ function BulletItem(props: {
   /** The ticked missing-term change for this bullet, if any. */
   fill: FillOnBullet | null;
   busy: boolean;
-  /** The posting, to reword this bullet for; rewording is offered only with the AI on. */
-  posting: string;
-  aiAvailable: boolean;
+  /** Picking for rewording is offered only with the AI on. */
+  selectable: boolean;
+  selected: boolean;
+  /** Some bullet is picked, so every check shows. */
+  selecting: boolean;
+  /** Pick or unpick; ``range`` picks from the last bullet clicked to this one. */
+  onToggle: (range: boolean) => void;
+  /** This bullet's AI rewordings, once asked for. */
+  result?: RewordResult;
+  onCloseResult: () => void;
   onUndo: () => void;
   onSaved: () => Promise<void>;
   onChooseWording: (variantId: string) => void;
@@ -202,12 +209,42 @@ function BulletItem(props: {
   onReword: (text: string) => void;
 }) {
   const { bullet, edit, rejected, fill, busy, onUndo, onSaved, onChooseWording } = props;
-  const [rewording, setRewording] = useState(false);
   // The page shows the change only when no edit of the user's overrides it and it passed the fact-check.
   const filled = edit === undefined && fill !== null && bullet.text === fill.tweak.text;
   const ownWording = (edit === undefined || rejected !== undefined) && !filled;
   return (
-    <li>
+    <li
+      className={[
+        "bullet-item",
+        props.selectable && !busy && "is-selectable",
+        props.selected && "is-selected",
+        props.selecting && "is-selecting",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      onClick={(e) => {
+        // The whole bullet picks it, except its own controls, its rewordings, and a drag to copy text.
+        if (!props.selectable || busy) return;
+        if ((e.target as HTMLElement).closest("button, select, input, textarea, a, label, .bullet-reword, .ai-note")) return;
+        if (window.getSelection()?.toString()) return;
+        props.onToggle(e.shiftKey);
+      }}
+    >
+      {props.selectable && (
+        <button
+          type="button"
+          role="checkbox"
+          className="bullet-check"
+          aria-checked={props.selected}
+          aria-label="Select for rewording"
+          disabled={busy}
+          onClick={(e) => props.onToggle(e.shiftKey)}
+        >
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M2.5 6.2l2.3 2.3 4.7-5" />
+          </svg>
+        </button>
+      )}
       <div className="bullet-line">
         <div className="bullet-text">
           {edit !== undefined && !rejected && <span className="tag tag-edit">Edited</span>}
@@ -215,26 +252,21 @@ function BulletItem(props: {
           <Markup text={bullet.text} />
         </div>
         <WordingPicker bullet={bullet} current={ownWording ? bullet.variant_id : null} disabled={busy} onChoose={onChooseWording} />
-        {props.aiAvailable && !rewording && (
-          <button type="button" className="small" disabled={busy} aria-label="Reword this bullet" onClick={() => setRewording(true)}>
-            Reword
-          </button>
-        )}
       </div>
-      {rewording && (
-        <BulletReword
+      {props.result && (
+        <RewordResults
           bullet={bullet}
-          posting={props.posting}
+          result={props.result}
           busy={busy}
           onUse={(text) => {
-            setRewording(false);
+            props.onCloseResult();
             props.onReword(text);
           }}
           onSave={async (text) => {
             await saveWording(bullet.id, text);
             await onSaved();
           }}
-          onClose={() => setRewording(false)}
+          onClose={props.onCloseResult}
         />
       )}
       {filled && (
@@ -376,6 +408,9 @@ export function TailoredContent(props: Props) {
     preview.report.rejected_variants.filter((v) => REWORDING_ID.test(v.variant_id)).map((v) => [v.bullet_id, v.violations]),
   );
   const categories = skillCategories(preview, skillEdits, skillLabels);
+  const bullets = preview.entries.flatMap((e) => e.bullets);
+  const rewords = useRewords(props.posting, bullets.map((b) => b.id));
+  const selecting = rewords.selected.length > 0;
   const hasEdits = props.hasFills || Object.keys(bulletEdits).length > 0 || Object.keys(skillEdits).length > 0;
 
   const apply = (bullets: Rewordings, skills: SkillEdits) => {
@@ -444,8 +479,12 @@ export function TailoredContent(props: Props) {
                 rejected={rejected.get(b.id)}
                 fill={props.fillOn(b.id)}
                 busy={busy}
-                posting={props.posting}
-                aiAvailable={aiAvailable}
+                selectable={aiAvailable}
+                selected={rewords.selected.includes(b.id)}
+                selecting={selecting}
+                onToggle={(range) => rewords.toggle(b.id, range)}
+                result={rewords.results[b.id]}
+                onCloseResult={() => rewords.close(b.id)}
                 onReword={(text) => props.onApplyEdits({ ...bulletEdits, [b.id]: text }, skillEdits)}
                 onChooseWording={(variantId) => props.onChooseWording(b.id, variantId)}
                 onUndo={() => props.onUndoEdit(b.id)}
@@ -470,6 +509,17 @@ export function TailoredContent(props: Props) {
               )}
             </ul>
           </ContentSection>
+          {aiAvailable && selecting && (
+            <RewordBar
+              count={rewords.selected.length}
+              limitHit={rewords.limitHit}
+              instruction={rewords.instruction}
+              busy={busy}
+              onInstruction={rewords.setInstruction}
+              onReword={() => void rewords.run(bullets)}
+              onClear={rewords.clear}
+            />
+          )}
         </>
       )}
     </div>
