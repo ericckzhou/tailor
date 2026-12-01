@@ -166,10 +166,26 @@ class LocalRewriter:
             "response_format": {"type": "json_schema", "json_schema": {"name": tool["name"], "schema": schema}},
             "temperature": 0.4,
             "stream": False,
+            # Thinking models (qwen3.5, deepseek-r1, ...) otherwise reason until the context runs out
+            # and answer nothing; the hard rules are spelled out, so they need no deliberation.
+            "reasoning_effort": "none",
         }
-        answer = self._call("POST", "/chat/completions", body, TIMEOUT_SECONDS)
         try:
-            content = answer["choices"][0]["message"]["content"]
+            answer = self._call("POST", "/chat/completions", body, TIMEOUT_SECONDS)
+        except RewriterError as exc:
+            if "HTTP 400" not in str(exc):
+                raise
+            # A server that rejects the field: ask again without it.
+            body = {k: v for k, v in body.items() if k != "reasoning_effort"}
+            answer = self._call("POST", "/chat/completions", body, TIMEOUT_SECONDS)
+        try:
+            choice = answer["choices"][0]
+            content = choice["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             raise RewriterError("the local model server returned an unexpected response") from exc
+        if not (isinstance(content, str) and content.strip()) and choice.get("finish_reason") == "length":
+            raise RewriterError(
+                "the local model ran out of room before answering (it may have spent it all thinking); "
+                "try another model or give it a larger context window"
+            )
         return parse_json_content(content)

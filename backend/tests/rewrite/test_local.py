@@ -83,6 +83,36 @@ def test_http_error_is_reported_without_raising_raw() -> None:
         rewriter.structured("sys", "user", TOOL)
 
 
+def test_asks_thinking_models_not_to_think() -> None:
+    # qwen3.5 and other thinking models otherwise spend the whole context reasoning and answer nothing
+    server = FakeServer()
+    LocalRewriter(URL, "qwen3.5:4b", transport=server).structured("sys", "user", TOOL)
+    assert server.calls[-1][2]["reasoning_effort"] == "none"
+
+
+def test_retries_without_reasoning_effort_when_the_server_rejects_it() -> None:
+    import io
+
+    calls: list[dict] = []
+
+    def transport(method, url, body, timeout):
+        calls.append(body)
+        if "reasoning_effort" in body:
+            raise urllib.error.HTTPError(url, 400, "bad", {}, io.BytesIO(b'{"error": "unknown field"}'))
+        return {"choices": [{"message": {"content": '{"rewrites": ["A"]}'}}]}
+
+    assert LocalRewriter(URL, "x", transport=transport).structured("sys", "user", TOOL) == {"rewrites": ["A"]}
+    assert len(calls) == 2 and "reasoning_effort" not in calls[1]
+
+
+def test_empty_answer_cut_off_by_length_is_explained() -> None:
+    def transport(method, url, body, timeout):
+        return {"choices": [{"finish_reason": "length", "message": {"content": "", "reasoning": "Thinking..."}}]}
+
+    with pytest.raises(RewriterError, match="ran out of room"):
+        LocalRewriter(URL, "x", transport=transport).structured("sys", "user", TOOL)
+
+
 def test_unexpected_answer_shape() -> None:
     def transport(method, url, body, timeout):
         return {"nope": True}
