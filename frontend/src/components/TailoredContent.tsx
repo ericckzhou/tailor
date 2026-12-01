@@ -319,6 +319,8 @@ interface Props {
   addedSkills: ReadonlyMap<string, ReadonlySet<string>>;
   /** True when any missing-term change is ticked. */
   hasFills: boolean;
+  /** True once missing terms were looked for; asking again costs another AI run. */
+  filled?: boolean;
   /** The user's own edits for this resume. */
   bulletEdits: Rewordings;
   skillEdits: SkillEdits;
@@ -370,7 +372,7 @@ export function TailoredContent(props: Props) {
               title={aiAvailable ? undefined : "AI is off. Choose Claude or a running local model in the top right."}
               onClick={props.onFillGaps}
             >
-              Fill missing terms
+              {props.filled ? "Look again" : "Fill missing terms"}
             </button>
             <button type="button" className="small" disabled={busy} onClick={() => setEditing(true)}>
               Edit
@@ -378,10 +380,16 @@ export function TailoredContent(props: Props) {
           </div>
         )}
       </div>
-      {!editing && aiAvailable && (
+      {!editing && aiAvailable && !props.filled && (
         <p className="hint">
           Fill missing terms has {aiName} look for related experience behind each key term the page is missing, and propose a
           skill line and small bullet changes for each (a minute or more). Nothing changes until you tick it.
+        </p>
+      )}
+      {!editing && aiAvailable && props.filled && (
+        <p className="hint">
+          {aiName}'s proposals are kept above, even after a reload. Look again only when you want fresh ones, say after
+          editing bullets: it asks {aiName} again and clears your ticks.
         </p>
       )}
 

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
 import type {
@@ -21,6 +21,7 @@ import { ResumePane } from "../components/ResumePane";
 import { TailoredContent } from "../components/TailoredContent";
 import { TailorReportView } from "../components/TailorReportView";
 import { combineEdits, fillItems, tickFill, tweakOn } from "../components/termFills";
+import { type Guessable as DraftGuessable, loadDraft, saveDraft, type TailorDraft } from "./tailorDraft";
 
 const MAX_POSTING = 50_000;
 const NONE: ReadonlySet<string> = new Set();
@@ -33,10 +34,7 @@ export function parseLimit(value: string): number | null {
 }
 
 /** A field the posting can fill in until the user types in it themselves. */
-interface Guessable {
-  value: string;
-  typed: boolean;
-}
+type Guessable = DraftGuessable;
 
 const EMPTY: Guessable = { value: "", typed: false };
 
@@ -54,6 +52,13 @@ function bulletPlaces(preview: TailorPreview): Map<string, string> {
   return new Map(
     preview.entries.flatMap((entry) => entry.bullets.map((b, index) => [b.id, `${entry.org ?? entry.title}, bullet ${index + 1}`] as const)),
   );
+}
+
+/** Where each bullet sits on the page now, or sat when last on it, so a change to it can still be found. */
+function tweakPlaces(preview: TailorPreview, seen: Readonly<Record<string, string>>): Map<string, string> {
+  const places = new Map(Object.entries(seen).map(([id, place]) => [id, `${place} (not on the page now)`]));
+  for (const [id, place] of bulletPlaces(preview)) places.set(id, place);
+  return places;
 }
 
 /** Each skill category's items on the page, minus the skill lines ticked to show missing terms. */
@@ -92,10 +97,12 @@ const BUSY_LABEL: Record<Busy, string> = {
 
 export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   const aiName = useAiName(true);
-  const [posting, setPosting] = useState("");
-  const [maxBullets, setMaxBullets] = useState("");
-  const [maxProjects, setMaxProjects] = useState("");
-  const [fitOnePage, setFitOnePage] = useState(true);
+  // Work saved in this browser from an earlier visit, read once.
+  const [draft] = useState(loadDraft);
+  const [posting, setPosting] = useState(draft?.posting ?? "");
+  const [maxBullets, setMaxBullets] = useState(draft?.maxBullets ?? "");
+  const [maxProjects, setMaxProjects] = useState(draft?.maxProjects ?? "");
+  const [fitOnePage, setFitOnePage] = useState(draft?.fitOnePage ?? true);
   const [preview, setPreview] = useState<TailorPreview | null>(null);
   const [score, setScore] = useState<Score | null>(null);
   const [built, setBuilt] = useState<Built | null>(null);
@@ -103,21 +110,45 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   const [pdfError, setPdfError] = useState<string | null>(null);
   // The AI's proposals for the posting's missing terms, which of them the user ticked, and each
   // skill category's items on the page before any was ticked.
-  const [gaps, setGaps] = useState<GapsResponse | null>(null);
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(NONE);
-  const [baseSkills, setBaseSkills] = useState<Readonly<Record<string, string[]>>>({});
+  const [gaps, setGaps] = useState<GapsResponse | null>(draft?.gaps ?? null);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => (draft ? new Set(draft.ticked) : NONE));
+  const [baseSkills, setBaseSkills] = useState<Readonly<Record<string, string[]>>>(draft?.baseSkills ?? {});
   // The user's own edits for this job: bullet id -> wording, skill category id -> skills.
-  const [bulletEdits, setBulletEdits] = useState<Rewordings>({});
-  const [skillEdits, setSkillEdits] = useState<SkillEdits>({});
+  const [bulletEdits, setBulletEdits] = useState<Rewordings>(draft?.bulletEdits ?? {});
+  const [skillEdits, setSkillEdits] = useState<SkillEdits>(draft?.skillEdits ?? {});
   // Bullet id -> the saved wording the user picked for this job.
-  const [wordings, setWordings] = useState<WordingChoices>({});
+  const [wordings, setWordings] = useState<WordingChoices>(draft?.wordings ?? {});
   // Every skill category's label seen so far, so a category edited down to nothing can still be shown.
-  const [skillLabels, setSkillLabels] = useState<Readonly<Record<string, string>>>({});
+  const [skillLabels, setSkillLabels] = useState<Readonly<Record<string, string>>>(draft?.skillLabels ?? {});
+  // Bullet id -> where it last sat on the page, so a change to a bullet that dropped off can still be named.
+  const [places, setPlaces] = useState<Readonly<Record<string, string>>>(draft?.places ?? {});
   const [applied, setApplied] = useState<ResumeEdits>(NO_EDITS);
   const [busy, setBusy] = useState<Busy | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [company, setCompany] = useState<Guessable>(EMPTY);
-  const [role, setRole] = useState<Guessable>(EMPTY);
+  const [company, setCompany] = useState<Guessable>(draft?.company ?? EMPTY);
+  const [role, setRole] = useState<Guessable>(draft?.role ?? EMPTY);
+  const [tailored, setTailored] = useState(draft?.tailored ?? false);
+
+  useEffect(() => {
+    const saved: TailorDraft = {
+      posting,
+      maxBullets,
+      maxProjects,
+      fitOnePage,
+      company,
+      role,
+      tailored,
+      gaps,
+      ticked: [...ticked],
+      baseSkills,
+      bulletEdits,
+      skillEdits,
+      wordings,
+      skillLabels,
+      places,
+    };
+    saveDraft(saved);
+  }, [posting, maxBullets, maxProjects, fitOnePage, company, role, tailored, gaps, ticked, baseSkills, bulletEdits, skillEdits, wordings, skillLabels, places]);
   // Results from a run that was superseded (posting edited, Tailor clicked again) are dropped.
   const run = useRef(0);
 
@@ -146,8 +177,10 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
       setPreview(next);
       setScore(scoreOf(next));
       setApplied(edits);
+      setTailored(true);
       setBuilt({ options, fitOnePage });
       setSkillLabels((labels) => ({ ...labels, ...Object.fromEntries(next.skills.map((c) => [c.id, c.label])) }));
+      setPlaces((seen) => ({ ...seen, ...Object.fromEntries(bulletPlaces(next)) }));
       autofill(next.job);
 
       setBusy("pdf");
@@ -185,6 +218,12 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setError(null);
     await build(++run.current, combineEdits(fills, ticked, baseSkills, bulletEdits, skillEdits, wordings));
   };
+
+  // Back from an earlier visit: rebuild the page from the saved work. Only tailoring and compiling
+  // run again; the saved missing-term proposals are reused, so the AI isn't asked.
+  useEffect(() => {
+    if (draft?.tailored) void tailorToPosting();
+  }, []);
 
   /**
    * Ask the chosen AI how to show each key term the page is missing. It sees the page with the user's
@@ -273,6 +312,8 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setSkillEdits({});
     setWordings({});
     setSkillLabels({});
+    setPlaces({});
+    setTailored(false);
     setApplied(NO_EDITS);
     setBusy(null);
   };
@@ -339,7 +380,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 />
               )}
               {gaps && (
-                <MissingTerms gaps={gaps} ticked={ticked} where={bulletPlaces(preview)} busy={busy !== null} onToggle={toggleFill} />
+                <MissingTerms gaps={gaps} ticked={ticked} where={tweakPlaces(preview, places)} busy={busy !== null} onToggle={toggleFill} />
               )}
               <TailoredContent
                 preview={preview}
@@ -348,6 +389,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 fillOn={(bulletId) => tweakOn(fills, ticked, bulletId)}
                 addedSkills={addedSkills}
                 hasFills={ticked.size > 0}
+                filled={gaps !== null}
                 bulletEdits={bulletEdits}
                 skillEdits={skillEdits}
                 skillLabels={skillLabels}

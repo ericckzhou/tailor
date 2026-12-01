@@ -1,0 +1,72 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DRAFT_KEY, loadDraft, parseDraft, saveDraft, type TailorDraft } from "./tailorDraft";
+
+const draft: TailorDraft = {
+  posting: "Requirements: FastAPI",
+  maxBullets: "3",
+  maxProjects: "",
+  fitOnePage: true,
+  company: { value: "Acme", typed: false },
+  role: { value: "", typed: false },
+  tailored: true,
+  gaps: {
+    model: "claude-x",
+    terms: [
+      {
+        term: "TDD",
+        required: true,
+        supported: true,
+        reason: "Tests first.",
+        evidence: ["b.acme.1"],
+        skill: { category_id: "skills.lang", category_label: "Languages", item: "TDD" },
+        bullets: [{ bullet_id: "b.acme.1", original: "a", text: "b", ok: true, violations: [], error: null }],
+      },
+    ],
+  },
+  ticked: ['["skill","TDD"]'],
+  baseSkills: { "skills.lang": ["Python"] },
+  bulletEdits: { "b.acme.2": "Ran it." },
+  skillEdits: {},
+  wordings: { "b.acme.3": "v2" },
+  skillLabels: { "skills.lang": "Languages" },
+  places: { "b.acme.1": "Acme, bullet 1" },
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("tailor draft", () => {
+  it("saves and loads the work in progress", () => {
+    saveDraft(draft);
+    expect(loadDraft()).toEqual(draft);
+  });
+
+  it("forgets the draft when the posting is empty", () => {
+    saveDraft(draft);
+    saveDraft({ ...draft, posting: "  " });
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+    expect(loadDraft()).toBeNull();
+  });
+
+  it("ignores anything that isn't a draft it understands", () => {
+    localStorage.setItem(DRAFT_KEY, "{not json");
+    expect(loadDraft()).toBeNull();
+    expect(parseDraft(null)).toBeNull();
+    expect(parseDraft({ ...draft, ticked: [1] })).toBeNull();
+    expect(parseDraft({ ...draft, company: "Acme" })).toBeNull();
+    expect(parseDraft({ ...draft, gaps: { model: "x", terms: [{ term: "TDD" }] } })).toBeNull();
+    const { places: _places, ...missing } = draft;
+    expect(parseDraft(missing)).toBeNull();
+    expect(parseDraft({ ...draft, gaps: null })).toEqual({ ...draft, gaps: null });
+  });
+
+  it("carries on when storage is blocked", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("full");
+    });
+    expect(() => saveDraft(draft)).not.toThrow();
+    expect(loadDraft()).toBeNull();
+  });
+});

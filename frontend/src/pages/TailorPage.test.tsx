@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tailored, VERSION } from "../test/fixtures";
@@ -6,6 +6,7 @@ import { mockApi, type Reply } from "../test/mockApi";
 import type { GapsResponse, RewriteStatus } from "../api/types";
 import { AiContext } from "../components/aiContext";
 import { applyGuess, parseLimit, TailorPage, typeInto } from "./TailorPage";
+import { DRAFT_KEY } from "./tailorDraft";
 
 const POSTING = "Requirements: FastAPI";
 
@@ -495,6 +496,37 @@ describe("TailorPage filling missing terms", () => {
     expect(screen.getByRole("checkbox", { name: /Add TDD/ })).not.toBeChecked();
   });
 
+  it("lets a bullet change be ticked again after unticking it dropped its entry off the page", async () => {
+    // Without the change the entry ranks too low to make the page; with it, it's back.
+    let ranked = false;
+    const page = (body: unknown) => {
+      const reply = applied(body);
+      const reworded = (body as { rewordings?: Record<string, string> }).rewordings?.["b.acme.1"];
+      return ranked && !reworded ? { body: { ...reply.body, entries: [] } } : reply;
+    };
+    const calls = mockApi({
+      "POST /api/rewrite/gaps": { body: gaps },
+      "POST /api/tailor/preview": page,
+      "POST /api/tailor/pdf": fittedPdf,
+    });
+    const user = await tailorThenFill();
+    await user.click(screen.getByRole("button", { name: "Fill missing terms" }));
+    await screen.findByText(/found related experience/);
+    ranked = true;
+
+    await user.click(screen.getByRole("checkbox", { name: "Update Acme, bullet 1" }));
+    await screen.findByRole("button", { name: "Tailor" });
+    await user.click(screen.getByRole("checkbox", { name: "Update Acme, bullet 1" }));
+    await screen.findByRole("button", { name: "Tailor" });
+
+    const offPage = screen.getByRole("checkbox", { name: "Update Acme, bullet 1 (not on the page now)" });
+    expect(offPage).toBeEnabled();
+    await user.click(offPage);
+    await screen.findByRole("button", { name: "Tailor" });
+    expect(previews(calls).at(-1)?.body).toMatchObject({ rewordings: { "b.acme.1": TWEAK }, terms: { "b.acme.1": ["TDD"] } });
+    expect(screen.getByRole("checkbox", { name: "Update Acme, bullet 1" })).toBeChecked();
+  });
+
   it("asks again with only the user's own edits, clearing earlier ticks", async () => {
     const calls = mockApi({
       "POST /api/rewrite/gaps": { body: gaps },
@@ -507,7 +539,7 @@ describe("TailorPage filling missing terms", () => {
     await user.click(screen.getByRole("checkbox", { name: /Add TDD/ }));
     await screen.findByRole("button", { name: "Tailor" });
 
-    await user.click(screen.getByRole("button", { name: "Fill missing terms" }));
+    await user.click(screen.getByRole("button", { name: "Look again" }));
     await screen.findByRole("button", { name: "Tailor" });
     const asks = calls.filter((c) => c.path === "/api/rewrite/gaps");
     expect(asks).toHaveLength(2);
@@ -550,6 +582,38 @@ describe("TailorPage filling missing terms", () => {
     await screen.findByRole("button", { name: "Tailor" });
     await user.click(screen.getByRole("button", { name: "Fill missing terms" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Your local model couldn't look for the missing terms");
+  });
+
+  it("keeps the proposals and ticks across a reload without asking the AI again", async () => {
+    const calls = mockApi({
+      "POST /api/rewrite/gaps": { body: gaps },
+      "POST /api/tailor/preview": applied,
+      "POST /api/tailor/pdf": fittedPdf,
+    });
+    const user = await tailorThenFill();
+    await user.click(screen.getByRole("button", { name: "Fill missing terms" }));
+    await screen.findByText(/found related experience/);
+    await user.click(screen.getByRole("checkbox", { name: "Update Acme, bullet 1" }));
+    await screen.findByRole("button", { name: "Tailor" });
+    cleanup(); // the tab is closed; localStorage stays
+
+    render(<TailorPage aiAvailable />);
+    expect(screen.getByLabelText("Job posting")).toHaveValue(POSTING);
+    expect(await screen.findByText(/claude-x found related experience/)).toBeInTheDocument();
+    await screen.findByText("Fits on one page");
+    await screen.findByRole("button", { name: "Tailor" });
+    expect(screen.getByRole("checkbox", { name: "Update Acme, bullet 1" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Look again" })).toBeEnabled();
+    expect(calls.filter((c) => c.path === "/api/rewrite/gaps")).toHaveLength(1);
+    expect(previews(calls).at(-1)?.body).toMatchObject({ rewordings: { "b.acme.1": TWEAK }, terms: { "b.acme.1": ["TDD"] } });
+  });
+
+  it("forgets the saved work when the posting is cleared", async () => {
+    mockApi({ "POST /api/tailor/preview": { body: tailored }, "POST /api/tailor/pdf": fittedPdf });
+    const user = await tailorThenFill();
+    expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+    await user.clear(screen.getByLabelText("Job posting"));
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
   });
 
   it("is unavailable when AI is off", async () => {

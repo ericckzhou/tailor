@@ -6,7 +6,8 @@ import { WordDiff } from "./WordDiff";
 interface Props {
   gaps: GapsResponse;
   ticked: ReadonlySet<string>;
-  /** Bullet id -> where it sits on the page, e.g. "Widget Co, bullet 1". */
+  /** Bullet id -> where it sits on the page, e.g. "Widget Co, bullet 1", or sat when last on it.
+   * A bullet off the page can still be ticked: the change names the term, which may bring it back. */
   where: ReadonlyMap<string, string>;
   busy: boolean;
   onToggle: (key: string, on: boolean, bulletId?: string) => void;
@@ -45,10 +46,10 @@ function Fill({ fill, ticked, where, busy, onToggle }: Omit<Props, "gaps"> & { f
                   <input
                     type="checkbox"
                     checked={ticked.has(key)}
-                    disabled={busy || place === undefined}
+                    disabled={busy}
                     onChange={(e) => onToggle(key, e.target.checked, t.bullet_id)}
                   />{" "}
-                  Update {place ?? "a bullet the limits left off the page"}
+                  Update {place ?? "a bullet not on the page now"}
                 </label>
                 <p className="tweak-diff">
                   <WordDiff before={t.original} after={t.text} />
