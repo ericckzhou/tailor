@@ -125,16 +125,13 @@ def test_profile_pdf_compile_failure_is_reported(home, sample_tex: str) -> None:
 
 
 def test_application_uses_rewordings_and_records_them(client: TestClient, home) -> None:
-    import json
-
     text = "Built a **FastAPI** service on AWS that cached PostgreSQL queries, cutting report time by 35%."
     body = {**APPLICATION, "posting": "Requirements: FastAPI", "rewordings": {"b.acme-analytics.1": text}}
     created = client.post("/api/applications", json=body, headers=UI)
     assert created.status_code == 201
-    folder = home / "applications" / created.json()["id"]
-    report = json.loads((folder / "tailoring.json").read_text(encoding="utf-8"))
-    assert report["reworded_bullets"] == ["b.acme-analytics.1"]
-    assert json.loads((folder / "rewordings.json").read_text(encoding="utf-8")) == {"b.acme-analytics.1": text}
+    details = client.app.state.applications.details(created.json()["id"])
+    assert details.report["reworded_bullets"] == ["b.acme-analytics.1"]
+    assert details.edits == {"rewordings": {"b.acme-analytics.1": text}}
 
 
 def test_rewordings_need_a_posting(client: TestClient) -> None:
@@ -143,16 +140,13 @@ def test_rewordings_need_a_posting(client: TestClient) -> None:
 
 
 def test_application_uses_skill_edits_and_records_them(client: TestClient, home) -> None:
-    import json
-
     skills = {"skill.tools-cloud": ["Kubernetes", "Docker"]}
     body = {**APPLICATION, "posting": "Requirements: Kubernetes", "skills": skills}
     created = client.post("/api/applications", json=body, headers=UI)
     assert created.status_code == 201
-    folder = home / "applications" / created.json()["id"]
-    report = json.loads((folder / "tailoring.json").read_text(encoding="utf-8"))
-    assert report["edited_skills"] == ["skill.tools-cloud"]
-    assert json.loads((folder / "skills.json").read_text(encoding="utf-8")) == skills
+    details = client.app.state.applications.details(created.json()["id"])
+    assert details.report["edited_skills"] == ["skill.tools-cloud"]
+    assert details.edits == {"skills": skills}
 
 
 def test_skill_edits_need_a_posting(client: TestClient) -> None:
@@ -236,8 +230,6 @@ def test_remove_application_requires_ui_header(client: TestClient) -> None:
 
 
 def test_application_records_confirmed_terms(client: TestClient, home) -> None:
-    import json
-
     text = "Added React components and Jest tests (TDD) for the billing dashboard, raising coverage to 80%."
     body = {
         **APPLICATION, "posting": "Requirements\n- TDD",
@@ -245,10 +237,12 @@ def test_application_records_confirmed_terms(client: TestClient, home) -> None:
     }  # fmt: skip
     created = client.post("/api/applications", json=body, headers=UI)
     assert created.status_code == 201
-    folder = home / "applications" / created.json()["id"]
-    assert json.loads((folder / "terms.json").read_text(encoding="utf-8")) == {"b.widget-co.1": ["TDD"]}
+    edits = client.app.state.applications.details(created.json()["id"]).edits
+    assert edits == {"rewordings": {"b.widget-co.1": text}, "terms": {"b.widget-co.1": ["TDD"]}}
 
 
 def test_terms_need_a_posting(client: TestClient) -> None:
     body = {**APPLICATION, "terms": {"b.widget-co.1": ["TDD"]}}
     assert client.post("/api/applications", json=body, headers=UI).status_code == 422
+
+

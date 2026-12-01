@@ -1,0 +1,111 @@
+"""SQLite storage for application details: ``<home>/tailor.db``.
+
+PDFs are not stored here: they stay as plain files the user can attach to an
+application. Everything else about an application (company, role, posting,
+tailoring report, edits, the LaTeX and resume content) is one row.
+
+Connections are opened per operation, so the store is safe to use from the
+API's worker threads. Writes run in explicit ``BEGIN IMMEDIATE`` transactions.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+__all__ = ["COLUMNS", "DB_FILE", "SCHEMA_VERSION", "connect", "transaction"]
+
+DB_FILE = "tailor.db"
+SCHEMA_VERSION = 1
+
+COLUMNS = (
+    "id",
+    "date",
+    "company",
+    "role",
+    "job_url",
+    "created_at",
+    "profile_version",
+    "pdf_filename",
+    "pdf_title",
+    "pdf_sha256",
+    "pages",
+    "tailored",
+    "coverage",
+    "status",
+    "status_updated",
+    "posting",
+    "report",
+    "edits",
+    "tex",
+    "resume_yml",
+    "removed_at",
+    "trash_name",
+)
+
+_SCHEMA = """
+CREATE TABLE applications (
+    pk              INTEGER PRIMARY KEY,
+    id              TEXT NOT NULL,              -- <date>_<company>_<role>[-N], also the PDF folder name
+    date            TEXT NOT NULL,
+    company         TEXT NOT NULL,
+    role            TEXT NOT NULL,
+    job_url         TEXT,
+    created_at      TEXT NOT NULL,
+    profile_version TEXT NOT NULL,
+    pdf_filename    TEXT NOT NULL,
+    pdf_title       TEXT NOT NULL,
+    pdf_sha256      TEXT NOT NULL,
+    pages           INTEGER,
+    tailored        INTEGER NOT NULL DEFAULT 0,
+    coverage        REAL,
+    status          TEXT NOT NULL DEFAULT 'applied',
+    status_updated  TEXT,
+    posting         TEXT,
+    report          TEXT,                       -- JSON: what was picked, dropped and matched
+    edits           TEXT,                       -- JSON: this resume's own rewordings, skills and terms
+    tex             TEXT,
+    resume_yml      TEXT,
+    removed_at      TEXT,                       -- set when deleted, the row is kept
+    trash_name      TEXT                        -- folder name under applications/.trash, if moved there
+);
+CREATE UNIQUE INDEX applications_live_id ON applications(id) WHERE removed_at IS NULL;
+"""
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version == SCHEMA_VERSION:
+        return
+    if version > SCHEMA_VERSION:
+        raise RuntimeError(f"{DB_FILE} was written by a newer tailor (schema {version}, this one knows {SCHEMA_VERSION})")
+    with transaction(conn):
+        if version < 1:
+            for statement in filter(str.strip, _SCHEMA.split(";")):
+                conn.execute(statement)
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+@contextmanager
+def connect(path: Path) -> Iterator[sqlite3.Connection]:
+    """Open the database (creating and migrating it if needed) for one operation."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path, isolation_level=None, timeout=10)) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=FULL")
+        _migrate(conn)
+        yield conn
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Run the block in one write transaction: committed if it returns, rolled back if it raises."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")

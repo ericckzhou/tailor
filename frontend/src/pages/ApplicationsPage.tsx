@@ -234,9 +234,15 @@ export function ApplicationsPage() {
                   </td>
                   <td>
                     <span className="file">
-                      <DownloadButton className="link" path={links.applicationPdf(a.id)} filename={a.pdf_filename}>
-                        {a.pdf_filename}
-                      </DownloadButton>
+                      {a.pdf_missing ? (
+                        <span className="muted" title={`The PDF is no longer in private/applications/${a.id}/`}>
+                          {a.pdf_filename} · PDF missing
+                        </span>
+                      ) : (
+                        <DownloadButton className="link" path={links.applicationPdf(a.id)} filename={a.pdf_filename}>
+                          {a.pdf_filename}
+                        </DownloadButton>
+                      )}
                       <span className={a.tailored ? "tag tag-accent" : "tag"}>
                         {a.tailored ? "tailored" : "as is"}
                         {a.pages !== null && ` · ${a.pages}p`}

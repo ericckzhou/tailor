@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from dataclasses import asdict
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -111,8 +110,9 @@ def profile_pdf(request: Request) -> Response:
 def create_application(body: CreateApplicationBody, request: Request) -> dict:
     resume = _profile(request)
     compiler = _compiler(request)
-    attachments: dict[str, bytes] = {}
     coverage: float | None = None
+    report: dict | None = None
+    edits: dict = {}
     try:
         if body.posting is not None:
             options = body.options or TailorOptions()
@@ -130,21 +130,18 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
                     rewordings=body.rewordings, skills=body.skills, wordings=body.wordings, terms=body.terms,
                 )  # fmt: skip
             resume, coverage = result.resume, result.report.coverage
-            report = json.dumps({**asdict(result.report), **details}, indent=2, ensure_ascii=False) + "\n"
-            attachments = {"posting.txt": body.posting.encode("utf-8"), "tailoring.json": report.encode("utf-8")}
-            if body.rewordings:
-                used = {k: v for k, v in body.rewordings.items() if k in result.report.reworded_bullets}
-                attachments["rewordings.json"] = (json.dumps(used, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-            if body.terms:
-                confirmed = {k: v for k, v in body.terms.items() if k in result.report.reworded_bullets}
-                if confirmed:
-                    attachments["terms.json"] = (json.dumps(confirmed, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
-            if body.skills:
-                edited = {k: v for k, v in body.skills.items() if k in result.report.edited_skills}
-                attachments["skills.json"] = (json.dumps(edited, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+            report = {**asdict(result.report), **details}
+            # This resume's own edits: only those that made it onto the page.
+            made = {
+                "rewordings": {k: v for k, v in body.rewordings.items() if k in result.report.reworded_bullets},
+                "skills": {k: v for k, v in body.skills.items() if k in result.report.edited_skills},
+                "terms": {k: v for k, v in body.terms.items() if k in result.report.reworded_bullets},
+            }
+            edits = {kind: edit for kind, edit in made.items() if edit}
         record = _archive(request).create(
-            resume, body, compiler, tailored=body.posting is not None, coverage=coverage, attachments=attachments
-        )
+            resume, body, compiler, tailored=body.posting is not None, coverage=coverage,
+            posting=body.posting, report=report, edits=edits,
+        )  # fmt: skip
     except CompileError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
     return record.model_dump()

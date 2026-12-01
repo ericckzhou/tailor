@@ -20,6 +20,7 @@ const record = {
   coverage: 0.8125,
   status: "applied" as const,
   status_updated: null,
+  pdf_missing: false,
 };
 
 describe("ApplicationsPage", () => {
@@ -31,6 +32,13 @@ describe("ApplicationsPage", () => {
     expect(screen.getByText("tailored · 1p")).toBeInTheDocument();
     expect(screen.getByText("as is")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Jane-Doe-Resume.pdf" })).toHaveLength(2);
+  });
+
+  it("says when an application's PDF is missing instead of offering a download", async () => {
+    mockApi({ "GET /api/applications": { body: { applications: [{ ...record, pdf_missing: true }] } } });
+    render(<ApplicationsPage />);
+    expect(await screen.findByText("Jane-Doe-Resume.pdf · PDF missing")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Jane-Doe-Resume.pdf" })).not.toBeInTheDocument();
   });
 
   it("asks where to save an application's PDF", async () => {

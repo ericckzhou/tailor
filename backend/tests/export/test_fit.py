@@ -123,7 +123,7 @@ def test_application_fit_one_page(client: TestClient, home) -> None:
     assert response.status_code == 201
     record = response.json()
     assert record["pages"] == 1
-    report = json.loads((home / "applications" / record["id"] / "tailoring.json").read_text(encoding="utf-8"))
+    report = client.app.state.applications.details(record["id"]).report
     assert report["layout"] == {
         "pages": 1,
         "fits": True,

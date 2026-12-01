@@ -284,6 +284,8 @@ export interface ApplicationRecord {
   coverage: number | null;
   status: ApplicationStatus;
   status_updated: string | null;
+  /** The PDF is no longer in its folder under private/applications/. */
+  pdf_missing: boolean;
 }
 
 export const APPLICATION_STATUSES = ["applied", "interviewing", "offer", "rejected", "withdrawn"] as const;

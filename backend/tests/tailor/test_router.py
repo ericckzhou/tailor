@@ -1,5 +1,3 @@
-import json
-
 import pytest
 from fastapi.testclient import TestClient
 from helpers.pdf import make_pdf
@@ -73,11 +71,12 @@ def test_tailored_application_archives_posting_and_report(client: TestClient, ho
     record = response.json()
     assert record["tailored"] is True
 
-    folder = home / "applications" / record["id"]
-    assert (folder / "posting.txt").read_text(encoding="utf-8") == POSTING
-    report = json.loads((folder / "tailoring.json").read_text(encoding="utf-8"))
-    assert report["dropped_entries"] == ["proj.notebook"]
-    tex = (folder / "resume.tex").read_text(encoding="utf-8")
+    details = client.app.state.applications.details(record["id"])
+    assert details.posting == POSTING
+    assert details.report["dropped_entries"] == ["proj.notebook"]
+    assert details.edits == {}
+    assert [p.name for p in (home / "applications" / record["id"]).iterdir()] == [record["pdf_filename"]]
+    tex = details.tex
     assert tex.index("C\\#/ASP.NET export tool") < tex.index("caching PostgreSQL")
     assert "hybrid retrieval" not in tex
 
@@ -85,7 +84,8 @@ def test_tailored_application_archives_posting_and_report(client: TestClient, ho
 def test_untailored_application_has_no_posting_files(client: TestClient, home) -> None:
     record = client.post("/api/applications", json={"company": "Acme", "role": "Backend"}, headers=UI).json()
     assert record["tailored"] is False
-    assert not (home / "applications" / record["id"] / "posting.txt").exists()
+    details = client.app.state.applications.details(record["id"])
+    assert (details.posting, details.report) == (None, None)
 
 
 def test_options_without_posting_is_rejected(client: TestClient) -> None:
