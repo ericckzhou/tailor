@@ -58,6 +58,15 @@ _COMPANY_LABEL = re.compile(
 _ROLE_LABEL = re.compile(
     r"^\s*(?:job\s+title|position(?:\s+title)?|role|title)\s*[:：]\s*(?P<value>.+)$", re.IGNORECASE
 )
+# A label alone on its line, its value on the next (Workday/Qualcomm-style postings).
+_COMPANY_KEY = re.compile(r"^(?:company(?:\s+name)?|employer|organi[sz]ation|hiring\s+company)$", re.IGNORECASE)
+_ROLE_KEY = re.compile(r"^(?:job\s+title|position(?:\s+title)?|role|title)$", re.IGNORECASE)
+_OTHER_KEY = re.compile(
+    r"^(?:job\s+(?:area|function|family|category|type|level|id|code)|department|division|team|category"
+    r"|(?:work\s+)?location|employment\s+type|seniority(?:\s+level)?|industry|(?:general\s+)?summary"
+    r"|requisition(?:\s+id)?|req\s+id)$",
+    re.IGNORECASE,
+)
 _AT = re.compile(r"^(?P<role>.+?)\s+(?:at|@)\s+(?P<company>.+)$")
 _LEADING_AT = re.compile(r"^(?:at|@)\s+(?P<company>.+)$", re.IGNORECASE)
 _SEPARATOR = re.compile(r"\s+[-–—|]\s+")
@@ -114,14 +123,39 @@ def _role_like(text: str) -> str | None:
     return role
 
 
+def _stacked_role(text: str) -> str | None:
+    role = _clean(text)
+    if not role or len(role) > MAX_ROLE or len(role.split()) > MAX_ROLE_WORDS:
+        return None
+    if _PROSE_WORDS.search(role) or role.endswith((".", "!", "?")):
+        return None
+    return role
+
+
+def _stacked_fields(lines: list[str]) -> set[int]:
+    """Indices of stand-alone label lines and the value line under each."""
+    fields: set[int] = set()
+    for index, line in enumerate(lines[:-1]):
+        key = _clean(line)
+        if _COMPANY_KEY.match(key) or _ROLE_KEY.match(key) or _OTHER_KEY.match(key):
+            fields.update((index, index + 1))
+    return fields
+
+
 def _labelled(lines: list[str]) -> JobMeta:
     company = role = None
-    for line in lines:
+    for index, line in enumerate(lines):
+        below = lines[index + 1] if index + 1 < len(lines) else ""
+        key = _clean(line)
         if company is None and (m := _COMPANY_LABEL.match(line)):
             company = _name_like(m["value"])
+        elif company is None and below and _COMPANY_KEY.match(key):
+            company = _name_like(below)
         elif role is None and (m := _ROLE_LABEL.match(line)):
             value = _clean(m["value"])
             role = value if 0 < len(value) <= MAX_FIELD else None
+        elif role is None and below and _ROLE_KEY.match(key):
+            role = _stacked_role(below)
     return JobMeta(company=company, role=role)
 
 
@@ -184,7 +218,9 @@ def _role_from_prose(text: str) -> str | None:
 
 def guess_job(text: str) -> JobMeta:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    top = lines[:TOP_LINES]
+    fields = _stacked_fields(lines)
+    # Blank out labelled fields so "Job Area" and its value never pass as a header.
+    top = ["" if index in fields else line for index, line in enumerate(lines[:TOP_LINES])]
     labelled = _labelled(lines)
     header = _from_header(top)
     company = labelled.company or header.company or _company_from_prose(lines, text)

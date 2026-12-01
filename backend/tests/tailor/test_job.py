@@ -44,6 +44,16 @@ CASES = {
         "At Vandelay Industries, we import and export.\nWe are looking for a Junior QA Analyst who loves testing.",
         JobMeta(company="Vandelay Industries", role="Junior QA Analyst"),
     ),
+    "stacked labels": (
+        "About the job\nCompany\n\nQualcomm Canada ULC\n\nJob Area\n\n"
+        "Engineering Group, Engineering Group > Software Engineering\n\nGeneral Summary\n\n"
+        "As a leading technology innovator, Qualcomm pushes the boundaries of what's possible.",
+        JobMeta(company="Qualcomm Canada ULC", role=None),
+    ),
+    "stacked labels with colons": (
+        "Company:\nAcme Corp\nDepartment:\nPlatform Engineering\nJob Title:\nFirmware Engineer\n\nAbout us",
+        JobMeta(company="Acme Corp", role="Firmware Engineer"),
+    ),
     "nothing": ("Requirements\n- Python\n- SQL\nNice to have\n- React", JobMeta(company=None, role=None)),
 }
 
