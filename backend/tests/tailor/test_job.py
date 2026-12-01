@@ -54,6 +54,12 @@ CASES = {
         "Company:\nAcme Corp\nDepartment:\nPlatform Engineering\nJob Title:\nFirmware Engineer\n\nAbout us",
         JobMeta(company="Acme Corp", role="Firmware Engineer"),
     ),
+    "intro beats a header naming the parent company": (
+        "Highspring\nSoftware Developer\nApply\nlocations\nToronto\ntime type\nFull time\nposted on\n"
+        "Posted Today\njob requisition id\nR71079\nJob Summary:\n\n"
+        "At Helm Operations, we make software that powers the maritime industry.",
+        JobMeta(company="Helm Operations", role="Software Developer"),
+    ),
     "nothing": ("Requirements\n- Python\n- SQL\nNice to have\n- React", JobMeta(company=None, role=None)),
 }
 

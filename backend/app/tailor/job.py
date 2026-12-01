@@ -73,11 +73,13 @@ _SEPARATOR = re.compile(r"\s+[-–—|]\s+")
 _ABOUT = re.compile(r"^about\s+(?P<name>.+)$", re.IGNORECASE)
 
 _NAME = r"[A-Z0-9][\w&.'’-]*(?:\s+[A-Z0-9][\w&.'’-]*){0,4}"
-_COMPANY_PROSE = (
+# The posting introducing its own employer. Stronger than a header line, which can
+# name a recruiter or parent company that posted on the employer's behalf.
+_COMPANY_INTRO = (
     re.compile(rf"(?P<company>{_NAME})\s+is\s+(?:hiring|looking\s+for|seeking)\b"),
     re.compile(rf"\bAt\s+(?P<company>{_NAME}),\s+we\b"),
-    re.compile(rf"\bJoin\s+(?P<company>{_NAME})"),
 )
+_COMPANY_JOIN = re.compile(rf"\bJoin\s+(?P<company>{_NAME})")
 _ROLE_PROSE = re.compile(
     r"\b(?:looking\s+for|seeking|hiring)\s+(?:an?\s+)?(?P<rest>[^.,;:!?\n]{2,120})", re.IGNORECASE
 )
@@ -192,14 +194,18 @@ def _from_header(top: list[str]) -> JobMeta:
     return JobMeta(company=None, role=None)
 
 
-def _company_from_prose(lines: list[str], text: str) -> str | None:
-    for line in lines:
-        if (m := _ABOUT.match(_clean(line))) and (company := _name_like(m["name"])):
-            return company
-    for pattern in _COMPANY_PROSE:
+def _first_company(patterns: tuple[re.Pattern[str], ...], text: str) -> str | None:
+    for pattern in patterns:
         for m in pattern.finditer(text):
             if company := _name_like(m["company"]):
                 return company
+    return None
+
+
+def _company_from_about(lines: list[str]) -> str | None:
+    for line in lines:
+        if (m := _ABOUT.match(_clean(line))) and (company := _name_like(m["name"])):
+            return company
     return None
 
 
@@ -223,6 +229,12 @@ def guess_job(text: str) -> JobMeta:
     top = ["" if index in fields else line for index, line in enumerate(lines[:TOP_LINES])]
     labelled = _labelled(lines)
     header = _from_header(top)
-    company = labelled.company or header.company or _company_from_prose(lines, text)
+    company = (
+        labelled.company
+        or _first_company(_COMPANY_INTRO, text)
+        or header.company
+        or _company_from_about(lines)
+        or _first_company((_COMPANY_JOIN,), text)
+    )
     role = labelled.role or header.role or _role_from_prose(text)
     return JobMeta(company=company, role=role)
