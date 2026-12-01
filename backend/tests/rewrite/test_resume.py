@@ -22,7 +22,7 @@ from app.rewrite.resume import (
 )
 from app.tailor.posting import analyze_posting
 
-PORT = 8765
+PORT = 8417
 UI = {"X-Tailor-Client": "ui"}
 POSTING = "Backend Developer\nat Initech\n\nRequirements\n- FastAPI, AWS\n- React"
 A1, A2, W1 = "b.acme-analytics.1", "b.acme-analytics.2", "b.widget-co.1"

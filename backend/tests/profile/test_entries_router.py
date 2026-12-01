@@ -6,7 +6,7 @@ from app.latex.importer import import_resume
 from app.main import create_app
 from app.profile.store import ProfileStore
 
-PORT = 8765
+PORT = 8417
 UI = {"X-Tailor-Client": "ui"}
 
 

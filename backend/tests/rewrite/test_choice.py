@@ -8,7 +8,7 @@ from app.main import create_app
 from app.rewrite.choice import CHOICE_FILE, AiChoice, ChoiceUnavailable, initial_choice, load_saved
 from app.rewrite.local import LocalRewriter
 
-PORT = 8765
+PORT = 8417
 UI = {"X-Tailor-Client": "ui"}
 
 

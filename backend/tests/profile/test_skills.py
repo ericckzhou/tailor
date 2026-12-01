@@ -9,7 +9,7 @@ from app.models.resume import Resume
 from app.profile.skills import SkillsError, SkillsInput, set_skills
 from app.profile.store import ProfileStore
 
-PORT = 8765
+PORT = 8417
 UI = {"X-Tailor-Client": "ui"}
 
 

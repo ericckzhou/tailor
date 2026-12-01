@@ -24,3 +24,6 @@ coverage/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local settings (copy from .env.example)
+.env

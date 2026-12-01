@@ -15,7 +15,7 @@ from app.rewrite.provider import AnthropicRewriter, RewriterError, find_rewriter
 from app.rewrite.service import suggest_rewrites
 from app.tailor.posting import analyze_posting
 
-PORT = 8765
+PORT = 8417
 UI = {"X-Tailor-Client": "ui"}
 BULLET = "b.acme-analytics.1"
 GOOD = "Built a **FastAPI** service on AWS caching PostgreSQL queries, cutting report time by 35%."

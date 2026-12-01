@@ -7,7 +7,7 @@ from app.latex.importer import import_resume
 from app.main import create_app
 from app.profile.store import ProfileStore
 
-PORT = 8765
+PORT = 8417
 UI = {"X-Tailor-Client": "ui"}
 FAKE_PDF = b"%PDF-1.5 fake"
 APPLICATION = {"company": "Acme, Inc.", "role": "Software Engineer", "date": "2026-11-30"}

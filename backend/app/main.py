@@ -110,6 +110,9 @@ def _ai_choice(settings: Settings, rewriter: object, local: object) -> AiChoice:
 def main() -> None:
     import uvicorn
 
+    from app.core.dotenv import load_env_file
+
+    load_env_file()  # <repo>/.env; variables already set in the shell win
     settings = Settings.from_env()
     uvicorn.run(create_app(settings), host="127.0.0.1", port=settings.port, log_level="info")
 

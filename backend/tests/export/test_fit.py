@@ -15,7 +15,7 @@ from app.models.resume import Resume
 from app.profile.store import ProfileStore
 from app.tailor.plan import TailorOptions
 
-PORT = 8765
+PORT = 8417
 UI = {"X-Tailor-Client": "ui"}
 POSTING = "Requirements\n- C# and ASP.NET\n- React\n"
 

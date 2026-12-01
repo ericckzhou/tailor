@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 __all__ = ["DEFAULT_HOME", "DEFAULT_LOCAL_LLM_URL", "DEFAULT_PORT", "DEFAULT_UI_DIR", "Settings"]
 
-DEFAULT_PORT = 8765
+DEFAULT_PORT = 8417
 # <repo>/private: git-ignored, so personal data is never committed.
 DEFAULT_HOME = Path(__file__).resolve().parents[3] / "private"
 _AI_PROVIDERS = ("auto", "anthropic", "claude-code", "local", "off")

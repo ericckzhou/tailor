@@ -8,7 +8,7 @@ from app.core.security import GuardPolicy, check_request
 from app.main import create_app
 from app.profile.store import ProfileStore
 
-PORT = 8765
+PORT = 8417
 UI = {"X-Tailor-Client": "ui"}
 
 

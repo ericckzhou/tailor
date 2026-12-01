@@ -25,7 +25,7 @@ CLIENT_HEADER = "X-Tailor-Client"
 CLIENT_VALUE = "ui"
 MAX_BODY_BYTES = 1_000_000
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-VITE_PORT = 5173
+VITE_PORT = 5417
 
 
 @dataclass(frozen=True)

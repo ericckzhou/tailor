@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 from app.core.config import Settings
 
-PORT = 8765
+PORT = 8417
 UI = {"X-Tailor-Client": "ui"}
 
 

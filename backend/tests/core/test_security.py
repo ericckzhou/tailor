@@ -5,7 +5,7 @@ from app.main import create_app
 from app.core.security import GuardPolicy, check_request
 from app.core.config import Settings
 
-PORT = 8765
+PORT = 8417
 UI = {"X-Tailor-Client": "ui"}
 
 
@@ -81,7 +81,7 @@ def test_oversized_body_is_rejected(policy: GuardPolicy) -> None:
 def test_dev_policy_allows_vite_origin_only_when_enabled() -> None:
     dev = GuardPolicy.for_port(PORT, dev=True)
     prod = GuardPolicy.for_port(PORT, dev=False)
-    headers = {"host": f"127.0.0.1:{PORT}", "origin": "http://localhost:5173"}
+    headers = {"host": f"127.0.0.1:{PORT}", "origin": "http://localhost:5417"}
     assert check_request(dev, "GET", headers) is None
     assert check_request(prod, "GET", headers).status == 403
 

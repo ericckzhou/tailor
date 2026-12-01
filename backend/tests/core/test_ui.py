@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from app.core.config import Settings
 from app.main import create_app
 
-PORT = 8765
+PORT = 8417
 
 
 def _client(home: Path, ui_dir: Path | None) -> TestClient:
@@ -39,7 +39,7 @@ def test_ui_is_still_guarded(home: Path, tmp_path: Path) -> None:
     ui.mkdir()
     (ui / "index.html").write_text("ok", encoding="utf-8")
     app = create_app(Settings(home=home, port=PORT, ui_dir=ui), compiler=None, rewriter=None)
-    rebound = TestClient(app, base_url="http://evil.example:8765")
+    rebound = TestClient(app, base_url="http://evil.example:8417")
     assert rebound.get("/").status_code == 400
 
 
