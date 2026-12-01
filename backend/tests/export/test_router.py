@@ -149,6 +149,21 @@ def test_application_uses_skill_edits_and_records_them(client: TestClient, home)
     assert details.edits == {"skills": skills}
 
 
+def test_application_follows_the_arrangement_and_records_it(client: TestClient) -> None:
+    arrangement = {"projects": ["proj.notebook"], "bullets": {}, "hidden": ["proj.trail-planner"], "kept": []}
+    body = {**APPLICATION, "posting": "Requirements: React", "arrangement": arrangement}
+    created = client.post("/api/applications", json=body, headers=UI)
+    assert created.status_code == 201
+    details = client.app.state.applications.details(created.json()["id"])
+    assert details.report["hidden"] == ["proj.trail-planner"]
+    assert details.edits == {"arrangement": arrangement}
+
+
+def test_arrangement_needs_a_posting(client: TestClient) -> None:
+    body = {**APPLICATION, "arrangement": {"hidden": ["proj.notebook"]}}
+    assert client.post("/api/applications", json=body, headers=UI).status_code == 422
+
+
 def test_skill_edits_need_a_posting(client: TestClient) -> None:
     body = {**APPLICATION, "skills": {"skill.tools-cloud": ["Docker"]}}
     assert client.post("/api/applications", json=body, headers=UI).status_code == 422

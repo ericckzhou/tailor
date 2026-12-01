@@ -284,3 +284,56 @@ def test_preview_and_pdf_accept_confirmed_terms(home, sample_tex: str) -> None:
 def test_preview_rejects_malformed_terms(client: TestClient, terms: dict) -> None:
     response = client.post("/api/tailor/preview", json={"posting": POSTING, "terms": terms}, headers=UI)
     assert response.status_code == 422
+
+
+def test_preview_follows_the_arrangement_and_lists_what_is_left_out(client: TestClient) -> None:
+    arrangement = {
+        "projects": ["proj.notebook"],
+        "bullets": {"exp.acme-analytics": ["b.acme-analytics.1"]},
+        "hidden": ["b.notebook.1", "exp.widget-co"],
+    }
+    body = client.post(
+        "/api/tailor/preview",
+        json={"posting": POSTING, "options": {"max_projects": 1}, "arrangement": arrangement},
+        headers=UI,
+    ).json()
+    assert [e["id"] for e in body["entries"]] == ["exp.acme-analytics", "proj.notebook"]
+    assert [b["id"] for b in body["entries"][0]["bullets"]] == ["b.acme-analytics.1", "b.acme-analytics.2"]
+    assert [(i["id"], i["kind"], i["reason"]) for i in body["left_out"]] == [
+        ("exp.widget-co", "experience", "hidden"),
+        ("b.notebook.1", "bullet", "hidden"),
+        ("proj.trail-planner", "project", "limit"),
+    ]
+    bullet = body["left_out"][1]
+    assert bullet["entry_id"] == "proj.notebook"
+    assert bullet["title"]
+
+
+def test_preview_puts_back_a_kept_project(client: TestClient) -> None:
+    body = client.post(
+        "/api/tailor/preview",
+        json={"posting": POSTING, "options": {"max_projects": 1}, "arrangement": {"kept": ["proj.notebook"]}},
+        headers=UI,
+    ).json()
+    assert [e["id"] for e in body["entries"] if e["kind"] == "project"] == ["proj.notebook"]
+
+
+def test_preview_rejects_a_bad_arrangement(client: TestClient) -> None:
+    arrangement = {"hidden": ["proj.notebook"], "kept": ["proj.notebook"]}
+    response = client.post("/api/tailor/preview", json={"posting": POSTING, "arrangement": arrangement}, headers=UI)
+    assert response.status_code == 422
+
+
+def test_pdf_follows_the_arrangement(home, sample_tex: str) -> None:
+    ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-11-30"))
+    seen: list[str] = []
+
+    def compiler(tex: str) -> bytes:
+        seen.append(tex)
+        return make_pdf(["resume"])
+
+    app = create_app(Settings(home=home, port=PORT), compiler=compiler)
+    client = TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
+    body = {"posting": POSTING, "fit_one_page": True, "arrangement": {"hidden": ["proj.notebook"]}}
+    assert client.post("/api/tailor/pdf", json=body, headers=UI).status_code == 200
+    assert "Notebook" not in seen[-1]

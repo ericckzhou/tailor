@@ -24,6 +24,7 @@ from app.profile.store import ProfileStore
 from app.tailor.compensation import Compensation, guess_compensation
 from app.tailor.plan import TailorOptions, tailor
 from app.tailor.posting import MAX_POSTING_CHARS
+from app.tailor.arrangement import Arrangement
 from app.tailor.rewordings import AddedTerms, Rewordings, WordingChoices
 from app.tailor.skill_edits import SkillEdits
 
@@ -43,14 +44,16 @@ class CreateApplicationBody(ApplicationRequest):
     skills: SkillEdits = {}
     wordings: WordingChoices = {}
     terms: AddedTerms = {}
+    arrangement: Arrangement = Arrangement()
 
     @model_validator(mode="after")
     def _options_need_posting(self) -> "CreateApplicationBody":
         tailoring = (
             self.options is not None or self.fit_one_page or self.rewordings or self.skills or self.wordings or self.terms
+            or not self.arrangement.is_empty()
         )
         if tailoring and self.posting is None:
-            raise ValueError("options, fit_one_page, rewordings, skills, wordings and terms only apply when a posting is given")
+            raise ValueError("options, fit_one_page, rewordings, skills, wordings, terms and arrangement only apply when a posting is given")
         return self
 
     @model_validator(mode="after")
@@ -134,6 +137,7 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
                 fit = tailor_to_fit(
                     resume, body.posting, default_lexicon(), options, compiler,
                     rewordings=body.rewordings, skills=body.skills, wordings=body.wordings, terms=body.terms,
+                    arrangement=body.arrangement,
                 )  # fmt: skip
                 result, compiler = fit.result, _reuse(fit.tex, fit.pdf, compiler)
                 details["layout"] = layout_info(fit)
@@ -141,6 +145,7 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
                 result = tailor(
                     resume, body.posting, default_lexicon(), options,
                     rewordings=body.rewordings, skills=body.skills, wordings=body.wordings, terms=body.terms,
+                    arrangement=body.arrangement,
                 )  # fmt: skip
             resume, coverage = result.resume, result.report.coverage
             report = {**asdict(result.report), **details}
@@ -149,6 +154,7 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
                 "rewordings": {k: v for k, v in body.rewordings.items() if k in result.report.reworded_bullets},
                 "skills": {k: v for k, v in body.skills.items() if k in result.report.edited_skills},
                 "terms": {k: v for k, v in body.terms.items() if k in result.report.reworded_bullets},
+                "arrangement": {} if body.arrangement.is_empty() else body.arrangement.model_dump(),
             }
             edits = {kind: edit for kind, edit in made.items() if edit}
         record = _archive(request).create(

@@ -1,8 +1,10 @@
 import { Fragment, useState, type FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
-import type { BulletTweak, Rewordings, SkillEdits, TailoredBullet, TailorPreview, Violation } from "../api/types";
+import type { Arrangement, BulletTweak, Rewordings, SkillEdits, TailoredBullet, TailorPreview, Violation } from "../api/types";
 import { useAiName } from "./aiContext";
+import { arrangeEntries, isEmptyArrangement, leaveOut, leftOutNow, moveItem, NO_ARRANGEMENT, putBack, type Group } from "./arrange";
+import { DragHandle, LeaveOutButton, LeftOutList, useDragReorder, type DragReorder } from "./ArrangeControls";
 import { RewordBar, RewordResults, useRewords, type RewordResult } from "./BulletReword";
 import { Markup } from "./Markup";
 import { ErrorNotice } from "./Notice";
@@ -207,13 +209,20 @@ function BulletItem(props: {
   onChooseWording: (variantId: string) => void;
   /** Use an AI rewording of this bullet on this resume only. */
   onReword: (text: string) => void;
+  /** Dragging this bullet within its entry. */
+  drag: DragReorder;
+  group: Group;
+  index: number;
+  count: number;
+  onLeaveOut: () => void;
 }) {
-  const { bullet, edit, rejected, fill, busy, onUndo, onSaved, onChooseWording } = props;
+  const { bullet, edit, rejected, fill, busy, onUndo, onSaved, onChooseWording, drag, group, index } = props;
   // The page shows the change only when no edit of the user's overrides it and it passed the fact-check.
   const filled = edit === undefined && fill !== null && bullet.text === fill.tweak.text;
   const ownWording = (edit === undefined || rejected !== undefined) && !filled;
   return (
     <li
+      {...drag.item(group, index, bullet.id)}
       className={[
         "bullet-item",
         props.selectable && !busy && "is-selectable",
@@ -230,6 +239,8 @@ function BulletItem(props: {
         props.onToggle(e.shiftKey);
       }}
     >
+      <DragHandle label="bullet" disabled={busy} {...drag.handle(group, index, props.count, bullet.id)} />
+      <LeaveOutButton label="bullet" disabled={busy} onClick={props.onLeaveOut} />
       {props.selectable && (
         <button
           type="button"
@@ -397,10 +408,13 @@ interface Props {
   onDiscardEdits: () => void;
   /** Called after a wording is saved to the profile, to re-tailor. */
   onSaved: () => Promise<void>;
+  /** The user's own order of projects and bullets, and what they left out or kept. */
+  arrangement: Arrangement;
+  onArrange: (next: Arrangement) => void;
 }
 
 export function TailoredContent(props: Props) {
-  const { preview, aiAvailable, busy, bulletEdits, skillEdits, skillLabels, addedSkills } = props;
+  const { preview, aiAvailable, busy, bulletEdits, skillEdits, skillLabels, addedSkills, arrangement, onArrange } = props;
   const [editing, setEditing] = useState(false);
   const aiName = useAiName();
   const editedSkills = new Set(preview.report.edited_skills ?? []);
@@ -408,10 +422,15 @@ export function TailoredContent(props: Props) {
     preview.report.rejected_variants.filter((v) => REWORDING_ID.test(v.variant_id)).map((v) => [v.bullet_id, v.violations]),
   );
   const categories = skillCategories(preview, skillEdits, skillLabels);
-  const bullets = preview.entries.flatMap((e) => e.bullets);
+  // The page as arranged: a move shows at once, before the rebuild it starts comes back.
+  const entries = arrangeEntries(preview.entries, arrangement);
+  const bullets = entries.flatMap((e) => e.bullets);
   const rewords = useRewords(props.posting, bullets.map((b) => b.id));
   const selecting = rewords.selected.length > 0;
-  const hasEdits = props.hasFills || Object.keys(bulletEdits).length > 0 || Object.keys(skillEdits).length > 0;
+  const arranged = !isEmptyArrangement(arrangement);
+  const hasEdits = props.hasFills || arranged || Object.keys(bulletEdits).length > 0 || Object.keys(skillEdits).length > 0;
+  const drag = useDragReorder((group, from, to) => onArrange(moveItem(arrangement, entries, group, from, to)), busy);
+  const entryTitles = new Map(preview.entries.map((e) => [e.id, e.org ?? e.title]));
 
   const apply = (bullets: Rewordings, skills: SkillEdits) => {
     setEditing(false);
@@ -425,9 +444,14 @@ export function TailoredContent(props: Props) {
         <h3>Tailored content</h3>
         {!editing && (
           <div className="row">
+            {arranged && (
+              <button type="button" className="small" disabled={busy} onClick={() => onArrange(NO_ARRANGEMENT)}>
+                Reset order
+              </button>
+            )}
             {hasEdits && (
               <button type="button" className="small" disabled={busy} onClick={props.onDiscardEdits}>
-                Discard my edits
+                Undo all edits
               </button>
             )}
             <button
@@ -469,11 +493,32 @@ export function TailoredContent(props: Props) {
         />
       ) : (
         <>
+          <p className="hint">Drag the grip beside a bullet or project to move it, or × to leave it out of this resume.</p>
           <TailoredEntries
-            entries={preview.entries}
-            renderBullet={(b) => (
+            entries={entries}
+            entryControls={(entry, place) => (
+              <span className="entry-arrange">
+                {entry.kind === "project" && (
+                  <DragHandle
+                    label={entry.title}
+                    disabled={busy}
+                    {...drag.handle({ kind: "projects" }, place.index, place.count, entry.id)}
+                  />
+                )}
+                <LeaveOutButton label={entry.title} disabled={busy} onClick={() => onArrange(leaveOut(arrangement, entry.id))} />
+              </span>
+            )}
+            entryAttributes={(entry, place) =>
+              entry.kind === "project" ? drag.item({ kind: "projects" }, place.index, entry.id) : {}
+            }
+            renderBullet={(b, index, entry) => (
               <BulletItem
                 key={b.id}
+                drag={drag}
+                group={{ kind: "bullets", entryId: entry.id }}
+                index={index}
+                count={entry.bullets.length}
+                onLeaveOut={() => onArrange(leaveOut(arrangement, b.id))}
                 bullet={b}
                 edit={bulletEdits[b.id]}
                 rejected={rejected.get(b.id)}
@@ -491,6 +536,12 @@ export function TailoredContent(props: Props) {
                 onSaved={props.onSaved}
               />
             )}
+          />
+          <LeftOutList
+            items={leftOutNow(preview.left_out ?? [], arrangement, preview.entries)}
+            entryTitles={entryTitles}
+            disabled={busy}
+            onPutBack={(id) => onArrange(putBack(arrangement, id))}
           />
           <ContentSection label="Skills">
             <ul className="skill-lines">

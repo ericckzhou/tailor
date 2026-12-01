@@ -22,6 +22,7 @@ from app.export.pages import page_count
 from app.latex.compile import Compiler
 from app.lexicon import Lexicon
 from app.models.resume import Resume
+from app.tailor.arrangement import Arrangement
 from app.tailor.plan import TailorOptions, TailorResult, tailor
 
 __all__ = ["KEEP_BULLETS", "MIN_BULLETS", "FitResult", "page_count", "tailor_to_fit"]
@@ -93,6 +94,7 @@ def tailor_to_fit(
     skills: Mapping[str, Sequence[str]] | None = None,
     wordings: Mapping[str, str] | None = None,
     terms: Mapping[str, Sequence[str]] | None = None,
+    arrangement: Arrangement | None = None,
 ) -> FitResult:
     """Tailor, then tighten limits until the PDF has at most ``max_pages`` pages.
 
@@ -103,7 +105,8 @@ def tailor_to_fit(
     for candidate in _candidates(resume, options):
         attempts += 1
         result = tailor(
-            resume, posting, lexicon, candidate, rewordings=rewordings, skills=skills, wordings=wordings, terms=terms
+            resume, posting, lexicon, candidate, rewordings=rewordings, skills=skills, wordings=wordings, terms=terms,
+            arrangement=arrangement,
         )
         tex = export_document(result.resume).tex
         pdf = compiler(tex)

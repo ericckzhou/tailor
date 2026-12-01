@@ -14,6 +14,7 @@ from app.latex.compile import CompileError
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
 from app.profile.store import ProfileStore, profile_version
+from app.tailor.arrangement import Arrangement
 from app.tailor.compensation import format_compensation, guess_compensation
 from app.tailor.job import guess_job
 from app.tailor.plan import TailorOptions, TailorResult, tailor
@@ -35,6 +36,7 @@ class PreviewRequest(BaseModel):
     skills: SkillEdits = {}
     wordings: WordingChoices = {}
     terms: AddedTerms = {}
+    arrangement: Arrangement = Arrangement()
 
 
 class PdfRequest(PreviewRequest):
@@ -42,7 +44,7 @@ class PdfRequest(PreviewRequest):
 
 
 def _entries(result: TailorResult, profile: Resume) -> list[dict]:
-    """Each entry's bullets as shown, with the saved wordings the user may pick from, in profile order."""
+    """Each entry's bullets as shown, with the saved wordings the user may pick from, in page order."""
     saved = {b.id: b for b in profile.all_bullets()}
     rejected = {(r.bullet_id, r.variant_id) for r in result.report.rejected_variants}
 
@@ -68,6 +70,35 @@ def _entries(result: TailorResult, profile: Resume) -> list[dict]:
     ] + [{"id": p.id, "kind": "project", "title": p.name, "org": None, "bullets": bullets(p)} for p in resume.projects]
 
 
+def _left_out(result: TailorResult, profile: Resume) -> list[dict]:
+    """Entries and bullets not on the page, so the user can put them back, in profile order.
+
+    ``reason`` is ``hidden`` when the user left it out, else ``limit``. Bullets are
+    listed only for entries on the page.
+    """
+    report = result.report
+    hidden = set(report.hidden)
+    out_entries = hidden | set(report.dropped_entries)
+    out_bullets = hidden | set(report.dropped_bullets)
+    shown = {e.id for e in (*result.resume.experience, *result.resume.projects)}
+
+    def reason(item_id: str) -> str:
+        return "hidden" if item_id in hidden else "limit"
+
+    items: list[dict] = []
+    for kind, entries in (("experience", profile.experience), ("project", profile.projects)):
+        for entry in entries:
+            title = entry.name if kind == "project" else entry.title
+            if entry.id in out_entries:
+                items.append({"id": entry.id, "kind": kind, "entry_id": None, "title": title, "reason": reason(entry.id)})
+            elif entry.id in shown:
+                for bullet in entry.bullets:
+                    if bullet.id in out_bullets and not bullet.retired:
+                        text = next((v.text for v in bullet.variants if v.id == bullet.preferred), bullet.variants[0].text)
+                        items.append({"id": bullet.id, "kind": "bullet", "entry_id": entry.id, "title": text, "reason": reason(bullet.id)})
+    return items
+
+
 def _profile(request: Request) -> Resume:
     store: ProfileStore = request.app.state.store
     resume = store.load()
@@ -88,15 +119,20 @@ def preview(body: PreviewRequest, request: Request) -> dict:
     result = tailor(
         resume, body.posting, lexicon, body.options,
         rewordings=body.rewordings, skills=body.skills, wordings=body.wordings, terms=body.terms,
+        arrangement=body.arrangement,
     )  # fmt: skip
     baseline = (
-        tailor(resume, body.posting, lexicon, body.options, skills=body.skills, wordings=body.wordings).report.coverage
+        tailor(
+            resume, body.posting, lexicon, body.options,
+            skills=body.skills, wordings=body.wordings, arrangement=body.arrangement,
+        ).report.coverage  # fmt: skip
         if body.rewordings
         else None
     )
     return {
         "profile_version": profile_version(resume),
         "entries": _entries(result, resume),
+        "left_out": _left_out(result, resume),
         "skills": [{"id": c.id, "label": c.label, "items": list(c.items)} for c in result.resume.skills],
         "report": asdict(result.report),
         "baseline_coverage": baseline,
@@ -125,7 +161,7 @@ def preview_pdf(body: PdfRequest, request: Request) -> Response:
         fit = tailor_to_fit(
             resume, body.posting, default_lexicon(), body.options, compiler,
             max_pages=max_pages, rewordings=body.rewordings, skills=body.skills, wordings=body.wordings,
-            terms=body.terms,
+            terms=body.terms, arrangement=body.arrangement,
         )  # fmt: skip
     except CompileError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc

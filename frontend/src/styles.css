@@ -671,3 +671,34 @@ button.danger:hover:not(:disabled) { background: var(--neg-soft); }
 .import-field { display: grid; grid-template-columns: 110px minmax(0, 1fr) 24px; gap: 6px; align-items: start; }
 .import-field label { font-size: 12px; color: var(--muted); padding-top: 6px; }
 .import-pair { display: grid; gap: 6px; }
+
+/* Rearranging the tailored content: a grip to drag by and an × to leave out, shown on hover or focus. */
+.content-entry { position: relative; }
+.drag-handle, .leave-out {
+  display: grid; place-items: center; height: auto; padding: 0; border: none; border-radius: 4px; background: none; box-shadow: none;
+  color: var(--faint); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.drag-handle { position: absolute; left: 3px; top: 9px; width: 14px; height: 22px; cursor: grab; touch-action: none; }
+.drag-handle:active:not(:disabled) { cursor: grabbing; }
+.leave-out { position: absolute; right: 2px; top: 10px; width: 18px; height: 18px; }
+.drag-handle:hover:not(:disabled), .leave-out:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.leave-out:hover:not(:disabled) { color: var(--neg); }
+.bullet-item:hover > .drag-handle, .bullet-item:hover > .leave-out,
+.content-entry-head:hover .drag-handle, .content-entry-head:hover .leave-out,
+.drag-handle:focus-visible, .leave-out:focus-visible { opacity: 1; }
+.drag-handle:disabled, .leave-out:disabled { opacity: 0 !important; }
+@media (hover: none) { .drag-handle, .leave-out { opacity: 0.6; } }
+.entry-arrange { display: contents; }
+.entry-arrange .drag-handle { left: -19px; top: 16px; }
+.entry-arrange .leave-out { position: static; align-self: center; margin-left: auto; }
+/* Where a dragged item would land, and the item being dragged. */
+[data-dragging] { opacity: 0.45; }
+.bullets > li[data-drop="before"], .content-entry[data-drop="before"] { box-shadow: inset 0 2px 0 var(--accent); }
+.bullets > li[data-drop="after"], .content-entry[data-drop="after"] { box-shadow: inset 0 -2px 0 var(--accent); }
+/* What isn't on the page. */
+.left-out { list-style: none; margin: 8px 0 0; padding: 0; }
+.left-out > li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-faint); }
+.left-out > li:first-child { border-top: none; }
+.left-out-text { flex: 1; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.left-out-where { display: block; font-size: 11.5px; line-height: 16px; color: var(--faint); }
+@media (prefers-reduced-motion: reduce) { .drag-handle, .leave-out { transition: none; } }

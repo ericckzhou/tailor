@@ -9,6 +9,9 @@ What changes:
 * skills that the posting asks for move to the front of their category,
   unless the user edited that category's skills for this resume.
 
+The user's arrangement (see ``app.tailor.arrangement``) overrides the relevance
+order of projects and bullets, and what the limits keep.
+
 What never changes: the order of experience and education, any text, any claim.
 Every wording on the page is either user/import-approved and fact-checked,
 or listed in the report as unverified.
@@ -19,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -26,6 +30,7 @@ from app.lexicon import Lexicon
 from app.models.experience import experience_months, months_to_years
 from app.models.resume import Bullet, Experience, Project, Resume, SkillCategory, Variant
 from app.profile.markup import markup_to_plain
+from app.tailor.arrangement import Arrangement
 from app.tailor.factcheck import Violation, check_wording
 from app.tailor.posting import Posting, YearsAsked, analyze_posting
 
@@ -103,6 +108,7 @@ class TailorReport:
     reworded_bullets: tuple[str, ...] = ()  # on the page with a one-off rewording (e.g. Claude's)
     edited_skills: tuple[str, ...] = ()  # skill categories the user edited for this resume
     years: tuple[YearsMatch, ...] = ()  # years of experience the posting asks for, and what the page shows
+    hidden: tuple[str, ...] = ()  # entries and bullets the user left out of this resume
 
 
 @dataclass(frozen=True)
@@ -110,6 +116,9 @@ class TailorResult:
     resume: Resume
     posting: Posting
     report: TailorReport
+
+
+_Item = TypeVar("_Item", Bullet, Experience, Project)
 
 
 @dataclass(frozen=True)
@@ -128,8 +137,10 @@ class _Tailor:
         skill_edits: Mapping[str, Sequence[str]],
         wordings: Mapping[str, str],
         terms: Mapping[str, Sequence[str]],
+        arrangement: Arrangement,
     ) -> None:
         self.posting = posting
+        self.arrangement = arrangement
         # Only terms the posting asks for may be confirmed for a bullet.
         wanted = {t.term for t in posting.terms}
         self.terms = {
@@ -147,6 +158,7 @@ class _Tailor:
         self.unverified: list[str] = []
         self.dropped_bullets: list[str] = []
         self.dropped_entries: list[str] = []
+        self.hidden: list[str] = []
 
     def text_score(self, text: str) -> float:
         return sum(self.posting.weight(t) for t in self.lexicon.find(markup_to_plain(text)))
@@ -191,39 +203,60 @@ class _Tailor:
         others = tuple(v for v in bullet.variants if v.id != chosen.id)
         return _Scored(bullet.model_copy(update={"variants": (chosen, *others)}), score)
 
-    def bullets(self, bullets: tuple[Bullet, ...]) -> tuple[tuple[Bullet, ...], float]:
-        scored = [self.choose_variant(b) for b in bullets if not b.retired]
-        ranked = [s for _, s in sorted(enumerate(scored), key=lambda p: (-p[1].score, p[0]))]
-        limit = self.options.max_bullets_per_entry
-        kept, dropped = (ranked[:limit], ranked[limit:]) if limit is not None else (ranked, [])
-        self.dropped_bullets += [s.bullet.id for s in dropped]
-        return tuple(s.bullet for s in kept), sum(s.score for s in kept)
+    def shown(self, items: Sequence[_Item]) -> list[_Item]:
+        """``items`` minus those the user left out, which are recorded."""
+        hidden = set(self.arrangement.hidden)
+        self.hidden += [i.id for i in items if i.id in hidden]
+        return [i for i in items if i.id not in hidden]
+
+    def ranked(self, scored: Sequence[tuple[float, _Item]], placed: Sequence[str]) -> list[tuple[float, _Item]]:
+        """What the user placed, in their order, then the rest by relevance; ties keep the original order."""
+        position = {item_id: index for index, item_id in enumerate(placed)}
+        order = sorted(enumerate(scored), key=lambda p: (position.get(p[1][1].id, len(position)), -p[1][0], p[0]))
+        return [s for _, s in order]
+
+    def cut(self, ranked: Sequence[tuple[float, _Item]], limit: int | None) -> tuple[list[tuple[float, _Item]], list[str]]:
+        """The first ``limit`` of ``ranked``, but always what the user kept; and the ids dropped."""
+        if limit is None:
+            return list(ranked), []
+        kept_ids = set(self.arrangement.kept)
+        free = max(limit - sum(1 for _, i in ranked if i.id in kept_ids), 0)
+        taken: list[tuple[float, _Item]] = []
+        dropped: list[str] = []
+        for score, item in ranked:
+            if item.id in kept_ids or free > 0:
+                free -= item.id not in kept_ids
+                taken.append((score, item))
+            else:
+                dropped.append(item.id)
+        return taken, dropped
+
+    def bullets(self, entry_id: str, bullets: tuple[Bullet, ...]) -> tuple[tuple[Bullet, ...], float]:
+        scored = [(s.score, s.bullet) for s in map(self.choose_variant, self.shown([b for b in bullets if not b.retired]))]
+        kept, dropped = self.cut(self.ranked(scored, self.arrangement.placed(entry_id)), self.options.max_bullets_per_entry)
+        self.dropped_bullets += dropped
+        return tuple(b for _, b in kept), sum(score for score, _ in kept)
 
     def experience(self, entries: tuple[Experience, ...]) -> tuple[Experience, ...]:
         """Tailor each entry; over the limit, drop the least relevant but keep date order."""
-        scored: list[tuple[float, int, Experience]] = []
-        for index, entry in enumerate(entries):
-            bullets, score = self.bullets(entry.bullets)
-            scored.append((score, index, entry.model_copy(update={"bullets": bullets})))
-        limit = self.options.max_experience
-        if limit is None or limit >= len(scored):
-            return tuple(e for _, _, e in scored)
-        ranked = sorted(scored, key=lambda s: (-s[0], s[1]))
-        self.dropped_entries += [e.id for _, _, e in ranked[limit:]]
-        return tuple(e for _, _, e in sorted(ranked[:limit], key=lambda s: s[1]))
+        scored: list[tuple[float, Experience]] = []
+        for entry in self.shown(entries):
+            bullets, score = self.bullets(entry.id, entry.bullets)
+            scored.append((score, entry.model_copy(update={"bullets": bullets})))
+        kept, dropped = self.cut(self.ranked(scored, ()), self.options.max_experience)
+        self.dropped_entries += dropped
+        taken = {e.id for _, e in kept}
+        return tuple(e for _, e in scored if e.id in taken)
 
     def projects(self, projects: tuple[Project, ...]) -> tuple[Project, ...]:
-        scored: list[tuple[float, int, Project]] = []
-        for index, project in enumerate(projects):
-            bullets, score = self.bullets(project.bullets)
+        scored: list[tuple[float, Project]] = []
+        for project in self.shown(projects):
+            bullets, score = self.bullets(project.id, project.bullets)
             score += sum(self.text_score(t) for t in project.tech)
-            scored.append((score, index, project.model_copy(update={"bullets": bullets})))
-        ranked = [p for _, _, p in sorted(scored, key=lambda s: (-s[0], s[1]))]
-        limit = self.options.max_projects
-        if limit is not None:
-            self.dropped_entries += [p.id for p in ranked[limit:]]
-            ranked = ranked[:limit]
-        return tuple(ranked)
+            scored.append((score, project.model_copy(update={"bullets": bullets})))
+        kept, dropped = self.cut(self.ranked(scored, self.arrangement.projects), self.options.max_projects)
+        self.dropped_entries += dropped
+        return tuple(p for _, p in kept)
 
     def skills(self, categories: tuple[SkillCategory, ...]) -> tuple[SkillCategory, ...]:
         """Matched skills first; a category the user edited for this job keeps their items and order."""
@@ -332,6 +365,7 @@ def _report(resume: Resume, posting: Posting, lexicon: Lexicon, state: _Tailor, 
         reworded_bullets=tuple(b.id for b in resume.all_bullets() if b.id in state.reworded),
         edited_skills=tuple(state.edited_skills),
         years=years,
+        hidden=tuple(state.hidden),
     )
 
 
@@ -345,6 +379,7 @@ def tailor(
     skills: Mapping[str, Sequence[str]] | None = None,
     wordings: Mapping[str, str] | None = None,
     terms: Mapping[str, Sequence[str]] | None = None,
+    arrangement: Arrangement | None = None,
     today: date | None = None,
 ) -> TailorResult:
     """Tailor ``resume`` to a posting. ``rewordings`` (bullet id -> wording) are
@@ -355,9 +390,14 @@ def tailor(
     wording is approved and passes fact-check; a rewording still comes first.
     ``terms`` (bullet id -> terms) are posting terms the user confirmed their
     experience covers: that bullet's rewording may name them; others are ignored.
+    ``arrangement`` is the user's own order of projects and bullets, and what
+    they left out or kept, for this resume; it overrides relevance and limits.
     ``today`` ends experience that runs to "present" (default: the real today)."""
     posting = analyze_posting(posting_text, lexicon)
-    state = _Tailor(posting, lexicon, options or TailorOptions(), rewordings or {}, skills or {}, wordings or {}, terms or {})
+    state = _Tailor(
+        posting, lexicon, options or TailorOptions(), rewordings or {}, skills or {}, wordings or {}, terms or {},
+        arrangement or Arrangement(),
+    )
     tailored = resume.model_copy(
         update={
             "experience": state.experience(resume.experience),

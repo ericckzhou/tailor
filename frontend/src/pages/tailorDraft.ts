@@ -3,7 +3,7 @@
  * user's edits, or the AI's missing-term proposals (which cost a minute and tokens to ask for again).
  * Storage can be blocked or hold anything, so every read is checked and anything odd is ignored.
  */
-import type { GapsResponse, Rewordings, SkillEdits, WordingChoices } from "../api/types";
+import type { Arrangement, GapsResponse, Rewordings, SkillEdits, WordingChoices } from "../api/types";
 
 export const DRAFT_KEY = "tailor.draft.v1";
 
@@ -32,6 +32,8 @@ export interface TailorDraft {
   skillLabels: Record<string, string>;
   /** Bullet id -> where it last sat on the page. */
   places: Record<string, string>;
+  /** The user's own order and what they left out; missing from drafts saved before it existed. */
+  arrangement?: Arrangement;
 }
 
 type Check = (value: unknown) => boolean;
@@ -65,6 +67,8 @@ const isFill: Check = (value) =>
   isSkill(value.skill) &&
   Array.isArray(value.bullets) &&
   value.bullets.every(isTweak);
+const isArrangement: Check = (value) =>
+  isObject(value) && isStrings(value.projects) && recordOf(isStrings)(value.bullets) && isStrings(value.hidden) && isStrings(value.kept);
 const isGaps: Check = (value) =>
   value === null || (isObject(value) && isString(value.model) && Array.isArray(value.terms) && value.terms.every(isFill));
 
@@ -85,6 +89,7 @@ const FIELDS: Record<keyof TailorDraft, Check> = {
   wordings: recordOf(isString),
   skillLabels: recordOf(isString),
   places: recordOf(isString),
+  arrangement: optional(isArrangement),
 };
 
 export function parseDraft(value: unknown): TailorDraft | null {

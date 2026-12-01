@@ -35,13 +35,15 @@ const entryPath = (id: string) => `/api/profile/entries/${encodeURIComponent(id)
 
 const NO_EDITS: ResumeEdits = { rewordings: {}, skills: {} };
 
-/** Adds the one-off ``rewordings``, ``skills``, ``wordings`` and ``terms`` to a request body, each only when there are any. */
+/** Adds the one-off ``rewordings``, ``skills``, ``wordings``, ``terms`` and ``arrangement`` to a request body, each only when there are any. */
 export function withEdits<T extends object>(body: T, edits: Partial<ResumeEdits> = {}): T & Partial<ResumeEdits> {
   const out: T & Partial<ResumeEdits> = { ...body };
   if (edits.rewordings && Object.keys(edits.rewordings).length > 0) out.rewordings = edits.rewordings;
   if (edits.skills && Object.keys(edits.skills).length > 0) out.skills = edits.skills;
   if (edits.wordings && Object.keys(edits.wordings).length > 0) out.wordings = edits.wordings;
   if (edits.terms && Object.keys(edits.terms).length > 0) out.terms = edits.terms;
+  const a = edits.arrangement;
+  if (a && (a.projects.length || Object.keys(a.bullets).length || a.hidden.length || a.kept.length)) out.arrangement = a;
   return out;
 }
 
@@ -174,8 +176,8 @@ export const api = {
   /** Undo a delete; the restored record has a new id if the old one has been taken again. */
   restoreApplication: (id: string) =>
     postJson<ApplicationRecord>(`/api/applications/${encodeURIComponent(id)}/restore`, {}),
-  createApplication: ({ rewordings, skills, wordings, terms, ...application }: NewApplication) =>
-    postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills, wordings, terms })),
+  createApplication: ({ rewordings, skills, wordings, terms, arrangement, ...application }: NewApplication) =>
+    postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills, wordings, terms, arrangement })),
 
   preferences: () => getJson<Preferences>("/api/preferences"),
   savePreferences: (preferences: Preferences) => putJson<Preferences>("/api/preferences", preferences),

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
 import type {
+  Arrangement,
   GapsResponse,
   JobGuess,
   PdfPreview,
@@ -14,6 +15,7 @@ import type {
   WordingChoices,
 } from "../api/types";
 import { useAiName } from "../components/aiContext";
+import { NO_ARRANGEMENT } from "../components/arrange";
 import { ExportForm } from "../components/ExportForm";
 import { MissingTerms } from "../components/MissingTerms";
 import { ErrorNotice } from "../components/Notice";
@@ -24,6 +26,8 @@ import { combineEdits, fillItems, tickFill, tweakOn } from "../components/termFi
 import { type Guessable as DraftGuessable, loadDraft, saveDraft, type TailorDraft } from "./tailorDraft";
 
 const MAX_POSTING = 50_000;
+/** How long after the last move the page is rebuilt, so a few quick drags cost one compile. */
+export const ARRANGE_DELAY_MS = 700;
 const NONE: ReadonlySet<string> = new Set();
 
 export function parseLimit(value: string): number | null {
@@ -122,6 +126,8 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   const [skillLabels, setSkillLabels] = useState<Readonly<Record<string, string>>>(draft?.skillLabels ?? {});
   // Bullet id -> where it last sat on the page, so a change to a bullet that dropped off can still be named.
   const [places, setPlaces] = useState<Readonly<Record<string, string>>>(draft?.places ?? {});
+  // The user's own order of projects and bullets, and what they left out or put back, for this job.
+  const [arrangement, setArrangement] = useState<Arrangement>(draft?.arrangement ?? NO_ARRANGEMENT);
   const [applied, setApplied] = useState<ResumeEdits>(NO_EDITS);
   const [busy, setBusy] = useState<Busy | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -148,11 +154,19 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
       wordings,
       skillLabels,
       places,
+      arrangement,
     };
     saveDraft(saved);
-  }, [posting, maxBullets, maxProjects, fitOnePage, company, role, pay, tailored, gaps, ticked, baseSkills, bulletEdits, skillEdits, wordings, skillLabels, places]);
+  }, [posting, maxBullets, maxProjects, fitOnePage, company, role, pay, tailored, gaps, ticked, baseSkills, bulletEdits, skillEdits, wordings, skillLabels, places, arrangement]);
   // Results from a run that was superseded (posting edited, Tailor clicked again) are dropped.
   const run = useRef(0);
+  // The rebuild waiting for the user to stop moving things.
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancelPending = () => clearTimeout(pending.current);
+  useEffect(() => cancelPending, []);
+
+  /** ``edits`` with the user's arrangement. */
+  const arranged = (edits: ResumeEdits, next: Arrangement = arrangement): ResumeEdits => ({ ...edits, arrangement: next });
 
   const options: TailorOptions = {
     max_bullets_per_entry: parseLimit(maxBullets),
@@ -172,6 +186,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
    */
   const build = async (id: number, edits: ResumeEdits) => {
     const current = () => run.current === id;
+    cancelPending();
     setBusy("tailor");
     setPdfError(null);
     try {
@@ -219,7 +234,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
 
   const tailorToPosting = async () => {
     setError(null);
-    await build(++run.current, combineEdits(fills, ticked, baseSkills, bulletEdits, skillEdits, wordings));
+    await build(++run.current, arranged(combineEdits(fills, ticked, baseSkills, bulletEdits, skillEdits, wordings)));
   };
 
   // Back from an earlier visit: rebuild the page from the saved work. Only tailoring and compiling
@@ -235,9 +250,10 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   const fillGaps = async () => {
     const id = ++run.current;
     const current = () => run.current === id;
+    cancelPending();
     setError(null);
     setBusy("gaps");
-    const ownEdits = combineEdits(null, NONE, {}, bulletEdits, skillEdits, wordings);
+    const ownEdits = arranged(combineEdits(null, NONE, {}, bulletEdits, skillEdits, wordings));
     try {
       const response = await api.fillGaps(posting, options, ownEdits);
       if (!current()) return;
@@ -265,7 +281,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
       setBulletEdits(rest);
     }
     setTicked(next);
-    void build(++run.current, combineEdits(fills, next, baseSkills, edits, skillEdits, wordings));
+    void build(++run.current, arranged(combineEdits(fills, next, baseSkills, edits, skillEdits, wordings)));
   };
 
   /** Ticked changes to ``bulletId``, unticked. */
@@ -283,16 +299,31 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setBulletEdits(edits);
     setTicked(nextTicked);
     setWordings(nextWordings);
-    void build(++run.current, combineEdits(fills, nextTicked, baseSkills, edits, skillEdits, nextWordings));
+    void build(++run.current, arranged(combineEdits(fills, nextTicked, baseSkills, edits, skillEdits, nextWordings)));
   };
 
   /** Use the user's own edits for this job and rebuild. */
-  const applyEdits = (bullets: Rewordings, skills: SkillEdits, nextTicked: ReadonlySet<string> = ticked) => {
+  const applyEdits = (
+    bullets: Rewordings,
+    skills: SkillEdits,
+    nextTicked: ReadonlySet<string> = ticked,
+    nextArrangement: Arrangement = arrangement,
+  ) => {
     setError(null);
     setBulletEdits(bullets);
     setSkillEdits(skills);
     setTicked(nextTicked);
-    void build(++run.current, combineEdits(fills, nextTicked, baseSkills, bullets, skills, wordings));
+    setArrangement(nextArrangement);
+    void build(++run.current, arranged(combineEdits(fills, nextTicked, baseSkills, bullets, skills, wordings), nextArrangement));
+  };
+
+  /** Use the user's new arrangement, and rebuild once they stop moving things. */
+  const arrange = (next: Arrangement) => {
+    setError(null);
+    setArrangement(next);
+    cancelPending();
+    const edits = arranged(combineEdits(fills, ticked, baseSkills, bulletEdits, skillEdits, wordings), next);
+    pending.current = setTimeout(() => void build(++run.current, edits), ARRANGE_DELAY_MS);
   };
 
   const undoEdit = (bulletId: string) => {
@@ -302,6 +333,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
 
   const onPostingChange = (value: string) => {
     run.current += 1;
+    cancelPending();
     setPosting(value);
     setPreview(null);
     setScore(null);
@@ -316,6 +348,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setWordings({});
     setSkillLabels({});
     setPlaces({});
+    setArrangement(NO_ARRANGEMENT);
     setTailored(false);
     setApplied(NO_EDITS);
     setBusy(null);
@@ -403,8 +436,10 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 onFillGaps={fillGaps}
                 onApplyEdits={(bullets, skills) => applyEdits(bullets, skills)}
                 onUndoEdit={undoEdit}
-                onDiscardEdits={() => applyEdits({}, {}, NONE)}
+                onDiscardEdits={() => applyEdits({}, {}, NONE, NO_ARRANGEMENT)}
                 onSaved={() => build(++run.current, applied)}
+                arrangement={arrangement}
+                onArrange={arrange}
               />
             </>
           )}

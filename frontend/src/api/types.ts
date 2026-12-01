@@ -237,6 +237,8 @@ export interface TailorReport {
   edited_skills: string[];
   /** Missing from reports saved before years were scored. */
   years?: YearsMatch[];
+  /** Entries and bullets the user left out of this resume; missing from older reports. */
+  hidden?: string[];
 }
 
 /** Bullet id -> wording used for this tailored resume only; never saved to the profile. */
@@ -257,6 +259,30 @@ export interface ResumeEdits {
   skills: SkillEdits;
   wordings?: WordingChoices;
   terms?: AddedTerms;
+  arrangement?: Arrangement;
+}
+
+/** The user's own arrangement of this one resume; it overrides the relevance order and the limits. */
+export interface Arrangement {
+  /** Project ids in the order the user placed them; the rest follow by relevance. */
+  projects: string[];
+  /** Entry id -> bullet ids in the order the user placed them. */
+  bullets: Record<string, string[]>;
+  /** Entries and bullets the user left out. */
+  hidden: string[];
+  /** Entries and bullets the user put back: kept on the page over the limits. */
+  kept: string[];
+}
+
+/** An entry or bullet that isn't on the page: left out by the user, or dropped by a limit. */
+export interface LeftOut {
+  id: string;
+  kind: "experience" | "project" | "bullet";
+  /** The entry a bullet belongs to; null for an entry. */
+  entry_id: string | null;
+  /** The entry's title, or the bullet's text. */
+  title: string;
+  reason: "hidden" | "limit";
 }
 
 /** A small change to one bullet so it names a missing term, fact-checked with only that term added. */
@@ -307,6 +333,8 @@ export interface JobGuess {
 export interface TailorPreview {
   profile_version: string;
   entries: Entry<TailoredBullet>[];
+  /** What isn't on the page, so it can be put back. */
+  left_out: LeftOut[];
   skills: SkillCategory[];
   report: TailorReport;
   /** Coverage with the user's own wordings, when one-off wordings were sent; null otherwise. */
@@ -403,6 +431,7 @@ export interface NewApplication {
   skills?: SkillEdits;
   wordings?: WordingChoices;
   terms?: AddedTerms;
+  arrangement?: Arrangement;
 }
 
 export interface Preferences {

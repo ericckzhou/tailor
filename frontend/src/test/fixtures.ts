@@ -52,6 +52,7 @@ export const bank: BulletsResponse = {
 
 export const tailored: TailorPreview = {
   profile_version: VERSION,
+  left_out: [],
   entries: [
     {
       id: "exp.acme",

@@ -1,11 +1,12 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { tailored, VERSION } from "../test/fixtures";
 import { mockApi, type Reply } from "../test/mockApi";
-import type { GapsResponse, RewriteStatus } from "../api/types";
+import type { Arrangement, GapsResponse, LeftOut, RewriteStatus } from "../api/types";
+import { arrangeEntries, leftOutNow, NO_ARRANGEMENT } from "../components/arrange";
 import { AiContext } from "../components/aiContext";
-import { applyGuess, parseLimit, TailorPage, typeInto } from "./TailorPage";
+import { applyGuess, ARRANGE_DELAY_MS, parseLimit, TailorPage, typeInto } from "./TailorPage";
 import { DRAFT_KEY } from "./tailorDraft";
 
 const POSTING = "Requirements: FastAPI";
@@ -256,7 +257,7 @@ describe("TailorPage", () => {
     await screen.findByRole("button", { name: "Download R.pdf" });
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject(edits);
 
-    await user.click(screen.getByRole("button", { name: "Discard my edits" }));
+    await user.click(screen.getByRole("button", { name: "Undo all edits" }));
     await screen.findByRole("button", { name: "Tailor" });
     const last = calls.filter((c) => c.path === "/api/tailor/preview").at(-2)?.body;
     expect(last).not.toHaveProperty("rewordings");
@@ -553,7 +554,7 @@ describe("TailorPage filling missing terms", () => {
     expect(last).not.toHaveProperty("terms");
     expect(screen.queryByText("+TDD", { selector: ".tag" })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Discard my edits" }));
+    await user.click(screen.getByRole("button", { name: "Undo all edits" }));
     await screen.findByRole("button", { name: "Tailor" });
     expect(previews(calls).at(-1)?.body).not.toHaveProperty("skills");
     expect(screen.getByRole("checkbox", { name: /Add TDD/ })).not.toBeChecked();
@@ -683,5 +684,100 @@ describe("TailorPage filling missing terms", () => {
     mockApi({ "POST /api/tailor/preview": { body: tailored }, "POST /api/tailor/pdf": fittedPdf });
     await tailorThenFill(false);
     expect(screen.getByRole("button", { name: "Fill missing terms" })).toBeDisabled();
+  });
+});
+
+describe("TailorPage arranging", () => {
+  const b = (id: string) => ({ id, variant_id: "v1", text: `Did ${id}.` });
+  const ENTRIES = [
+    { id: "exp.acme", kind: "experience" as const, title: "Engineer", org: "Acme", bullets: [b("b.acme.1"), b("b.acme.2")] },
+    { id: "proj.x", kind: "project" as const, title: "X", org: null, bullets: [b("b.x.1")] },
+    { id: "proj.y", kind: "project" as const, title: "Y", org: null, bullets: [b("b.y.1")] },
+  ];
+  const Z: LeftOut = { id: "proj.z", kind: "project", entry_id: null, title: "Z", reason: "limit" };
+
+  /** A server that follows the arrangement the way the real one does. */
+  const preview = (body: unknown) => {
+    const arrangement = (body as { arrangement?: Arrangement }).arrangement ?? NO_ARRANGEMENT;
+    const kept = arrangement.kept.includes("proj.z");
+    const entries = arrangeEntries(
+      kept ? [...ENTRIES, { id: "proj.z", kind: "project" as const, title: "Z", org: null, bullets: [b("b.z.1")] }] : ENTRIES,
+      arrangement,
+    );
+    return { body: { ...tailored, entries, left_out: [...leftOutNow([], arrangement, ENTRIES), ...(kept ? [] : [Z])] } };
+  };
+
+  it("moves bullets and projects, leaves out and puts back, and exports the arrangement", async () => {
+    const calls = mockApi({
+      "POST /api/tailor/preview": preview,
+      "POST /api/tailor/pdf": fittedPdf,
+      "POST /api/applications": { status: 201, body: { id: "x", pdf_filename: "R.pdf", pages: 1, tailored: true } },
+    });
+    const previews = () => calls.filter((c) => c.path === "/api/tailor/preview");
+    const lastArrangement = () => (previews().at(-1)?.body as { arrangement?: Arrangement }).arrangement;
+    const user = userEvent.setup();
+    render(<TailorPage aiAvailable={false} />);
+    await user.type(screen.getByLabelText("Job posting"), POSTING);
+    await user.click(screen.getByRole("button", { name: "Tailor" }));
+    await screen.findByText("Fits on one page");
+    const projectTitles = () => screen.getAllByRole("heading", { level: 5 }).map((h) => h.textContent);
+    expect(projectTitles()).toEqual(["Engineer", "X", "Y"]);
+    expect(screen.getByText("Over a limit", { exact: false })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Move Engineer" })).not.toBeInTheDocument();
+
+    // Two quick moves cost one rebuild, and show at once.
+    const before = previews().length;
+    screen.getAllByRole("button", { name: "Move bullet" })[0]!.focus();
+    await user.keyboard("{ArrowDown}");
+    screen.getByRole("button", { name: "Move Y" }).focus();
+    await user.keyboard("{ArrowUp}");
+    expect(projectTitles()).toEqual(["Engineer", "Y", "X"]);
+    expect(screen.getByText("Did b.acme.2.").compareDocumentPosition(screen.getByText("Did b.acme.1."))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    await waitFor(() => expect(previews().length).toBe(before + 1), { timeout: ARRANGE_DELAY_MS + 1000 });
+    expect(lastArrangement()).toEqual({
+      projects: ["proj.y", "proj.x"],
+      bullets: { "exp.acme": ["b.acme.2", "b.acme.1"] },
+      hidden: [],
+      kept: [],
+    });
+    await screen.findByRole("button", { name: "Tailor" });
+
+    await user.click(screen.getByRole("button", { name: "Leave out X" }));
+    expect(screen.getByText("Left out by you", { exact: false })).toBeInTheDocument();
+    await waitFor(() => expect(lastArrangement()?.hidden).toEqual(["proj.x"]), { timeout: ARRANGE_DELAY_MS + 1000 });
+    await screen.findByRole("button", { name: "Tailor" });
+
+    const zRow = screen.getByText("Z").closest("li")!;
+    await user.click(within(zRow).getByRole("button", { name: "Put back" }));
+    await waitFor(() => expect(lastArrangement()?.kept).toEqual(["proj.z"]), { timeout: ARRANGE_DELAY_MS + 1000 });
+    await screen.findByRole("button", { name: "Tailor" });
+    expect(projectTitles()).toEqual(["Engineer", "Y", "Z"]);
+
+    await user.click(screen.getByRole("button", { name: "Save and export" }));
+    await screen.findByRole("button", { name: "Download R.pdf" });
+    expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject({ arrangement: { kept: ["proj.z"] } });
+
+    await user.click(screen.getByRole("button", { name: "Reset order" }));
+    await waitFor(() => expect(lastArrangement()).toBeUndefined(), { timeout: ARRANGE_DELAY_MS + 1000 });
+  });
+
+  it("keeps the arrangement across a reload", async () => {
+    const arrangement = { projects: ["proj.y"], bullets: {}, hidden: [], kept: [] };
+    localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({
+        posting: POSTING, maxBullets: "", maxProjects: "", fitOnePage: true,
+        company: { value: "", typed: false }, role: { value: "", typed: false }, tailored: true,
+        gaps: null, ticked: [], baseSkills: {}, bulletEdits: {}, skillEdits: {}, wordings: {}, skillLabels: {}, places: {},
+        arrangement,
+      }),
+    );
+    const calls = mockApi({ "POST /api/tailor/preview": preview, "POST /api/tailor/pdf": fittedPdf });
+    render(<TailorPage aiAvailable={false} />);
+    await screen.findByText("Fits on one page");
+    expect(calls[0]?.body).toMatchObject({ arrangement });
+    localStorage.removeItem(DRAFT_KEY);
   });
 });
