@@ -28,17 +28,22 @@ from app.tailor.factcheck import Violation, check_wording
 from app.tailor.posting import Posting, analyze_posting
 
 __all__ = [
+    "OPTIONAL_SHARE",
     "REWORDING_ID",
     "RejectedVariant",
     "TailorOptions",
     "TailorReport",
     "TailorResult",
     "TermMatch",
+    "coverage",
     "tailor",
 ]
 
 
 REWORDING_ID = "ai"  # variant id given to a one-off rewording on the tailored page
+# The most that "nice to have" terms, all together, count for in the match score
+# when the posting also has required terms, however many optional terms it lists.
+OPTIONAL_SHARE = 0.25
 
 
 class TailorOptions(BaseModel):
@@ -222,17 +227,44 @@ def _evidence(resume: Resume, lexicon: Lexicon) -> dict[str, list[str]]:
     return found
 
 
+def _shown_share(matches: Sequence[TermMatch]) -> float | None:
+    """Weighted share of ``matches`` evidenced on the page, or None if there are none."""
+    total = sum(m.weight for m in matches)
+    if not total:
+        return None
+    return sum(m.weight for m in matches if m.evidence) / total
+
+
+def coverage(matches: Sequence[TermMatch]) -> float:
+    """Match score: how much of what the posting asks for is shown on the page.
+
+    Required and optional terms are scored as separate pools. When the posting has
+    both, optional terms together count for ``OPTIONAL_SHARE`` of the score, so a
+    long nice-to-have list can't outweigh the requirements. When it has only one
+    kind, that kind fills the whole scale.
+    """
+    required = _shown_share([m for m in matches if m.required])
+    optional = _shown_share([m for m in matches if not m.required])
+    if required is None and optional is None:
+        return 0.0
+    if optional is None:
+        score = required
+    elif required is None:
+        score = optional
+    else:
+        score = (1 - OPTIONAL_SHARE) * required + OPTIONAL_SHARE * optional
+    return round(score, 4)
+
+
 def _report(resume: Resume, posting: Posting, lexicon: Lexicon, state: _Tailor) -> TailorReport:
     evidence = _evidence(resume, lexicon)
     matches = [
         TermMatch(t.term, t.weight, t.required, tuple(evidence.get(t.term, ()))) for t in posting.terms
     ]
-    matched = tuple(m for m in matches if m.evidence)
-    total = sum(m.weight for m in matches)
     return TailorReport(
-        matched=matched,
+        matched=tuple(m for m in matches if m.evidence),
         missing=tuple(m for m in matches if not m.evidence),
-        coverage=round(sum(m.weight for m in matched) / total, 4) if total else 0.0,
+        coverage=coverage(matches),
         dropped_entries=tuple(state.dropped_entries),
         dropped_bullets=tuple(state.dropped_bullets),
         rejected_variants=tuple(state.rejected),
