@@ -1,57 +1,148 @@
 # tailor
 
-Local, fact-checked resume tailoring. Import a LaTeX resume (Jake's template), keep several approved wordings per bullet, tailor to a job posting, and export a one-page PDF archived per application. Everything runs on `127.0.0.1`; personal data lives in the git-ignored `private/` folder.
+Local, fact-checked resume tailoring. Import your LaTeX resume once, keep several approved wordings for each bullet, tailor it to a job posting in one click, and save a one-page PDF for every application you send.
 
-Tailoring never writes new claims. Every wording on the page is either approved by you and fact-checked against the bullet's recorded numbers, technologies and level of ownership, or flagged as unverified.
+Everything runs on your own machine at `127.0.0.1`. Your resume and applications are stored in the git-ignored `private/` folder and are never committed.
+
+Tailoring never makes up claims. Every line on the page is either a wording you approved (fact-checked against the bullet's recorded numbers, technologies and level of ownership) or is flagged as unverified.
+
+## What it does
+
+| Tab | What you do there |
+|---|---|
+| **Profile** | Import a resume written in [Jake's resume template](https://github.com/jakegut/resume) (`.tex`). Edit entries, skills and the approved wordings for each bullet, and check that the imported resume rebuilds to the same PDF. |
+| **Tailor** | Paste a job posting. The company and role are filled in for you, the most relevant entries and wordings are picked, and you see a live PDF preview, a match score and the posting terms your resume does or doesn't cover. Optionally ask Claude or a local model to reword a bullet. Every suggestion is fact-checked, and nothing is saved unless you add it. Then save it as an application. |
+| **Applications** | Every application you saved, with its date, match score and status (applied, interviewing, offer, rejected, withdrawn), plus the exact PDF that was sent. |
+
+Each saved application is a folder under `private/applications/` holding the PDF, the LaTeX and resume content it was built from, the posting, and the tailoring report. Deleting an application moves its folder to `private/applications/.trash/`. To restore one, move its folder back and remove the date stamp the trash adds to the end of the folder name.
 
 ## Requirements
 
-- Python 3.12 and [uv](https://docs.astral.sh/uv/)
-- Node.js 22+
-- `pdflatex` on `PATH` (e.g. MiKTeX) for PDF export, page fitting and PDF verification
+| Tool | Version | Used for |
+|---|---|---|
+| [Python](https://www.python.org/downloads/) | 3.12 | the backend |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | any recent | installing and running the backend |
+| [Node.js](https://nodejs.org/) | 22 or newer | building the UI |
+| `pdflatex`: [MiKTeX](https://miktex.org/download) or [TeX Live](https://tug.org/texlive/) | any recent | PDF preview, export and one-page fitting |
+
+`pdflatex` is found on `PATH`, or in the standard MiKTeX and TeX Live install folders on Windows. So a fresh install works without restarting your terminal. With MiKTeX, turn on **Install missing packages on-the-fly** (MiKTeX Console → Settings), or the first build stops to ask about each package.
+
+Without `pdflatex` the app still runs, but preview, export and saving applications are unavailable.
+
+## Setup
+
+Run these once, from the repo root:
+
+```powershell
+# 1. Settings: copy the example and adjust if you like (the defaults work as is)
+Copy-Item .env.example .env          # macOS/Linux: cp .env.example .env
+
+# 2. Backend: creates backend/.venv with all dependencies
+cd backend
+uv sync --extra dev
+
+# 3. UI: install and build it into frontend/dist
+cd ../frontend
+npm install
+npm run build
+```
 
 ## Run
 
 ```powershell
-# once
-cd backend; uv venv; uv pip install -e ".[dev]"
-cd ../frontend; npm install; npm run build
-
-# start: serves the API and the built UI at http://127.0.0.1:8765
-cd ../backend; .venv\Scripts\python -m app.main
+cd backend
+uv run python -m app.main
 ```
 
-### Develop the UI with hot reload
+Open **http://127.0.0.1:8417**. The port comes from `TAILOR_PORT` in `.env`, so you don't need to pass it on the command line. Stop the server with `Ctrl+C`.
+
+First time through:
+
+1. **Profile:** paste or upload your `.tex` resume, review the preview, and import it.
+2. **Tailor:** paste a job posting, adjust what's on the page, and save it as an application.
+3. **Applications:** update each one's status as you hear back.
+
+After pulling new changes, run `uv sync --extra dev` in `backend/` and `npm install; npm run build` in `frontend/` again.
+
+### Working on the UI (hot reload)
+
+Set `TAILOR_DEV=1` in `.env` (or in the shell), then use two terminals:
 
 ```powershell
-# terminal 1
-cd backend; $env:TAILOR_DEV = "1"; .venv\Scripts\python -m app.main
-# terminal 2: http://127.0.0.1:5173, proxied to the API
-cd frontend; npm run dev
+# terminal 1: the API
+cd backend
+uv run python -m app.main
+
+# terminal 2: the UI at http://127.0.0.1:5417, with /api proxied to the backend
+cd frontend
+npm run dev
 ```
+
+The dev server reads `TAILOR_PORT` from the same `.env`, so both sides agree on the port.
 
 ## Configuration
 
-| Variable | Default | Purpose |
-|---|---|---|
-| `TAILOR_HOME` | `<repo>/private` | Profile and application archive |
-| `TAILOR_PORT` | `8765` | API port (loopback only) |
-| `TAILOR_DEV` | off | Also accept the Vite dev server's origin |
-| `TAILOR_UI_DIR` | `<repo>/frontend/dist` | Built UI to serve |
-| `TAILOR_AI_PROVIDER` | `auto` | First-run choice: `auto`, `claude-code`, `anthropic`, `local` or `off` |
-| `TAILOR_AI_MODEL` | provider default | Claude model for suggestions |
-| `TAILOR_LOCAL_LLM_URL` | `http://127.0.0.1:11434/v1` | OpenAI-compatible local server (Ollama; LM Studio is `http://127.0.0.1:1234/v1`) |
-| `TAILOR_LOCAL_LLM_MODEL` | first model listed | Local model to use, e.g. `llama3.1:8b` |
-| `ANTHROPIC_API_KEY` | unset | Use the Anthropic API directly (preferred by `auto` when set) |
-| `TAILOR_CLAUDE_BIN` | `claude` on PATH | Claude Code executable |
-
-AI suggestions need no API key: with `auto`, a logged-in [Claude Code](https://claude.com/claude-code) CLI is used, counting toward your Claude plan. It runs headless with no tools, settings, hooks or MCP servers. Only the one bullet being reworded and the posting terms it already claims are sent. Suggestions are fact-checked and never saved unless you add them. Set `TAILOR_AI_PROVIDER=off` to disable.
-
-To keep everything on your machine, switch the top-right **Claude | Local** toggle to *Local*. It uses any OpenAI-compatible server; with [Ollama](https://ollama.com), run `ollama pull llama3.1` and leave Ollama running. The toggle's choice is saved in `TAILOR_HOME/ai.json`. Local output goes through the same fact-check; small models more often fail it or return malformed JSON, so a 7B+ instruction model works best.
-
-## Test
+Settings are read from `.env` in the repo root (see [.env.example](.env.example)). A variable already set in your shell takes priority over the file, which is handy for a one-off change:
 
 ```powershell
-cd backend; .venv\Scripts\python -m pytest     # TeX tests skip without pdflatex
-cd frontend; npm test; npm run typecheck
+$env:TAILOR_PORT = "9000"; uv run python -m app.main
+```
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `TAILOR_PORT` | `8417` | Port the app is served on (always `127.0.0.1`) |
+| `TAILOR_DEV` | `0` | `1` lets the Vite dev server (port 5417) call the API |
+| `TAILOR_HOME` | `<repo>/private` | Where the profile and application archive are kept |
+| `TAILOR_UI_DIR` | `<repo>/frontend/dist` | Built UI to serve |
+| `TAILOR_AI_PROVIDER` | `auto` | First-run AI choice: `auto`, `claude-code`, `anthropic`, `local` or `off` |
+| `TAILOR_AI_MODEL` | provider default | Claude model for suggestions |
+| `TAILOR_CLAUDE_BIN` | `claude` on `PATH` | Claude Code executable |
+| `ANTHROPIC_API_KEY` | unset | Use the Anthropic API directly (`auto` prefers it when set) |
+| `TAILOR_LOCAL_LLM_URL` | `http://127.0.0.1:11434/v1` | OpenAI-compatible local server (Ollama; LM Studio is `http://127.0.0.1:1234/v1`) |
+| `TAILOR_LOCAL_LLM_MODEL` | first model listed | Local model to use, e.g. `llama3.1:8b` |
+
+`.env` is git-ignored. If you put an API key in it, keep it that way.
+
+## AI rewording (optional)
+
+Rewording suggestions are optional. Tailoring works without them, and the top-right **Claude | Local** toggle picks the source. The choice is saved in `private/ai.json`.
+
+- **Claude, no API key:** with `auto`, a logged-in [Claude Code](https://claude.com/claude-code) CLI is used, counting toward your Claude plan. Install it and run `claude` once to sign in. It runs headless with no tools, settings, hooks or MCP servers.
+- **Claude, with an API key:** set `ANTHROPIC_API_KEY` in `.env`.
+- **Local, nothing leaves your machine:** install [Ollama](https://ollama.com), run `ollama pull llama3.1`, leave it running, and switch the toggle to *Local*. Any OpenAI-compatible server works (set `TAILOR_LOCAL_LLM_URL`). Small models fail the fact-check or return malformed output more often, so a 7B+ instruction model works best.
+- **Off:** set `TAILOR_AI_PROVIDER=off`.
+
+Only the bullet being reworded and the posting terms it already claims are sent. Every suggestion goes through the same fact-check as your own wordings.
+
+## Tests
+
+```powershell
+cd backend
+uv run pytest            # tests that need pdflatex or your real resume skip when those are missing
+
+cd ../frontend
+npm test
+npm run typecheck
+```
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| "pdflatex is not installed or not on PATH" | Install MiKTeX or TeX Live (see [Requirements](#requirements)), then restart the backend. |
+| PDF build hangs or fails on first use with MiKTeX | Turn on *Install missing packages on-the-fly* in MiKTeX Console. |
+| "address already in use" on start | Something else is using port 8417. Change `TAILOR_PORT` in `.env`. |
+| The page loads but shows "cannot reach the tailor server" | The backend isn't running, or (in dev mode) `TAILOR_DEV=1` isn't set. |
+| A blank page or an old UI | Rebuild the UI: `cd frontend; npm run build`. |
+| Claude suggestions unavailable | Run `claude` once in a terminal to sign in, or set `ANTHROPIC_API_KEY`, or switch to *Local*. |
+
+## Project layout
+
+```
+backend/      FastAPI app (Python): import, fact-check, tailoring, PDF export, archive
+  app/          source, by feature: latex/, profile/, tailor/, rewrite/, verify/, export/
+  tests/
+frontend/     React + Vite UI (TypeScript), built into frontend/dist and served by the backend
+private/      your data: profile/, applications/, ai.json (git-ignored)
+.env.example  settings template; copy to .env
 ```
