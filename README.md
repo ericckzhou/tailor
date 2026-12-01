@@ -103,7 +103,7 @@ If you used an older version of tailor, its application folders (with `applicati
 
 Downloading a PDF also opens a **Save as** dialog in Chrome and Edge, so you can keep an extra copy wherever you like. Firefox and Safari save to your downloads folder unless "Always ask where to save files" is on. The copy in `private/applications/` is always kept either way.
 
-Deleting an application takes it off the list but keeps its details in the database, and moves its PDF to `private/applications/.trash/`. There's no undo button yet, and moving the file back by hand won't bring it back to the list.
+Deleting an application takes it off the list but keeps its details in the database, and moves its PDF to `private/applications/.trash/`. Right after a delete, the Applications page shows an **Undo** button that puts the application and its PDF back. (Moving the file back by hand won't bring it back to the list.)
 
 ## AI suggestions (optional)
 

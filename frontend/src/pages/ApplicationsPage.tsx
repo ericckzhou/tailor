@@ -96,6 +96,36 @@ function DeleteControl({ application, busy, onDelete }: DeleteControlProps) {
   );
 }
 
+/** The last application deleted, and where it sat in the list, so Undo can put it back. */
+interface Deleted {
+  application: ApplicationRecord;
+  index: number;
+}
+
+interface UndoNoticeProps {
+  deleted: Deleted;
+  busy: boolean;
+  onUndo: () => void;
+  onDismiss: () => void;
+}
+
+function UndoNotice({ deleted, busy, onUndo, onDismiss }: UndoNoticeProps) {
+  const { role, company } = deleted.application;
+  return (
+    <p className="notice notice-info row" role="status">
+      <span>
+        Deleted {role} at {company}.
+      </span>
+      <button type="button" className="small" disabled={busy} onClick={onUndo}>
+        Undo
+      </button>
+      <button type="button" className="small" disabled={busy} onClick={onDismiss}>
+        Dismiss
+      </button>
+    </p>
+  );
+}
+
 export function ApplicationsPage() {
   const list = useLoad(api.applications);
   const [saving, setSaving] = useState<string | null>(null);
@@ -105,6 +135,7 @@ export function ApplicationsPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [scoreBand, setScoreBand] = useState<ScoreBand>("any");
   const [minPay, setMinPay] = useState("");
+  const [deleted, setDeleted] = useState<Deleted | null>(null);
   if (list.loading && !list.data) return <p className="loading">Loading…</p>;
   const applications = list.data?.applications ?? [];
   const minimum = parseAmount(minPay);
@@ -124,7 +155,26 @@ export function ApplicationsPage() {
     setSaveError(null);
     try {
       await api.removeApplication(id);
+      const index = applications.findIndex((a) => a.id === id);
+      const application = applications[index];
+      if (application) setDeleted({ application, index });
       list.setData({ applications: applications.filter((a) => a.id !== id) });
+    } catch (err) {
+      setSaveError(errorMessage(err));
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function undoDelete(undo: Deleted) {
+    setSaving(undo.application.id);
+    setSaveError(null);
+    try {
+      const restored = await api.restoreApplication(undo.application.id);
+      const rest = applications.filter((a) => a.id !== restored.id);
+      const at = Math.min(undo.index, rest.length);
+      list.setData({ applications: [...rest.slice(0, at), restored, ...rest.slice(at)] });
+      setDeleted(null);
     } catch (err) {
       setSaveError(errorMessage(err));
     } finally {
@@ -160,6 +210,14 @@ export function ApplicationsPage() {
       </PageHeader>
       <ErrorNotice error={list.error} />
       <ErrorNotice error={saveError} />
+      {deleted && (
+        <UndoNotice
+          deleted={deleted}
+          busy={saving === deleted.application.id}
+          onUndo={() => void undoDelete(deleted)}
+          onDismiss={() => setDeleted(null)}
+        />
+      )}
       {list.data && applications.length === 0 && (
         <div className="empty">
           <InfoNotice>No applications yet. Tailor your resume to a job and save it to start the list.</InfoNotice>

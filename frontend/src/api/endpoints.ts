@@ -115,6 +115,9 @@ export const api = {
     putJson<ApplicationRecord>(`/api/applications/${encodeURIComponent(id)}/status`, { status }),
   removeApplication: (id: string) =>
     postJson<{ removed: string }>(`/api/applications/${encodeURIComponent(id)}/remove`, {}),
+  /** Undo a delete; the restored record has a new id if the old one has been taken again. */
+  restoreApplication: (id: string) =>
+    postJson<ApplicationRecord>(`/api/applications/${encodeURIComponent(id)}/restore`, {}),
   createApplication: ({ rewordings, skills, wordings, terms, ...application }: NewApplication) =>
     postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills, wordings, terms })),
 };

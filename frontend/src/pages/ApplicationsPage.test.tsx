@@ -121,6 +121,65 @@ describe("ApplicationsPage", () => {
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
   });
 
+  async function deleteAcme(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole("button", { name: "Delete Dev at Acme" }));
+    await user.click(screen.getByRole("button", { name: "Confirm delete Dev at Acme" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Dev" })).not.toBeInTheDocument());
+  }
+
+  it("undoes a delete, putting the application back where it was", async () => {
+    const user = userEvent.setup();
+    const before = { ...record, id: "2026-12-01_zeta_qa", company: "Zeta", role: "QA" };
+    const after = { ...record, id: "2026-11-29_beta_ops", company: "Beta", role: "Ops" };
+    const restored = { ...record, id: `${record.id}-2` }; // the old id was taken again
+    const calls = mockApi({
+      "GET /api/applications": { body: { applications: [before, record, after] } },
+      "POST /api/applications/2026-11-30_acme_dev/remove": { body: { removed: record.id } },
+      "POST /api/applications/2026-11-30_acme_dev/restore": { body: restored },
+    });
+    render(<ApplicationsPage />);
+    await deleteAcme(user);
+    expect(screen.getByText(/Deleted Dev at Acme\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await screen.findByRole("link", { name: "Dev" });
+    const roles = screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[2]?.textContent);
+    expect(roles).toEqual(["QA", "Dev", "Ops"]);
+    expect(screen.queryByText(/Deleted Dev at Acme\./)).not.toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
+      "/api/applications/2026-11-30_acme_dev/remove",
+      "/api/applications/2026-11-30_acme_dev/restore",
+    ]);
+  });
+
+  it("lets the delete notice be dismissed", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/applications": { body: { applications: [record] } },
+      "POST /api/applications/2026-11-30_acme_dev/remove": { body: { removed: record.id } },
+    });
+    render(<ApplicationsPage />);
+    await deleteAcme(user);
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/Deleted Dev at Acme\./)).not.toBeInTheDocument();
+  });
+
+  it("says why when undoing a delete fails", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /api/applications": { body: { applications: [record] } },
+      "POST /api/applications/2026-11-30_acme_dev/remove": { body: { removed: record.id } },
+      "POST /api/applications/2026-11-30_acme_dev/restore": {
+        status: 404,
+        body: { detail: "no deleted application with that id" },
+      },
+    });
+    render(<ApplicationsPage />);
+    await deleteAcme(user);
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("no deleted application with that id");
+    expect(screen.queryByRole("link", { name: "Dev" })).not.toBeInTheDocument();
+  });
+
   it("keeps an application when deletion is cancelled", async () => {
     const user = userEvent.setup();
     const calls = mockApi({ "GET /api/applications": { body: { applications: [record] } } });

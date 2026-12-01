@@ -181,6 +181,15 @@ def remove_application(application_id: str, request: Request) -> dict:
     return {"removed": application_id}
 
 
+@router.post("/api/applications/{application_id}/restore")
+def restore_application(application_id: str, request: Request) -> dict:
+    """Undo a delete. The restored record's id differs if the old one has been taken again."""
+    try:
+        return _archive(request).restore(application_id).model_dump()
+    except ApplicationNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no deleted application with that id") from exc
+
+
 @router.get("/api/applications/{application_id}/resume.pdf")
 def application_pdf(application_id: str, request: Request) -> FileResponse:
     archive = _archive(request)

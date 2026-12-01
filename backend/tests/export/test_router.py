@@ -229,6 +229,39 @@ def test_remove_application_requires_ui_header(client: TestClient) -> None:
     assert len(client.get("/api/applications").json()["applications"]) == 1
 
 
+def test_restore_application(client: TestClient) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    client.post(f"/api/applications/{created['id']}/remove", json={}, headers=UI)
+    response = client.post(f"/api/applications/{created['id']}/restore", json={}, headers=UI)
+    assert response.status_code == 200
+    assert response.json() == created
+    assert client.get("/api/applications").json()["applications"] == [created]
+    assert client.get(f"/api/applications/{created['id']}/resume.pdf").status_code == 200
+
+
+def test_restore_gets_a_new_id_when_the_old_one_was_taken_again(client: TestClient) -> None:
+    first = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    client.post(f"/api/applications/{first['id']}/remove", json={}, headers=UI)
+    second = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    assert second["id"] == first["id"]
+    restored = client.post(f"/api/applications/{first['id']}/restore", json={}, headers=UI).json()
+    assert restored["id"] == f"{first['id']}-2"
+    assert {a["id"] for a in client.get("/api/applications").json()["applications"]} == {first["id"], restored["id"]}
+
+
+def test_restore_unknown_or_listed_application_is_404(client: TestClient) -> None:
+    assert client.post("/api/applications/2026-01-01_nope_nope/restore", json={}, headers=UI).status_code == 404
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    assert client.post(f"/api/applications/{created['id']}/restore", json={}, headers=UI).status_code == 404
+
+
+def test_restore_application_requires_ui_header(client: TestClient) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    client.post(f"/api/applications/{created['id']}/remove", json={}, headers=UI)
+    assert client.post(f"/api/applications/{created['id']}/restore", json={}).status_code == 403
+    assert client.get("/api/applications").json()["applications"] == []
+
+
 def test_application_records_confirmed_terms(client: TestClient, home) -> None:
     text = "Added React components and Jest tests (TDD) for the billing dashboard, raising coverage to 80%."
     body = {
