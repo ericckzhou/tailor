@@ -67,7 +67,7 @@ function ResumeUpload({
   note?: ReactNode;
 }) {
   const [pending, setPending] = useState<Pending | null>(null);
-  const [offer, setOffer] = useState<{ tex: string; fileName: string } | null>(null);
+  const [offer, setOffer] = useState<{ tex: string; fileName: string; reason: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,8 +95,9 @@ function ResumeUpload({
         const { summary } = await api.previewImport(tex);
         setPending({ tex, fileName: file.name, summary });
       } catch (err) {
-        if (aiImport && err instanceof ApiError && err.status === 422) setOffer({ tex, fileName: file.name });
-        throw err;
+        if (!(aiImport && err instanceof ApiError && err.status === 422)) throw err;
+        // Not Jake's template: the AI offer explains it, so the parser's reason is a detail, not an error.
+        setOffer({ tex, fileName: file.name, reason: errorMessage(err) });
       }
     });
   };
@@ -131,6 +132,7 @@ function ResumeUpload({
         <AiImportOffer
           tex={offer.tex}
           fileName={offer.fileName}
+          reason={offer.reason}
           replacing={replacing}
           onCancel={() => setOffer(null)}
           onExtracted={(session, check) => {
@@ -167,10 +169,16 @@ export function ProfilePage({ aiAvailable = false }: { aiAvailable?: boolean }) 
     const session = loadSession();
     return session ? { session } : null;
   });
+  const [imports, setImports] = useState(0);
 
   if (status.loading && !status.data) return <p className="loading">Loading…</p>;
   const profile = status.data;
   const reload = () => void status.reload();
+  // A new resume replaces the whole bank, so the bank must load afresh, not just the summary.
+  const imported = () => {
+    setImports((n) => n + 1);
+    reload();
+  };
   const aiImport = profile?.ai_import_available === true;
   const startReview = (session: ImportSession, initial: ImportCheck) => setReview({ session, initial });
   const reviewCard = review && profile && (
@@ -180,7 +188,7 @@ export function ProfilePage({ aiAvailable = false }: { aiAvailable?: boolean }) 
       initial={review.initial}
       profileVersion={profile.exists ? profile.profile_version : null}
       onSession={(session) => setReview(session ? { session } : null)}
-      onApproved={reload}
+      onApproved={imported}
     />
   );
   return (
@@ -203,7 +211,7 @@ export function ProfilePage({ aiAvailable = false }: { aiAvailable?: boolean }) 
           </div>
           <ResumeUpload
             replacing
-            onImported={reload}
+            onImported={imported}
             aiImport={aiImport && !review}
             onExtracted={startReview}
             note={<span className="hint">version {profile.profile_version}</span>}
@@ -215,7 +223,7 @@ export function ProfilePage({ aiAvailable = false }: { aiAvailable?: boolean }) 
         </div>
       )}
       {profile?.exists && reviewCard}
-      {profile?.exists && <EntryBank aiAvailable={aiAvailable} onChanged={reload} />}
+      {profile?.exists && <EntryBank key={imports} aiAvailable={aiAvailable} onChanged={reload} />}
       {profile && !profile.exists && reviewCard}
       {profile && !profile.exists && !review && (
         <div className="card">
@@ -223,7 +231,7 @@ export function ProfilePage({ aiAvailable = false }: { aiAvailable?: boolean }) 
             <h3>Import your resume</h3>
             <p className="hint">Choose your resume's .tex source, written with Jake's template.</p>
           </div>
-          <ResumeUpload replacing={false} onImported={reload} aiImport={aiImport} onExtracted={startReview} />
+          <ResumeUpload replacing={false} onImported={imported} aiImport={aiImport} onExtracted={startReview} />
         </div>
       )}
     </section>

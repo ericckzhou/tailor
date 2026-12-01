@@ -42,12 +42,17 @@ describe("ProfilePage", () => {
     expect(calls.find((c) => c.path === "/api/profile/import")?.body).toEqual({ tex: TEX, overwrite: false });
   });
 
-  it("replaces an existing profile from a new .tex file, with no verify step", async () => {
+  it("replaces an existing profile from a new .tex file, with no verify step, and reloads the bank", async () => {
+    let replaced = false;
+    const newBank = { ...bank, entries: [{ ...bank.entries[0]!, id: "exp.new", title: "Staff Engineer" }] };
     const calls = mockApi({
       "GET /api/profile": { body: existing },
-      "GET /api/profile/bullets": { body: bank },
+      "GET /api/profile/bullets": () => ({ body: replaced ? newBank : bank }),
       "POST /api/profile/import/preview": { body: { summary } },
-      "POST /api/profile/import": { status: 201, body: { summary, profile_version: VERSION } },
+      "POST /api/profile/import": () => {
+        replaced = true;
+        return { status: 201, body: { summary, profile_version: VERSION } };
+      },
     });
     const user = userEvent.setup();
     render(<ProfilePage />);
@@ -62,6 +67,8 @@ describe("ProfilePage", () => {
     await waitFor(() =>
       expect(calls.find((c) => c.path === "/api/profile/import")?.body).toEqual({ tex: TEX, overwrite: true }),
     );
+    expect(await screen.findByText("Staff Engineer")).toBeInTheDocument();
+    expect(screen.queryByText("Engineer", { exact: true })).not.toBeInTheDocument();
   });
 
   it("drops the preview on cancel", async () => {
