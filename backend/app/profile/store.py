@@ -117,6 +117,28 @@ class ProfileStore:
         with self._lock:
             _atomic_write(self.source_path, tex.encode("utf-8"))
 
+    def replace(self, resume: Resume, source: str, *, expected_version: str | None) -> None:
+        """Save a new profile and its source together.
+
+        ``expected_version`` is the version of the profile being replaced, or
+        None when there must still be no profile. If the resume can't be
+        written, the previous source is put back.
+        """
+        with self._lock:
+            current = self.load()
+            if (None if current is None else profile_version(current)) != expected_version:
+                raise ProfileConflict("the profile changed since it was loaded; reload and try again")
+            previous = self.source_path.read_bytes() if self.source_path.is_file() else None
+            self.save_source(source)
+            try:
+                self.save(resume)
+            except BaseException:
+                if previous is None:
+                    self.source_path.unlink(missing_ok=True)
+                else:
+                    _atomic_write(self.source_path, previous)
+                raise
+
     def update(self, change: Callable[[Resume], Resume], *, expected_version: str) -> Resume:
         """Apply ``change`` to the stored profile and save it, atomically.
 

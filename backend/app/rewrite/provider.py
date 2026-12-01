@@ -14,6 +14,7 @@ __all__ = [
     "Provider",
     "Rewriter",
     "RewriterError",
+    "RewriterTimeout",
     "find_rewriter",
     "parse_rewrites",
 ]
@@ -30,6 +31,10 @@ Provider = Literal["auto", "anthropic", "claude-code", "off"]
 
 class RewriterError(RuntimeError):
     """The model could not be reached or answered in an unexpected shape."""
+
+
+class RewriterTimeout(RewriterError):
+    """The model did not answer in time."""
 
 
 class Rewriter(Protocol):

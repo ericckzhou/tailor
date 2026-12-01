@@ -1,0 +1,33 @@
+\documentclass[11pt,a4paper,sans]{moderncv}
+\moderncvstyle{classic}
+\moderncvcolor{blue}
+\usepackage[scale=0.75]{geometry}
+
+% personal data
+\name{Jordan}{Rivera}
+\title{Software Engineer}
+\address{12 Main St}{Lakeside, BC}
+\phone[mobile]{+1~(555)~010~0123}
+\email{jordan@example.org}
+\homepage{jordanrivera.dev}
+
+\begin{document}
+\makecvtitle
+
+\section{Education}
+\cventry{Sep 2016 -- Apr 2020}{B.Sc. Computer Science}{Lakeside University}{Lakeside, BC}{GPA 3.8/4.0}{}
+
+\section{Experience}
+\cventry{Jan 2021 -- Present}{Platform Engineer}{Northwind Labs}{Remote}{}{%
+\begin{itemize}
+\item Migrated 40 services to Kubernetes, cutting deploy time by 60\%
+\item Built a Go CLI used by
+  every team for local environments
+\end{itemize}}
+
+\section{Volunteering}
+\cvitem{2019}{Mentor at Code Club \& local hackathons}
+
+\section{Skills}
+\cvitem{Languages}{Go, Python, TypeScript}
+\end{document}

@@ -1,0 +1,110 @@
+{
+  "header": {
+    "name": {
+      "tex": "Sam}{Okafor",
+      "src": [
+        "p4"
+      ]
+    },
+    "email": {
+      "tex": "sam@example.net",
+      "src": [
+        "p6"
+      ]
+    },
+    "links": [
+      {
+        "label": {
+          "tex": "samokafor",
+          "src": [
+            "p7"
+          ]
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "kind": "experience",
+      "title": {
+        "tex": "Work Experience",
+        "src": [
+          "p10"
+        ]
+      },
+      "entries": [
+        {
+          "title": {
+            "tex": "Senior Data Engineer",
+            "src": [
+              "p13"
+            ]
+          },
+          "organization": {
+            "tex": "Globex",
+            "src": [
+              "p14"
+            ]
+          },
+          "location": {
+            "tex": "Toronto, ON",
+            "src": [
+              "p15"
+            ]
+          },
+          "dates": {
+            "tex": "Mar. 2019 - Present",
+            "src": [
+              "p16"
+            ]
+          },
+          "lines": [
+            {
+              "tex": "Designed a streaming pipeline handling \\textbf{2M} events per day.",
+              "src": [
+                "p17"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "custom",
+      "title": {
+        "tex": "Honors \\& Awards",
+        "src": [
+          "p19"
+        ]
+      },
+      "entries": [
+        {
+          "title": {
+            "tex": "Finalist",
+            "src": [
+              "p21"
+            ]
+          },
+          "organization": {
+            "tex": "Global Data Challenge",
+            "src": [
+              "p21"
+            ]
+          },
+          "location": {
+            "tex": "Online",
+            "src": [
+              "p21"
+            ]
+          },
+          "dates": {
+            "tex": "2022",
+            "src": [
+              "p21"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

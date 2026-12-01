@@ -8,12 +8,13 @@ never dropped: an unknown section, command or date format stops the import.
 from __future__ import annotations
 
 import re
-import unicodedata
 
 from pydantic import ValidationError
 
 from app.latex.claims import derive_claims
 from app.latex.cursor import Cursor
+from app.latex.ids import Ids as _Ids
+from app.latex.ids import slug as _slug
 from app.latex.parse import TexParseError, find_commands, strip_comments
 from app.lexicon import Lexicon, default_lexicon
 from app.models.resume import (
@@ -94,26 +95,6 @@ def _dates(tex: str, where: str) -> DateRange:
         return DateRange(start=start, end=end)
     except ValidationError as exc:
         raise TexImportError(f"{where}: invalid date range {text!r}") from exc
-
-
-def _slug(text: str) -> str:
-    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
-    slug = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")
-    return slug or "entry"
-
-
-class _Ids:
-    """Allocates readable, unique, deterministic IDs."""
-
-    def __init__(self) -> None:
-        self._used: set[str] = set()
-
-    def unique(self, base: str) -> str:
-        candidate, n = base, 2
-        while candidate in self._used:
-            candidate, n = f"{base}-{n}", n + 1
-        self._used.add(candidate)
-        return candidate
 
 
 class _Importer:

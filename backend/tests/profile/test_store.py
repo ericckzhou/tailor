@@ -1,7 +1,9 @@
 from pathlib import Path
 
+import pytest
+
 from app.latex.importer import import_resume
-from app.profile.store import ProfileStore, profile_version
+from app.profile.store import ProfileConflict, ProfileStore, profile_version
 
 
 def _resume(sample_tex: str):
@@ -51,3 +53,19 @@ def test_version_survives_save_load(home: Path, sample_tex: str) -> None:
     resume = _resume(sample_tex)
     store.save(resume)
     assert profile_version(store.load()) == profile_version(resume)
+
+
+def test_replace_puts_the_old_source_back_if_the_profile_write_fails(home, sample_tex: str, monkeypatch) -> None:
+    store = ProfileStore(home)
+    resume = _resume(sample_tex)
+    store.replace(resume, sample_tex, expected_version=None)
+    with pytest.raises(ProfileConflict):
+        store.replace(resume, "new", expected_version=None)
+
+    def broken(_resume) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "save", broken)
+    with pytest.raises(OSError):
+        store.replace(resume, "new source", expected_version=profile_version(resume))
+    assert store.load_source() == sample_tex

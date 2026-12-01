@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from app.rewrite.prompt import TOOL, RewriteRequest, system_prompt, user_prompt
-from app.rewrite.provider import RewriterError, parse_rewrites
+from app.rewrite.provider import RewriterError, RewriterTimeout, parse_rewrites
 
 __all__ = ["DEFAULT_LABEL", "ClaudeCodeRewriter", "find_claude_cli"]
 
@@ -87,7 +87,7 @@ class ClaudeCodeRewriter:
                     check=False,
                 )
         except subprocess.TimeoutExpired as exc:
-            raise RewriterError(f"Claude Code did not answer within {TIMEOUT_SECONDS}s") from exc
+            raise RewriterTimeout(f"Claude Code did not answer within {TIMEOUT_SECONDS}s") from exc
         except OSError as exc:
             raise RewriterError(f"could not start Claude Code ({type(exc).__name__})") from exc
         return _parse_output(completed)

@@ -66,10 +66,12 @@ def _require_profile(store: ProfileStore) -> Resume:
 @router.get("")
 def get_profile(request: Request) -> dict:
     resume = _store(request).load()
+    ai_import = request.app.state.extractor is not None
     if resume is None:
-        return {"exists": False}
+        return {"exists": False, "ai_import_available": ai_import}
     return {
         "exists": True,
+        "ai_import_available": ai_import,
         "summary": _summary(resume),
         "profile_version": profile_version(resume),
         "pdf_filename": pdf_filename(" ".join(resume.header.name.split())),

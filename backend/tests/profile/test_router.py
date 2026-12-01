@@ -10,7 +10,7 @@ UI = {"X-Tailor-Client": "ui"}
 
 @pytest.fixture
 def client(home) -> TestClient:
-    app = create_app(Settings(home=home, port=PORT), compiler=None)
+    app = create_app(Settings(home=home, port=PORT), compiler=None, extractor=None)
     return TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
 
 
@@ -19,7 +19,7 @@ def test_health(client: TestClient) -> None:
 
 
 def test_profile_absent_initially(client: TestClient) -> None:
-    assert client.get("/api/profile").json() == {"exists": False}
+    assert client.get("/api/profile").json() == {"exists": False, "ai_import_available": False}
 
 
 def test_preview_does_not_write(client: TestClient, sample_tex: str, home) -> None:
@@ -30,7 +30,7 @@ def test_preview_does_not_write(client: TestClient, sample_tex: str, home) -> No
     assert body["summary"]["counts"] == {"experience": 2, "projects": 2, "bullets": 6, "skill_categories": 4}
     assert body["summary"]["experience_years"] > 4  # Jun 2022 - present, plus a 4-month job
     assert "reproduction" not in body
-    assert client.get("/api/profile").json() == {"exists": False}
+    assert client.get("/api/profile").json() == {"exists": False, "ai_import_available": False}
     assert not (home / "profile").exists()
 
 

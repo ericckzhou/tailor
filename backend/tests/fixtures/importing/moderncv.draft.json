@@ -1,0 +1,208 @@
+{
+  "header": {
+    "name": {
+      "tex": "Jordan}{Rivera",
+      "src": [
+        "p5"
+      ]
+    },
+    "email": {
+      "tex": "jordan@example.org",
+      "src": [
+        "p9"
+      ]
+    },
+    "phone": {
+      "tex": "+1~(555)~010~0123",
+      "src": [
+        "p8"
+      ]
+    },
+    "location": {
+      "tex": "Lakeside, BC",
+      "src": [
+        "p7"
+      ]
+    },
+    "links": [
+      {
+        "label": {
+          "tex": "jordanrivera.dev",
+          "src": [
+            "p10"
+          ]
+        },
+        "url": {
+          "tex": "jordanrivera.dev",
+          "src": [
+            "p10"
+          ]
+        }
+      }
+    ]
+  },
+  "sections": [
+    {
+      "kind": "education",
+      "title": {
+        "tex": "Education",
+        "src": [
+          "p13"
+        ]
+      },
+      "entries": [
+        {
+          "dates": {
+            "tex": "Sep 2016 -- Apr 2020",
+            "src": [
+              "p14"
+            ]
+          },
+          "title": {
+            "tex": "B.Sc. Computer Science",
+            "src": [
+              "p14"
+            ]
+          },
+          "organization": {
+            "tex": "Lakeside University",
+            "src": [
+              "p14"
+            ]
+          },
+          "location": {
+            "tex": "Lakeside, BC",
+            "src": [
+              "p14"
+            ]
+          },
+          "lines": [
+            {
+              "tex": "GPA 3.8/4.0",
+              "src": [
+                "p14"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "experience",
+      "title": {
+        "tex": "Experience",
+        "src": [
+          "p15"
+        ]
+      },
+      "entries": [
+        {
+          "dates": {
+            "tex": "Jan 2021 -- Present",
+            "src": [
+              "p16"
+            ]
+          },
+          "title": {
+            "tex": "Platform Engineer",
+            "src": [
+              "p16"
+            ]
+          },
+          "organization": {
+            "tex": "Northwind Labs",
+            "src": [
+              "p16"
+            ]
+          },
+          "location": {
+            "tex": "Remote",
+            "src": [
+              "p16"
+            ]
+          },
+          "lines": [
+            {
+              "tex": "Migrated 40 services to Kubernetes, cutting deploy time by 60\\%",
+              "src": [
+                "p16"
+              ]
+            },
+            {
+              "tex": "Built a Go CLI used by every team for local environments",
+              "src": [
+                "p16"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "custom",
+      "title": {
+        "tex": "Volunteering",
+        "src": [
+          "p17"
+        ]
+      },
+      "entries": [
+        {
+          "dates": {
+            "tex": "2019",
+            "src": [
+              "p18"
+            ]
+          },
+          "lines": [
+            {
+              "tex": "Mentor at Code Club \\& local hackathons",
+              "src": [
+                "p18"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "skills",
+      "title": {
+        "tex": "Skills",
+        "src": [
+          "p19"
+        ]
+      },
+      "entries": [
+        {
+          "title": {
+            "tex": "Languages",
+            "src": [
+              "p20"
+            ]
+          },
+          "items": [
+            {
+              "tex": "Go",
+              "src": [
+                "p20"
+              ]
+            },
+            {
+              "tex": "Python",
+              "src": [
+                "p20"
+              ]
+            },
+            {
+              "tex": "TypeScript",
+              "src": [
+                "p20"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

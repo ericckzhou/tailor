@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import secrets
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -11,6 +14,7 @@ from app.core.config import Settings
 from app.core.security import GuardMiddleware, GuardPolicy
 from app.export.archive import ApplicationArchive
 from app.export.router import router as export_router
+from app.importing.router import router as importing_router
 from app.latex.compile import Compiler, find_compiler
 from app.preferences.router import router as preferences_router
 from app.preferences.store import PreferencesStore
@@ -19,6 +23,7 @@ from app.profile.entries_router import router as entries_router
 from app.profile.router import router as profile_router
 from app.profile.store import ProfileCorruptError, ProfileStore
 from app.rewrite.choice import AiChoice, initial_choice, load_saved
+from app.rewrite.claude_code import ClaudeCodeRewriter, find_claude_cli
 from app.rewrite.local import LocalRewriter
 from app.rewrite.provider import Rewriter, find_rewriter
 from app.rewrite.router import router as rewrite_router
@@ -46,6 +51,7 @@ def create_app(
     compiler: Compiler | None | object = _DEFAULT,
     rewriter: Rewriter | None | object = _DEFAULT,
     local: Rewriter | None | object = _DEFAULT,
+    extractor: object = _DEFAULT,
 ) -> FastAPI:
     """Build the app.
 
@@ -54,6 +60,8 @@ def create_app(
     one from settings (Anthropic API key, else a logged-in Claude Code CLI).
     ``local`` is the local-model backend: omit it to use the configured
     OpenAI-compatible server, unless ``rewriter`` was given (then it is off).
+    ``extractor`` reads non-Jake resumes for AI import: ``None`` disables it;
+    omit it to use a logged-in Claude Code CLI (off when ``rewriter`` was given).
     """
     settings = settings or Settings.from_env()
     app = FastAPI(title="tailor", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
@@ -63,6 +71,8 @@ def create_app(
     app.state.preferences = PreferencesStore(settings.home)
     app.state.compiler = find_compiler() if compiler is _DEFAULT else compiler
     app.state.ai = _ai_choice(settings, rewriter, local)
+    app.state.extractor = _extractor(settings, rewriter) if extractor is _DEFAULT else extractor
+    app.state.import_key = secrets.token_bytes(32)  # signs extracted drafts; new on every start
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -80,6 +90,7 @@ def create_app(
         return {"status": "ok"}
 
     app.include_router(profile_router)
+    app.include_router(importing_router)
     app.include_router(editing_router)
     app.include_router(entries_router)
     app.include_router(export_router)
@@ -108,6 +119,14 @@ def _ai_choice(settings: Settings, rewriter: object, local: object) -> AiChoice:
     local_rewriter: Rewriter | None = local  # type: ignore[assignment]
     active = initial_choice(provider, load_saved(settings.home), claude, local_rewriter)
     return AiChoice(claude, local_rewriter, active, home=settings.home)
+
+
+def _extractor(settings: Settings, rewriter: object) -> ClaudeCodeRewriter | None:
+    """AI import always runs through the Claude Code CLI, whichever backend rewording uses."""
+    if settings.ai_provider == "off" or rewriter is not _DEFAULT:
+        return None
+    cli = find_claude_cli(os.environ.get("TAILOR_CLAUDE_BIN") or None)
+    return ClaudeCodeRewriter(cli, settings.ai_model) if cli is not None else None
 
 
 def main() -> None:
