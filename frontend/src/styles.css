@@ -569,6 +569,9 @@ button.danger:hover:not(:disabled) { background: var(--neg-soft); }
 
 /* AI import review: the source shaded by where each span went, beside the editable draft. */
 .import-offer .hint { max-width: 680px; }
+.import-offer-why { margin: 0 0 6px; }
+.import-offer-why summary { cursor: pointer; }
+.import-offer-why code { overflow-wrap: anywhere; }
 .import-review { display: grid; gap: 12px; }
 .import-status { align-items: center; }
 .import-ready { color: var(--pos); font-weight: 600; }

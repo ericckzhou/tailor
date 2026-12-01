@@ -73,6 +73,9 @@ describe("ProfilePage AI import", () => {
     await user.upload(await screen.findByLabelText("Resume .tex file"), texFile());
 
     expect(await screen.findByText(/sent to Anthropic/)).toBeInTheDocument();
+    // The strict parser's complaint is a detail of the offer, not an error.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Import with AI" })).toHaveTextContent("no \\resumeSubheading entries found");
     expect(calls.some((c) => c.path === "/api/profile/import/extract")).toBe(false);
     await user.click(screen.getByRole("button", { name: "Send to Anthropic and extract" }));
 
