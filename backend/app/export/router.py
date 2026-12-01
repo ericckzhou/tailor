@@ -17,7 +17,7 @@ from app.export.archive import (
     export_document,
 )
 from app.export.fit import FitResult, tailor_to_fit
-from app.latex.compile import CompileError
+from app.latex.compile import CompileError, Compiler
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
 from app.profile.store import ProfileStore
@@ -25,7 +25,6 @@ from app.tailor.plan import TailorOptions, tailor
 from app.tailor.posting import MAX_POSTING_CHARS
 from app.tailor.rewordings import AddedTerms, Rewordings, WordingChoices
 from app.tailor.skill_edits import SkillEdits
-from app.verify.reproduction import Compiler
 
 __all__ = ["router"]
 

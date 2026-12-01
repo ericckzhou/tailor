@@ -11,7 +11,7 @@ from app.core.config import Settings
 from app.core.security import GuardMiddleware, GuardPolicy
 from app.export.archive import ApplicationArchive
 from app.export.router import router as export_router
-from app.latex.compile import find_compiler
+from app.latex.compile import Compiler, find_compiler
 from app.profile.editing import router as editing_router
 from app.profile.entries_router import router as entries_router
 from app.profile.router import router as profile_router
@@ -21,7 +21,6 @@ from app.rewrite.local import LocalRewriter
 from app.rewrite.provider import Rewriter, find_rewriter
 from app.rewrite.router import router as rewrite_router
 from app.tailor.router import router as tailor_router
-from app.verify.reproduction import Compiler
 
 __all__ = ["create_app", "main"]
 

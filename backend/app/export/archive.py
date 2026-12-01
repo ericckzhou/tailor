@@ -24,7 +24,7 @@ import re
 import shutil
 import tempfile
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -35,6 +35,7 @@ from pypdf.errors import PyPdfError
 
 from app.export.naming import application_dir_name, pdf_filename, pdf_title
 from app.export.pages import page_count
+from app.latex.compile import Compiler
 from app.latex.render import PdfMetadata, render_resume
 from app.models.resume import Resume
 from app.profile.store import _yaml, profile_version
@@ -121,9 +122,6 @@ class ApplicationRecord(BaseModel):
 
 class ApplicationNotFound(LookupError):
     pass
-
-
-Compiler = Callable[[str], bytes]
 
 
 @dataclass(frozen=True)

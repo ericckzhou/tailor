@@ -14,11 +14,12 @@ profile, posting and options always give the same result.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 from app.export.archive import export_document
 from app.export.pages import page_count
+from app.latex.compile import Compiler
 from app.lexicon import Lexicon
 from app.models.resume import Resume
 from app.tailor.plan import TailorOptions, TailorResult, tailor
@@ -27,8 +28,6 @@ __all__ = ["KEEP_BULLETS", "MIN_BULLETS", "FitResult", "page_count", "tailor_to_
 
 KEEP_BULLETS = 3
 MIN_BULLETS = 2
-
-Compiler = Callable[[str], bytes]
 
 
 @dataclass(frozen=True)

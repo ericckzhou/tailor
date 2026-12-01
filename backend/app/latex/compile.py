@@ -15,7 +15,10 @@ import tempfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-__all__ = ["CompileError", "compile_tex", "find_compiler", "locate_pdflatex"]
+__all__ = ["CompileError", "Compiler", "compile_tex", "find_compiler", "locate_pdflatex"]
+
+Compiler = Callable[[str], bytes]
+"""LaTeX source in, PDF bytes out."""
 
 JOB = "resume"
 TIMEOUT_SECONDS = 60
