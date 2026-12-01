@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type InputHTMLAttributes } from "react";
 import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
 import type { ApplicationRecord, ResumeEdits, TailorOptions } from "../api/types";
@@ -27,6 +27,26 @@ interface Props {
   /** True when company, role or pay were filled in from the posting, not typed. */
   guessed?: boolean;
   onCreated?: (record: ApplicationRecord) => void;
+}
+
+type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value"> & {
+  label: string;
+  /** Grid area name in .export-fields. */
+  area: string;
+  value: string;
+  onChange: (value: string) => void;
+  optional?: boolean;
+};
+
+/** One labelled text input placed in a named grid area. */
+function Field({ label, area, value, onChange, optional, ...input }: FieldProps) {
+  return (
+    <label style={{ gridArea: area }}>
+      {label}
+      {optional && <span className="field-optional"> (optional)</span>}
+      <input {...input} value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
 }
 
 /** Archive this tailored resume as an application and offer the PDF to send. */
@@ -71,27 +91,20 @@ export function ExportForm(props: Props) {
     <form className="card" onSubmit={submit}>
       <h3>Save application and export PDF</h3>
       {guessed && <p className="hint">Some fields were filled in from the posting. Check them before saving.</p>}
-      <div className="grid">
-        <label>
-          Company
-          <input value={company} onChange={(e) => onCompanyChange(e.target.value)} required maxLength={200} />
-        </label>
-        <label>
-          Role
-          <input value={role} onChange={(e) => onRoleChange(e.target.value)} required maxLength={200} />
-        </label>
-        <label>
-          Date
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-        </label>
-        <label>
-          Compensation (optional)
-          <input value={pay} onChange={(e) => onPayChange(e.target.value)} maxLength={200} placeholder="$120,000 – $150,000 / year" />
-        </label>
-        <label>
-          Job link (optional)
-          <input type="url" value={jobUrl} onChange={(e) => setJobUrl(e.target.value)} placeholder="https://…" />
-        </label>
+      <div className="export-fields">
+        <Field label="Company" area="company" value={company} onChange={onCompanyChange} required maxLength={200} />
+        <Field label="Role" area="role" value={role} onChange={onRoleChange} required maxLength={200} />
+        <Field label="Date" area="date" type="date" value={date} onChange={setDate} required />
+        <Field
+          label="Compensation"
+          area="pay"
+          optional
+          value={pay}
+          onChange={onPayChange}
+          maxLength={200}
+          placeholder="$120,000 – $150,000 / year"
+        />
+        <Field label="Job link" area="link" optional type="url" value={jobUrl} onChange={setJobUrl} placeholder="https://…" />
       </div>
       <div className="row">
         <button type="submit" className="primary" disabled={busy || !company.trim() || !role.trim()}>

@@ -206,6 +206,15 @@ label.check {
 .check-hint { margin: 2px 0 0 23px; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 14px; }
+.export-fields {
+  display: grid; gap: 12px; margin-top: 14px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 160px;
+  grid-template-areas: "company role date" "pay link link";
+}
+@media (max-width: 560px) {
+  .export-fields { grid-template-columns: minmax(0, 1fr); grid-template-areas: "company" "role" "date" "pay" "link"; }
+}
+.field-optional { font-weight: 400; color: var(--faint); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
 .row .hint { margin: 0; }
 
