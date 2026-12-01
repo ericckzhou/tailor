@@ -11,6 +11,9 @@ import type {
   CheckResult,
   ExperienceHeading,
   GapsResponse,
+  ImportCheck,
+  ImportDraft,
+  ImportExtract,
   ImportPreview,
   NewApplication,
   NewExperience,
@@ -47,6 +50,20 @@ export const api = {
   previewImport: (tex: string) => postJson<ImportPreview>("/api/profile/import/preview", { tex }),
   importProfile: (tex: string, overwrite: boolean) =>
     postJson<ImportPreview & { profile_version: string }>("/api/profile/import", { tex, overwrite }),
+  extractImport: (tex: string) =>
+    postJson<ImportExtract>("/api/profile/import/extract", { tex, send_to_anthropic: true }),
+  checkImport: (body: { tex: string; draft: ImportDraft; excluded: string[]; accepted: string[] }) =>
+    postJson<ImportCheck>("/api/profile/import/check", body),
+  approveImport: (body: {
+    tex: string;
+    original_draft: ImportDraft;
+    draft: ImportDraft;
+    excluded: string[];
+    accepted: string[];
+    token: string;
+    expected_version: string | null;
+    replacing: boolean;
+  }) => postJson<{ profile_version: string }>("/api/profile/import/approve", body),
 
   bullets: () => getJson<BulletsResponse>("/api/profile/bullets"),
   checkWording: (bulletId: string, text: string) => postJson<CheckResult>(`${bullet(bulletId)}/variants/check`, { text }),

@@ -184,8 +184,14 @@ export interface ProfileSummary {
 }
 
 export type ProfileStatus =
-  | { exists: false }
-  | { exists: true; summary: ProfileSummary; profile_version: string; pdf_filename: string };
+  | { exists: false; ai_import_available?: boolean }
+  | {
+      exists: true;
+      summary: ProfileSummary;
+      profile_version: string;
+      pdf_filename: string;
+      ai_import_available?: boolean;
+    };
 
 export interface ImportPreview {
   summary: ProfileSummary;
@@ -395,4 +401,93 @@ export interface NewApplication {
 export interface Preferences {
   /** Mark an application rejected this many days after its date, if its status was never changed. Null is off. */
   auto_reject_days: number | null;
+}
+
+// ---- AI-assisted import (non-Jake .tex) ----
+
+/** A value as written in the source, and the pieces it was copied from. */
+export interface Quote {
+  tex: string;
+  src: string[];
+}
+
+export interface DraftLink {
+  label?: Quote | null;
+  url?: Quote | null;
+}
+
+export interface DraftHeader {
+  name?: Quote | null;
+  email?: Quote | null;
+  phone?: Quote | null;
+  location?: Quote | null;
+  links?: DraftLink[];
+}
+
+export interface DraftEntry {
+  title?: Quote | null;
+  organization?: Quote | null;
+  location?: Quote | null;
+  dates?: Quote | null;
+  url?: Quote | null;
+  items?: Quote[];
+  lines?: Quote[];
+}
+
+export type DraftSectionKind = "education" | "experience" | "projects" | "skills" | "custom";
+
+export interface DraftSection {
+  kind: DraftSectionKind;
+  title?: Quote | null;
+  entries?: DraftEntry[];
+}
+
+export interface ImportDraft {
+  header?: DraftHeader;
+  sections?: DraftSection[];
+}
+
+export interface SourcePiece {
+  id: string;
+  start: number;
+  end: number;
+  kind: "content" | "formatting";
+  visible: string;
+}
+
+export type SegmentStatus = "mapped" | "formatting" | "repeat" | "leftover" | "excluded";
+
+/** A span of the source; offsets count code points, as Python does. */
+export interface SourceSegment {
+  start: number;
+  end: number;
+  status: SegmentStatus;
+  piece: string | null;
+  path: string | null;
+  id: string | null;
+  text: string;
+}
+
+export type ImportFlagKind = "not_found" | "used_twice" | "formatting" | "missing" | "unsupported" | "invalid";
+
+export interface ImportFlag {
+  id: string;
+  kind: ImportFlagKind;
+  path: string;
+  message: string;
+  accepted: boolean;
+  acceptable: boolean;
+}
+
+export interface ImportCheck {
+  pieces: SourcePiece[];
+  segments: SourceSegment[];
+  flags: ImportFlag[];
+  ready: boolean;
+  errors: string[];
+}
+
+export interface ImportExtract extends ImportCheck {
+  draft: ImportDraft;
+  token: string;
 }
