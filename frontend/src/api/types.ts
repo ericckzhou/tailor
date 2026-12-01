@@ -373,7 +373,7 @@ export interface ApplicationRecord {
 
 export type PayPeriod = "year" | "month" | "hour";
 
-export const APPLICATION_STATUSES = ["applied", "interviewing", "offer", "rejected", "withdrawn"] as const;
+export const APPLICATION_STATUSES = ["applied", "assessment", "interviewing", "offer", "rejected", "withdrawn"] as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 
 export interface NewApplication {
@@ -390,4 +390,9 @@ export interface NewApplication {
   skills?: SkillEdits;
   wordings?: WordingChoices;
   terms?: AddedTerms;
+}
+
+export interface Preferences {
+  /** Mark an application rejected this many days after its date, if its status was never changed. Null is off. */
+  auto_reject_days: number | null;
 }

@@ -16,6 +16,7 @@ import { DeleteIcon } from "../components/DeleteIcon";
 
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
   applied: "Applied",
+  assessment: "Assessment",
   interviewing: "Interviewing",
   offer: "Offer",
   rejected: "Rejected",
@@ -148,7 +149,8 @@ export function ApplicationsPage() {
       paysAtLeast(a, minimum),
   );
   const companies = new Set(visible.map((a) => a.company.trim().toLowerCase())).size;
-  const active = visible.filter((a) => a.status === "interviewing" || a.status === "offer").length;
+  const interviewing = visible.filter((a) => a.status === "interviewing").length;
+  const offers = visible.filter((a) => a.status === "offer").length;
 
   async function remove(id: string) {
     setSaving(id);
@@ -203,7 +205,8 @@ export function ApplicationsPage() {
             items={[
               [visible.length, plural(visible.length, "application")],
               [companies, companies === 1 ? "company" : "companies"],
-              [active, "in progress"],
+              [interviewing, "interviewing"],
+              [offers, plural(offers, "offer")],
             ]}
           />
         )}

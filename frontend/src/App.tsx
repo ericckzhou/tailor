@@ -6,12 +6,14 @@ import { AI_OFF, AiContext } from "./components/aiContext";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { ApplicationsPage } from "./pages/ApplicationsPage";
 import { ProfilePage } from "./pages/ProfilePage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { TailorPage } from "./pages/TailorPage";
 
 export const TABS = [
   { id: "profile", label: "Profile" },
   { id: "tailor", label: "Tailor" },
   { id: "applications", label: "Applications" },
+  { id: "settings", label: "Settings" },
 ] as const;
 
 export type TabId = (typeof TABS)[number]["id"];
@@ -67,6 +69,7 @@ export function App() {
           <TailorPage aiAvailable={rewrite.available} />
         </div>
         {tab === "applications" && <ApplicationsPage />}
+        {tab === "settings" && <SettingsPage />}
       </main>
       </AiContext.Provider>
     </div>

@@ -89,7 +89,7 @@ describe("ApplicationsPage", () => {
     await user.selectOptions(picker, "interviewing");
     expect(picker).toHaveValue("interviewing");
     expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ status: "interviewing" });
-    expect(screen.getByText("in progress")).toBeInTheDocument();
+    expect(screen.getByText("interviewing")).toBeInTheDocument();
   });
 
   it("keeps the old status and says why when saving fails", async () => {

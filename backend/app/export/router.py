@@ -19,6 +19,7 @@ from app.export.fit import FitResult, tailor_to_fit
 from app.latex.compile import CompileError, Compiler
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
+from app.preferences.router import apply_auto_reject
 from app.profile.store import ProfileStore
 from app.tailor.compensation import Compensation, guess_compensation
 from app.tailor.plan import TailorOptions, tailor
@@ -161,6 +162,7 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
 
 @router.get("/api/applications")
 def list_applications(request: Request) -> dict:
+    apply_auto_reject(request)
     return {"applications": [r.model_dump() for r in _archive(request).list()]}
 
 

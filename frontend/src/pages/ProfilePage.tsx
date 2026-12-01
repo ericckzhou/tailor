@@ -18,15 +18,17 @@ function yearsLabel(summary: ProfileSummary): string {
 function Counts({ summary }: { summary: ProfileSummary }) {
   const { experience, projects, bullets, skill_categories } = summary.counts;
   return (
-    <Stats
-      items={[
-        [experience, plural(experience, "job")],
-        [projects, plural(projects, "project")],
-        [bullets, plural(bullets, "bullet")],
-        [skill_categories, plural(skill_categories, "skill group")],
-        [summary.experience_years, yearsLabel(summary)],
-      ]}
-    />
+    <>
+      <Stats items={[[summary.experience_years, yearsLabel(summary)]]} />
+      <Stats
+        items={[
+          [experience, plural(experience, "job")],
+          [projects, plural(projects, "project")],
+          [bullets, plural(bullets, "bullet")],
+          [skill_categories, plural(skill_categories, "skill group")],
+        ]}
+      />
+    </>
   );
 }
 

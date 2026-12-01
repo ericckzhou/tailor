@@ -94,7 +94,8 @@ class ApplicationRequest(BaseModel):
     job_url: JobUrl = None
 
 
-ApplicationStatus = Literal["applied", "interviewing", "offer", "rejected", "withdrawn"]
+# "assessment": an online coding test, take-home or similar, before or instead of interviews.
+ApplicationStatus = Literal["applied", "assessment", "interviewing", "offer", "rejected", "withdrawn"]
 STATUSES: frozenset[str] = frozenset(get_args(ApplicationStatus))
 
 
@@ -314,6 +315,25 @@ class ApplicationArchive:
                 (status, _now(), application_id),
             )
         return self.get(application_id)
+
+    def expire(self, days: int, *, today: date) -> int:
+        """Mark rejected every application still at "applied" whose date is ``days`` or more before ``today``.
+
+        Only applications whose status was never changed by hand are touched, so one the user
+        set back to "applied" stays that way. Returns how many were marked.
+        """
+        if days < 1:
+            raise ValueError("days must be at least 1")
+        if not self.db_path.exists():
+            return 0
+        cutoff = date.fromordinal(today.toordinal() - days).isoformat()
+        with self._lock, connect(self.db_path) as conn, transaction(conn):
+            cursor = conn.execute(
+                "UPDATE applications SET status = 'rejected', status_updated = ?"
+                " WHERE status = 'applied' AND status_updated IS NULL AND removed_at IS NULL AND date <= ?",
+                (_now(), cutoff),
+            )
+            return cursor.rowcount
 
     def remove(self, application_id: str) -> None:
         """Take an application off the list. The row is kept and its PDF moves to ``applications/.trash``."""

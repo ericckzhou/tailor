@@ -16,6 +16,7 @@ import type {
   NewExperience,
   NewProject,
   PdfPreview,
+  Preferences,
   ProjectHeading,
   ProfileStatus,
   ResumeEdits,
@@ -144,6 +145,8 @@ export const api = {
   createApplication: ({ rewordings, skills, wordings, terms, ...application }: NewApplication) =>
     postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills, wordings, terms })),
 
+  preferences: () => getJson<Preferences>("/api/preferences"),
+  savePreferences: (preferences: Preferences) => putJson<Preferences>("/api/preferences", preferences),
 };
 
 export const links = {

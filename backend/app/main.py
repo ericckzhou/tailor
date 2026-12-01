@@ -12,6 +12,8 @@ from app.core.security import GuardMiddleware, GuardPolicy
 from app.export.archive import ApplicationArchive
 from app.export.router import router as export_router
 from app.latex.compile import Compiler, find_compiler
+from app.preferences.router import router as preferences_router
+from app.preferences.store import PreferencesStore
 from app.profile.editing import router as editing_router
 from app.profile.entries_router import router as entries_router
 from app.profile.router import router as profile_router
@@ -58,6 +60,7 @@ def create_app(
     app.state.settings = settings
     app.state.store = ProfileStore(settings.home)
     app.state.applications = ApplicationArchive(settings.home)
+    app.state.preferences = PreferencesStore(settings.home)
     app.state.compiler = find_compiler() if compiler is _DEFAULT else compiler
     app.state.ai = _ai_choice(settings, rewriter, local)
 
@@ -82,6 +85,7 @@ def create_app(
     app.include_router(export_router)
     app.include_router(tailor_router)
     app.include_router(rewrite_router)
+    app.include_router(preferences_router)
     if settings.ui_dir is not None and (settings.ui_dir / "index.html").is_file():
         # Mounted last, so every /api route above takes precedence.
         app.mount("/", StaticFiles(directory=settings.ui_dir, html=True), name="ui")
