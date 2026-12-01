@@ -10,7 +10,7 @@ Tailoring never makes up claims. Every line on the page is either a wording you 
 
 | Tab | What you do there |
 |---|---|
-| **Profile** | Import a resume written in [Jake's resume template](https://github.com/jakegut/resume) (`.tex`). Edit entries, skills and the approved wordings for each bullet, and check that the imported resume rebuilds to the same PDF. Under **Other wordings** you can set a bullet's **Default wording**. Tailoring then uses it instead of the best match, unless you pick a different wording for a particular resume. |
+| **Profile** | Import a resume written in [Jake's resume template](https://github.com/jakegut/resume) (`.tex`). Upload the file, then edit entries, skills and the approved wordings for each bullet. Under **Other wordings** you can set a bullet's **Default wording**. Tailoring then uses it instead of the best match, unless you pick a different wording for a particular resume. Upload a new `.tex` file any time to replace it. |
 | **Tailor** | Paste a job posting. The company and role are filled in for you, the most relevant entries and wordings are picked, and you see a live PDF preview, a match score and the posting terms your resume does or doesn't cover. Optionally ask Claude or a local model to reword a bullet. Every suggestion is fact-checked, and nothing is saved unless you add it. Then save it as an application. |
 | **Applications** | Every application you saved, with its date, match score and status (applied, interviewing, offer, rejected, withdrawn), plus the exact PDF that was sent. |
 
@@ -58,27 +58,43 @@ Open **http://127.0.0.1:8417**. The port comes from `TAILOR_PORT` in `.env`, so 
 
 First time through:
 
-1. **Profile:** paste or upload your `.tex` resume, review the preview, and import it.
+1. **Profile:** upload your `.tex` resume, check what it found, and import it.
 2. **Tailor:** paste a job posting, adjust what's on the page, and save it as an application.
 3. **Applications:** update each one's status as you hear back.
 
+Every PDF download opens a **Save as** dialog in Chrome and Edge, so you choose the folder. Firefox and Safari save to your download folder unless their "Always ask where to save files" setting is on.
+
 After pulling new changes, run `uv sync --extra dev` in `backend/` and `npm install; npm run build` in `frontend/` again.
 
-### Working on the UI (hot reload)
+### Seeing code changes
 
-Set `TAILOR_DEV=1` in `.env` (or in the shell), then use two terminals:
+Port 8417 serves a **built copy** of the UI from `frontend/dist`, not the source in `frontend/src`. Editing the source does nothing there until you rebuild, and the backend doesn't reload on its own either:
 
-```powershell
-# terminal 1: the API
-cd backend
-uv run python -m app.main
+| You changed | On port 8417 (normal run) | On port 5417 (dev mode, below) |
+|---|---|---|
+| UI code in `frontend/src` | Run `npm run build` in `frontend/`, then hard-refresh the page (`Ctrl+Shift+R`). No restart needed. | Shows up as soon as you save. |
+| Backend code in `backend/app` | Restart the backend (`Ctrl+C`, then `uv run python -m app.main`). | Same: restart the backend. |
 
-# terminal 2: the UI at http://127.0.0.1:5417, with /api proxied to the backend
-cd frontend
-npm run dev
-```
+### Working on the UI (dev mode, instant updates)
 
-The dev server reads `TAILOR_PORT` from the same `.env`, so both sides agree on the port.
+Use this while changing the UI, so edits appear as soon as you save.
+
+1. Set `TAILOR_DEV=1` in `.env`. Without it, the backend refuses requests from the dev server and the page shows "cannot reach the tailor server".
+2. Start both servers, in two terminals:
+
+   ```powershell
+   # terminal 1: the API (restart it after changing backend code)
+   cd backend
+   uv run python -m app.main
+
+   # terminal 2: the UI, with /api passed through to the backend
+   cd frontend
+   npm run dev
+   ```
+
+3. Open **http://127.0.0.1:5417**, not 8417. Port 8417 still serves the old built copy.
+
+The dev server reads `TAILOR_PORT` from the same `.env`, so both sides agree on the port. When you're done, run `npm run build` so port 8417 picks up your changes, and set `TAILOR_DEV` back to `0` if you like.
 
 ## Configuration
 
@@ -135,14 +151,15 @@ npm run typecheck
 | PDF build hangs or fails on first use with MiKTeX | Turn on *Install missing packages on-the-fly* in MiKTeX Console. |
 | "address already in use" on start | Something else is using port 8417. Change `TAILOR_PORT` in `.env`. |
 | The page loads but shows "cannot reach the tailor server" | The backend isn't running, or (in dev mode) `TAILOR_DEV=1` isn't set. |
-| A blank page or an old UI | Rebuild the UI: `cd frontend; npm run build`. |
+| A blank page, an old UI, or UI changes not showing | Port 8417 serves the built copy. Rebuild it (`cd frontend; npm run build`) and hard-refresh, or use [dev mode](#working-on-the-ui-dev-mode-instant-updates) on port 5417. |
+| Backend changes not taking effect | The backend doesn't reload on its own. Restart it. |
 | Claude suggestions unavailable | Run `claude` once in a terminal to sign in, or set `ANTHROPIC_API_KEY`, or switch to *Local*. |
 
 ## Project layout
 
 ```
 backend/      FastAPI app (Python): import, fact-check, tailoring, PDF export, archive
-  app/          source, by feature: latex/, profile/, tailor/, rewrite/, verify/, export/
+  app/          source, by feature: latex/, profile/, tailor/, rewrite/, export/ (verify/ backs the importer tests)
   tests/
 frontend/     React + Vite UI (TypeScript), built into frontend/dist and served by the backend
 private/      your data: profile/, applications/, ai.json (git-ignored)

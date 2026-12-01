@@ -17,10 +17,6 @@
 .profile-card { padding: 22px 24px; gap: 4px 18px; }
 .profile-card .avatar { width: 56px; height: 56px; border-radius: 14px; font-size: 22px; }
 
-.checks { border-color: var(--line); border-radius: var(--r-control); background: var(--surface); }
-.checks > li { padding: 10px 14px; }
-pre.detail { background: var(--sunken); border: 1px solid var(--line-faint); }
-
 /* ---------- entry bank ---------- */
 
 .bank { margin-top: 8px; }

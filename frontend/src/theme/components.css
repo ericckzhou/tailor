@@ -46,12 +46,11 @@ button:disabled { opacity: 0.45; }
 /* ---------- tags ---------- */
 
 .tag { height: 22px; padding: 0 9px; font-size: 11.5px; background: var(--sunken); border-color: var(--line); color: var(--muted); }
-.tag-good, .status-pass { background: var(--pos-soft); color: var(--pos); border-color: transparent; }
-.tag-bad, .status-fail { background: var(--neg-soft); color: var(--neg); border-color: transparent; }
+.tag-good { background: var(--pos-soft); color: var(--pos); border-color: transparent; }
+.tag-bad { background: var(--neg-soft); color: var(--neg); border-color: transparent; }
 .tag-accent { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .tag-ai { background: var(--brass-soft); color: var(--brass-text); border-color: transparent; }
-.status-skipped, .status-incomplete { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
-.tag-good::before, .tag-bad::before, .status-pass::before, .status-fail::before {
+.tag-good::before, .tag-bad::before {
   content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex-shrink: 0;
 }
 

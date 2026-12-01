@@ -124,18 +124,10 @@ export interface ProfileSummary {
 
 export type ProfileStatus =
   | { exists: false }
-  | { exists: true; summary: ProfileSummary; profile_version: string };
-
-export type CheckStatus = "pass" | "fail" | "skipped";
-
-export interface Reproduction {
-  overall: "pass" | "fail" | "incomplete";
-  checks: Record<string, { status: CheckStatus; detail: string }>;
-}
+  | { exists: true; summary: ProfileSummary; profile_version: string; pdf_filename: string };
 
 export interface ImportPreview {
   summary: ProfileSummary;
-  reproduction: Reproduction;
 }
 
 export interface TailorOptions {

@@ -28,7 +28,7 @@ def test_preview_does_not_write(client: TestClient, sample_tex: str, home) -> No
     body = response.json()
     assert body["summary"]["name"] == "Alex Example"
     assert body["summary"]["counts"] == {"experience": 2, "projects": 2, "bullets": 6, "skill_categories": 4}
-    assert body["reproduction"]["checks"]["source"]["status"] == "pass"
+    assert "reproduction" not in body
     assert client.get("/api/profile").json() == {"exists": False}
     assert not (home / "profile").exists()
 
@@ -40,6 +40,7 @@ def test_import_then_read(client: TestClient, sample_tex: str) -> None:
     assert profile["exists"] is True
     assert profile["summary"]["name"] == "Alex Example"
     assert len(profile["profile_version"]) == 16
+    assert profile["pdf_filename"] == "Alex-Example-Resume.pdf"
 
 
 def test_import_refuses_to_overwrite_without_flag(client: TestClient, sample_tex: str) -> None:
@@ -59,20 +60,20 @@ def test_import_rejects_missing_field(client: TestClient) -> None:
     assert client.post("/api/profile/import", json={}, headers=UI).status_code == 422
 
 
-def test_rendered_tex_and_verify(client: TestClient, sample_tex: str) -> None:
+def test_rendered_tex(client: TestClient, sample_tex: str) -> None:
     client.post("/api/profile/import", json={"tex": sample_tex}, headers=UI)
     rendered = client.get("/api/profile/rendered.tex")
     assert rendered.status_code == 200
     assert rendered.headers["content-type"].startswith("text/plain")
     assert "Alex Example" in rendered.text
-    report = client.get("/api/profile/verify").json()
-    assert report["overall"] == "incomplete"
-    assert report["checks"]["source"]["status"] == "pass"
-    assert report["checks"]["visual"]["status"] == "skipped"
 
 
-def test_verify_without_profile_is_404(client: TestClient) -> None:
+def test_verify_endpoint_is_gone(client: TestClient, sample_tex: str) -> None:
+    client.post("/api/profile/import", json={"tex": sample_tex}, headers=UI)
     assert client.get("/api/profile/verify").status_code == 404
+
+
+def test_rendered_tex_without_profile_is_404(client: TestClient) -> None:
     assert client.get("/api/profile/rendered.tex").status_code == 404
 
 

@@ -16,7 +16,6 @@ import type {
   PdfPreview,
   ProjectHeading,
   ProfileStatus,
-  Reproduction,
   ResumeEdits,
   SkillCategoryInput,
   RewriteStatus,
@@ -45,7 +44,6 @@ export const api = {
   previewImport: (tex: string) => postJson<ImportPreview>("/api/profile/import/preview", { tex }),
   importProfile: (tex: string, overwrite: boolean) =>
     postJson<ImportPreview & { profile_version: string }>("/api/profile/import", { tex, overwrite }),
-  verify: () => getJson<Reproduction>("/api/profile/verify"),
 
   bullets: () => getJson<BulletsResponse>("/api/profile/bullets"),
   checkWording: (bulletId: string, text: string) => postJson<CheckResult>(`${bullet(bulletId)}/variants/check`, { text }),
