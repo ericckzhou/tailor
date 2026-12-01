@@ -498,3 +498,25 @@ button.danger:hover:not(:disabled) { background: var(--neg-soft); }
 .content-editor fieldset { border: none; padding: 0; margin: 14px 0 0; display: grid; gap: 8px; min-width: 0; }
 .content-editor legend { padding: 0; margin-bottom: 6px; font-weight: 600; font-size: 13.5px; }
 .content-editor .hint { margin: 8px 0 0; }
+
+/* Tailored content mirrors the resume: a ruled section label, then each entry's title heading its own
+   indented, dotted bullets. Spacing groups a title with its bullets; faint inset rules separate bullets. */
+.content-section { margin-top: 22px; }
+.content-section-label {
+  margin: 0; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+  font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+}
+.content-entry { padding-top: 16px; }
+.content-entry + .content-entry { margin-top: 8px; }
+.content-entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; margin-bottom: 2px; }
+.content-entry-title { margin: 0; font-size: 14.5px; line-height: 22px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.content-entry-org { font-size: 13px; line-height: 20px; color: var(--muted); }
+.content-entry .bullets > li { position: relative; padding: 8px 22px 8px 40px; border-top: none; }
+.content-entry .bullets > li::before {
+  content: ""; position: absolute; left: 26px; top: 16px; width: 5px; height: 5px; border-radius: 50%; background: var(--faint);
+}
+.content-entry .bullets > li + li::after {
+  content: ""; position: absolute; top: 0; left: 40px; right: 22px; height: 1px; background: var(--line-faint);
+}
+.skill-lines { margin: 10px 0 0; padding-left: 18px; }
+.skill-lines > li + li { margin-top: 4px; }

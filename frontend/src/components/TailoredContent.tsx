@@ -5,6 +5,7 @@ import type { Reworded, Rewordings, SkillEdits, TailoredBullet, TailorPreview, V
 import { useAiName } from "./aiContext";
 import { Markup } from "./Markup";
 import { ErrorNotice } from "./Notice";
+import { ContentSection, TailoredEntries } from "./TailoredEntries";
 import { Violations } from "./Violations";
 
 const MAX_WORDING_CHARS = 600;
@@ -412,47 +413,41 @@ export function TailoredContent(props: Props) {
         />
       ) : (
         <>
-          {preview.entries.map((entry) => (
-            <div key={entry.id}>
-              <h4>
-                {entry.title}
-                {entry.org && <span className="muted"> · {entry.org}</span>}
-              </h4>
-              <ul className="bullets">
-                {entry.bullets.map((b) => (
-                  <BulletItem
-                    key={b.id}
-                    bullet={b}
-                    edit={bulletEdits[b.id]}
-                    rejected={rejected.get(b.id)}
-                    busy={busy}
-                    onChooseWording={(variantId) => props.onChooseWording(b.id, variantId)}
-                    onUndo={() => props.onUndoEdit(b.id)}
-                    onSaved={props.onSaved}
-                    ai={ai.get(b.id)}
-                    usingAi={reworded.has(b.id)}
-                    onUseAi={(use) => props.onUseAi(b.id, use)}
-                  />
-                ))}
-              </ul>
-            </div>
-          ))}
-          <h4>Skills</h4>
-          <ul>
-            {categories.map((c) =>
-              c.items.length === 0 ? (
-                <li key={c.id} className="muted">
-                  <span className="tag tag-edit">Edited</span>
-                  <strong>{c.label}:</strong> left off this resume
-                </li>
-              ) : (
-                <li key={c.id}>
-                  {editedSkills.has(c.id) && <span className="tag tag-edit">Edited</span>}
-                  <strong>{c.label}:</strong> {c.items.join(", ")}
-                </li>
-              ),
+          <TailoredEntries
+            entries={preview.entries}
+            renderBullet={(b) => (
+              <BulletItem
+                key={b.id}
+                bullet={b}
+                edit={bulletEdits[b.id]}
+                rejected={rejected.get(b.id)}
+                busy={busy}
+                onChooseWording={(variantId) => props.onChooseWording(b.id, variantId)}
+                onUndo={() => props.onUndoEdit(b.id)}
+                onSaved={props.onSaved}
+                ai={ai.get(b.id)}
+                usingAi={reworded.has(b.id)}
+                onUseAi={(use) => props.onUseAi(b.id, use)}
+              />
             )}
-          </ul>
+          />
+          <ContentSection label="Skills">
+            <ul className="skill-lines">
+              {categories.map((c) =>
+                c.items.length === 0 ? (
+                  <li key={c.id} className="muted">
+                    <span className="tag tag-edit">Edited</span>
+                    <strong>{c.label}:</strong> left off this resume
+                  </li>
+                ) : (
+                  <li key={c.id}>
+                    {editedSkills.has(c.id) && <span className="tag tag-edit">Edited</span>}
+                    <strong>{c.label}:</strong> {c.items.join(", ")}
+                  </li>
+                ),
+              )}
+            </ul>
+          </ContentSection>
         </>
       )}
     </div>
