@@ -10,7 +10,7 @@ import { useLoad } from "./useLoad";
 import { cleanRights, type Elsewhere, elsewhereOf, repeatedCountries, WorkRights, YES_NO } from "./WorkRights";
 
 /** Answers forms ask as a yes/no question; the rest are free text. */
-export const YES_NO_KEYS = new Set(["work_authorization", "needs_sponsorship", "willing_to_relocate", "hispanic_latino"]);
+export const YES_NO_KEYS = new Set(["work_authorization", "needs_sponsorship", "over_18", "willing_to_relocate", "hispanic_latino"]);
 /** Answered per country in the work authorization table, not in the plain field grid. */
 const WORK_RIGHT_KEYS = new Set(["work_authorization", "needs_sponsorship"]);
 const EEO_GROUP = "Voluntary self-identification";

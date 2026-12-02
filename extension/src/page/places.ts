@@ -80,3 +80,59 @@ export function countryFor(place: string, countries: string[]): string {
   }
   return "";
 }
+
+// Countries a job's place may name, besides those above: enough to tell "Berlin, Germany" is abroad.
+const OTHER_COUNTRIES = new Set([
+  "canada", "mexico", "brazil", "argentina", "chile", "colombia", "peru", "ireland", "england", "scotland", "wales",
+  "france", "germany", "spain", "portugal", "italy", "netherlands", "belgium", "switzerland", "austria", "sweden",
+  "norway", "denmark", "finland", "poland", "czech republic", "czechia", "romania", "hungary", "greece", "turkey",
+  "israel", "india", "pakistan", "china", "hong kong", "taiwan", "japan", "korea", "south korea", "singapore",
+  "malaysia", "philippines", "vietnam", "thailand", "indonesia", "australia", "new zealand", "south africa",
+  "nigeria", "kenya", "egypt", "saudi arabia", "qatar", "estonia", "lithuania", "latvia", "ukraine", "serbia",
+]); // prettier-ignore
+
+// Canadian cities postings often name alone ("Mississauga"): a job there is in Canada.
+const CANADIAN_CITIES = new Set([
+  "toronto", "mississauga", "brampton", "markham", "vaughan", "richmond hill", "oakville",
+  "pickering", "ajax", "whitby", "oshawa", "newmarket", "kitchener",
+  "guelph", "ottawa", "barrie", "sudbury", "montreal", "laval", "quebec city",
+  "gatineau", "vancouver", "burnaby", "calgary", "edmonton", "winnipeg",
+  "regina", "saskatoon", "halifax", "moncton", "fredericton", "st johns", "charlottetown", "north york",
+  "scarborough", "etobicoke", "greater toronto area", "gta",
+]); // prettier-ignore
+
+function partsOf(place: string): string[] {
+  return place.split(/[,;|·•/()\n]|\s[-–—]\s/).map(normalize).filter(Boolean);
+}
+
+/** Whether a part of ``place`` names a country, province or state (a city alone doesn't). */
+function namesARegion(place: string): boolean {
+  return partsOf(place).some((text) => BY_NAME.has(text) || OTHER_COUNTRIES.has(text));
+}
+
+/**
+ * The country of ``countries`` a job at ``place`` is in; ``elsewhere`` when the place names another
+ * country, province or state; "" when it can't be told (a bare city, "Remote"), which leaves the
+ * work questions to the user. A place naming the user's own city or region is in their country.
+ */
+export function jobCountryFor(
+  place: string,
+  countries: string[],
+  home: { city?: string; region?: string; country?: string },
+  elsewhere: string,
+): string {
+  if (!place.trim()) return "";
+  const named = countryFor(place, countries);
+  if (named) return named;
+  const homeCountry = countryFor(home.country ?? "", countries);
+  const text = normalize(place);
+  const atHome = [home.city, home.region].some((p) => {
+    const name = normalize(p ?? "");
+    return name.length > 2 && hasWords(text, name);
+  });
+  if (homeCountry && atHome) return homeCountry;
+  // "Mississauga" alone; "London" is left out of this when the place also names a region ("London, UK").
+  const canada = countryFor("Canada", countries);
+  if (canada && !namesARegion(place) && partsOf(place).some((part) => CANADIAN_CITIES.has(part))) return canada;
+  return namesARegion(place) ? elsewhere : "";
+}

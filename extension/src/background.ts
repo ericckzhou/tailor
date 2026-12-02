@@ -5,7 +5,7 @@ import type { Application, FillOptions, PageContext, PageRequest, Reply, Request
 import { type Answers, ELSEWHERE } from "./page/answers";
 import type { FillData, FillReport, FilePayload } from "./page/fill";
 import type { History } from "./page/history";
-import { countryFor } from "./page/places";
+import { jobCountryFor } from "./page/places";
 import type { Posting } from "./page/posting";
 import type { DraftState } from "./page/screening";
 
@@ -47,8 +47,8 @@ async function context(settings: Settings, tabId: number): Promise<PageContext> 
     jobPlace(tabId),
   ]);
   const countries = (saved.work_rights ?? []).map((r) => r.country);
-  // A place that names none of the user's countries is a job somewhere else; no place at all is unknown.
-  const jobCountry = countryFor(place, countries) || (place ? ELSEWHERE : "");
+  // Somewhere else only when the place names another country or region; a bare city is unknown.
+  const jobCountry = jobCountryFor(place, countries, saved.answers, ELSEWHERE);
   return { title: posting?.title ?? "", company: posting?.company ?? "", ...found, place, countries, jobCountry };
 }
 

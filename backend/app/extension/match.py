@@ -61,7 +61,7 @@ TOOL: dict[str, Any] = {
 SYSTEM = (
     "You help fill in a job application form. For each form field, pick the saved answer whose name and "
     "description ask for the same information, or null when none does. Only pick an answer when the field "
-    "clearly asks for it: a yes/no question must ask the same thing (sponsorship is not work authorization). "
+    "clearly asks for it: a yes/no question must ask the same thing (sponsorship is not work authorization, and a question about age is never work authorization or sponsorship). "
     "A free-text essay question matches a custom question only when it asks essentially the same thing. "
     "Never invent keys; use only the keys listed. Answer by calling the tool."
 )

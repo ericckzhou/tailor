@@ -76,6 +76,10 @@ FIELDS: tuple[AnswerField, ...] = (
         "Whether the candidate will now or in the future require visa sponsorship (yes/no); "
         "the saved answer depends on the job's country",
     ),
+    AnswerField(
+        "over_18", "Work", "At least 18?",
+        "Whether the candidate is at least 18 years old (yes/no); only for a question about the candidate's age",
+    ),
     AnswerField("willing_to_relocate", "Work", "Willing to relocate?", "Whether the candidate would relocate (yes/no)"),
     AnswerField("start_date", "Work", "Earliest start / notice", "Earliest start date or notice period"),
     AnswerField("salary_expectation", "Work", "Salary expectation", "Desired or expected salary / compensation"),

@@ -30,7 +30,12 @@ const AUTOCOMPLETE: Record<string, string> = {
 };
 
 /** First match wins, so the narrower question comes first (sponsorship before work authorization). */
+// "Are you at least 18 years of age?", "Are you 18 or older?"; not "If under age 18, ...", which is left to the user.
+const OVER_18 =
+  /^(?!.*\bunder\b)(?=.*(\b(at\s*least|over|older\s*than)\s*(the\s*age\s*of\s*)?(18|eighteen)\b|\b(18|eighteen)\s*(years?\s*(of\s*age|old|or\s*(older|over))|or\s*(older|over)|\+)|\blegal\s*(working\s*)?age\b|\bage\s*of\s*majority\b))/;
+
 const RULES: [RegExp, string][] = [
+  [OVER_18, "over_18"],
   [/preferred\s*(first\s*)?name|nick\s*name/, "preferred_name"],
   [/\b(first|given)\s*name\b|\bfname\b|^first$/, "first_name"],
   [/\b(last|family)\s*name\b|\bsurname\b|\blname\b|^last$/, "last_name"],

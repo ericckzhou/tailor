@@ -142,16 +142,48 @@ describe("experience step", () => {
     expect(report.filled.map((f) => f.key)).toEqual(["email"]);
   });
 
-  it("skips a job the page already lists and fills the second one into a new entry", async () => {
+  it("keeps a job the page already lists, fills its empty boxes, and fills the second one into a new entry", async () => {
     page();
     document.querySelector<HTMLButtonElement>("[data-automation-id=add-button]")!.click();
     (document.querySelector("#t1") as HTMLInputElement).value = "Developer";
     (document.querySelector("#c1") as HTMLInputElement).value = "Morningstar";
     const report = await fillForm(document.body, "example.com", { ...DATA, history: { ...HISTORY, schools: [], skills: [] } });
     expect(value("#t1")).toBe("Developer");
+    expect(value("#c1")).toBe("Morningstar");
+    expect(value("#d1")).toBe(HISTORY.jobs[0]!.description);
+    expect(value("#l1")).toBe("Toronto, ON");
+    // The page's own answer to "I currently work here" stands.
+    expect((document.querySelector("#cur1") as HTMLInputElement).checked).toBe(false);
     expect(value("#c2")).toBe("Acme");
     expect(document.querySelector("#t3")).toBeNull();
-    expect(report.added).toEqual(["Intern at Acme"]);
+    expect(report.added).toEqual(["Software Developer at Morningstar DBRS: filled what was empty", "Intern at Acme"]);
+  });
+
+  it("fills the description of a job copied in from the resume without changing its other boxes", async () => {
+    page();
+    document.querySelector<HTMLButtonElement>("[data-automation-id=add-button]")!.click();
+    const set = (sel: string, v: string) => ((document.querySelector(sel) as HTMLInputElement).value = v);
+    set("#t1", "Software Engineer Intern");
+    set("#c1", "Morningstar DBRS");
+    set("#l1", "Toronto, ON, Canada");
+    const jobs = [{ ...HISTORY.jobs[0]!, title: "Software Engineer Intern", current: false, end: "2022-04" }];
+    await fillForm(document.body, "example.com", { ...DATA, history: { jobs, schools: [], skills: [] } });
+    expect(value("#d1")).toBe(HISTORY.jobs[0]!.description);
+    expect(value("#l1")).toBe("Toronto, ON, Canada");
+    expect(value("#t1")).toBe("Software Engineer Intern");
+  });
+
+  it("leaves a listed entry alone when it can't tell which of two roles at that company it is", async () => {
+    page();
+    document.querySelector<HTMLButtonElement>("[data-automation-id=add-button]")!.click();
+    (document.querySelector("#t1") as HTMLInputElement).value = "Staff Engineer";
+    (document.querySelector("#c1") as HTMLInputElement).value = "Acme";
+    const jobs = [
+      { ...HISTORY.jobs[1]!, title: "Senior Developer", description: "- Led things" },
+      { ...HISTORY.jobs[1]!, title: "Developer", description: "- Did things" },
+    ];
+    await fillForm(document.body, "example.com", { ...DATA, history: { jobs, schools: [], skills: [] } });
+    expect(value("#d1")).toBe("");
   });
 
   it("adds a second role at the same company when the page lists only one of them", async () => {
@@ -167,7 +199,7 @@ describe("experience step", () => {
     expect(value("#t1")).toBe("Senior Developer");
     expect(value("#t2")).toBe("Developer");
     expect(value("#c2")).toBe("Acme");
-    expect(report.added).toEqual(["Developer at Acme"]);
+    expect(report.added).toEqual(["Senior Developer at Acme: filled what was empty", "Developer at Acme"]);
   });
 
   it("uses the saved degree level and field of study for the first school", async () => {

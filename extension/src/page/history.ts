@@ -270,7 +270,7 @@ async function fillSlots(fields: FormField[], slots: Slot[], skip: (f: FormField
 
 const CURRENT = /current(ly)?\s*(work|employed|job|role|position)|i\s*(currently\s*)?work\s*here|still\s*work/;
 
-async function fillJob(entry: HTMLElement, fields: FormField[], job: Job): Promise<void> {
+async function fillJob(entry: HTMLElement, fields: FormField[], job: Job, listed = false): Promise<void> {
   const boxes = dateBoxes(entry);
   await fillSlots(
     fields,
@@ -284,7 +284,8 @@ async function fillJob(entry: HTMLElement, fields: FormField[], job: Job): Promi
   );
   const current = fields.find((f) => f.kind === "checkbox" && CURRENT.test(normalize(f.label)));
   const box = current?.elements[0] as HTMLInputElement | undefined;
-  if (job.current && box && !box.checked) {
+  // A listed entry keeps its own answer to "I currently work here": ticking it would hide an end date it shows.
+  if (job.current && box && !box.checked && !listed) {
     press(box);
     if (!box.checked) box.checked = true;
     mark(box.closest("label") ?? box);
@@ -378,7 +379,8 @@ interface ListSpec<T> {
   /** What the anchor field says for an item, to tell apart two items with the same name. */
   titleOf?: (item: T) => string;
   describe: (item: T) => string;
-  fill: (entry: HTMLElement, fields: FormField[], item: T) => Promise<void>;
+  /** ``listed``: the page already had this entry, so only its empty boxes are filled. */
+  fill: (entry: HTMLElement, fields: FormField[], item: T, listed?: boolean) => Promise<void>;
 }
 
 async function fillList<T>(section: HTMLElement, items: T[], spec: ListSpec<T>, prefix: string, report: HistoryReport): Promise<void> {
@@ -390,12 +392,26 @@ async function fillList<T>(section: HTMLElement, items: T[], spec: ListSpec<T>, 
       .join(" ");
   // Each listed entry stands for one item: two roles at one company need two entries.
   const todo = [...items];
+  const listed: { entry: Entry; item: T }[] = [];
   for (const entry of read()) {
     const name = textIn(entry, spec.names);
     const same = todo.filter((item) => sameName(name, spec.nameOf(item)));
     const title = spec.titleOf ? textIn(entry, spec.anchor) : "";
-    const match = same.find((item) => spec.titleOf && sameName(title, spec.titleOf(item))) ?? same[0];
-    if (match) todo.splice(todo.indexOf(match), 1);
+    const byTitle = same.find((item) => spec.titleOf && sameName(title, spec.titleOf(item)));
+    const match = byTitle ?? same[0];
+    if (!match) continue;
+    todo.splice(todo.indexOf(match), 1);
+    // Sure it's this item (its title, or the only one at that name): its empty boxes can be filled.
+    const sameNamed = items.filter((item) => sameName(spec.nameOf(match), spec.nameOf(item)));
+    if (byTitle || !spec.titleOf || sameNamed.length === 1) listed.push({ entry, item: match });
+  }
+  // A listed entry (Workday copies them in from the uploaded resume) keeps what it says; only its empty boxes are filled.
+  for (const { entry, item } of listed) {
+    const answered = () => entry.fields.filter(hasAnswer).length;
+    const before = answered();
+    if (before === entry.fields.length) continue;
+    await spec.fill(entry.el, entry.fields, item, true);
+    if (answered() > before) report.added.push(`${spec.describe(item)}: filled what was empty`);
   }
   for (const item of todo) {
     const entries = read();

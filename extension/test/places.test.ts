@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readJobPlace } from "../src/page/jobPlace";
-import { countryFor } from "../src/page/places";
+import { countryFor, jobCountryFor } from "../src/page/places";
 
 function page(html: string): Document {
   const doc = document.implementation.createHTMLDocument("");
@@ -11,6 +11,35 @@ function page(html: string): Document {
 function ld(data: unknown): string {
   return `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
 }
+
+describe("jobCountryFor", () => {
+  const home = { city: "Toronto", region: "Ontario", country: "Canada" };
+
+  it.each([
+    ["Mississauga, ON", "Canada"],
+    ["Mississauga", "Canada"], // a Canadian city named alone
+    ["North York", "Canada"],
+    ["Toronto", "Canada"],
+    ["Berlin, Germany", "*"],
+    ["Austin, TX", "*"], // a US state, and only Canada is saved
+    ["London", ""], // could be anywhere: left to the user
+    ["Springfield", ""],
+    ["Remote", ""],
+    ["", ""],
+  ])("%s -> %s", (place, expected) => {
+    expect(jobCountryFor(place, ["Canada"], home, "*")).toBe(expected);
+  });
+
+  it("puts a place naming the user's own city or region in their country", () => {
+    expect(jobCountryFor("Kanata Ontario", ["Canada"], home, "*")).toBe("Canada");
+    expect(jobCountryFor("Mississauga", ["Canada"], {}, "*")).toBe("Canada");
+    expect(jobCountryFor("Kanata", ["Canada"], {}, "*")).toBe("");
+  });
+
+  it("leaves a Canadian city alone to the user when Canada isn't one of the saved countries", () => {
+    expect(jobCountryFor("Mississauga", ["United States"], {}, "*")).toBe("");
+  });
+});
 
 describe("countryFor", () => {
   const mine = ["Canada", "United States"];
