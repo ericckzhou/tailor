@@ -266,3 +266,13 @@ tr.is-linked > td { animation: linked-row 2.4s var(--ease-out); }
   .cal-day.is-today .cal-daylong { color: var(--accent); }
   .cal-event { padding: 8px 10px; font-size: 13px; line-height: 18px; }
 }
+
+/* ---------- status hint ---------- */
+
+.status-hint { display: block; max-width: 220px; margin-top: 4px; font-size: 12.5px; line-height: 18px; white-space: normal; }
+.status-hint button.link { font-size: 12.5px; }
+.status-hint-dismiss {
+  min-height: 0; margin-left: 4px; padding: 0 5px; border: 0; background: none; box-shadow: none;
+  color: var(--faint); font-size: 14px; line-height: 18px; vertical-align: baseline;
+}
+.status-hint-dismiss:hover:not(:disabled) { background: var(--hover); color: var(--ink); }

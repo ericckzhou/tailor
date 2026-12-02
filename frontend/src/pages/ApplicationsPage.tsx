@@ -14,6 +14,7 @@ import { type CustomBounds, type DatePreset, inRange, rangeFor } from "./dateFil
 import { formatPay, parseAmount, paysAtLeast } from "./payFilter";
 import { inScoreBand, SCORE_BAND_LABELS, SCORE_BANDS, type ScoreBand } from "./scoreFilter";
 import { DeleteIcon } from "../components/DeleteIcon";
+import { dismiss, isDismissed, loadDismissed, suggestStatus } from "./statusHint";
 import {
   describeWhen,
   EVENT_KIND_LABELS,
@@ -87,6 +88,50 @@ function MilestoneChips({ application, events, today }: MilestoneChipsProps) {
           {EVENT_KIND_LABELS[next.kind]} · {describeWhen(next, today)}
         </span>
       )}
+    </span>
+  );
+}
+
+interface StatusHintProps {
+  application: ApplicationRecord;
+  events: readonly CalendarEvent[];
+  today: string;
+  dismissed: ReadonlySet<string>;
+  saving: boolean;
+  onApply: (status: ApplicationStatus) => void;
+  onDismiss: (status: ApplicationStatus) => void;
+}
+
+/** Offers the status the milestones point to; nothing changes until the user says so. */
+function StatusHint({ application, events, today, dismissed, saving, onApply, onDismiss }: StatusHintProps) {
+  const hint = suggestStatus(events, application.id, application.status);
+  if (!hint || isDismissed(dismissed, application.id, hint.status)) return null;
+  const label = STATUS_LABELS[hint.status];
+  const what = `${application.role} at ${application.company}`;
+  return (
+    <span className="status-hint">
+      <span className="muted">
+        {EVENT_KIND_LABELS[hint.because.kind]} {hint.because.date < today ? "was" : "is"}{" "}
+        {describeWhen(hint.because, today)}.
+      </span>{" "}
+      <button
+        type="button"
+        className="link"
+        disabled={saving}
+        aria-label={`Set ${what} to ${label}`}
+        onClick={() => onApply(hint.status)}
+      >
+        Set to {label}
+      </button>
+      <button
+        type="button"
+        className="status-hint-dismiss"
+        aria-label={`Dismiss the ${label} suggestion for ${what}`}
+        title="Dismiss"
+        onClick={() => onDismiss(hint.status)}
+      >
+        ×
+      </button>
     </span>
   );
 }
@@ -174,6 +219,7 @@ export function ApplicationsPage() {
   const [scoreBand, setScoreBand] = useState<ScoreBand>("any");
   const [minPay, setMinPay] = useState("");
   const [deleted, setDeleted] = useState<Deleted | null>(null);
+  const [dismissedHints, setDismissedHints] = useState(loadDismissed);
   const scrolledToLinked = useRef(false);
   useEffect(() => {
     if (!linked || !list.data || scrolledToLinked.current) return;
@@ -359,6 +405,15 @@ export function ApplicationsPage() {
                         application={a}
                         saving={saving === a.id}
                         onChange={(status) => void changeStatus(a.id, status)}
+                      />
+                      <StatusHint
+                        application={a}
+                        events={events}
+                        today={today}
+                        dismissed={dismissedHints}
+                        saving={saving === a.id}
+                        onApply={(status) => void changeStatus(a.id, status)}
+                        onDismiss={(status) => setDismissedHints(dismiss(dismissedHints, a.id, status))}
                       />
                       {a.tracking_url && (
                         <a className="small-link tracking" href={a.tracking_url} target="_blank" rel="noopener noreferrer">

@@ -98,6 +98,38 @@ describe("ApplicationsPage milestones", () => {
     }
   });
 
+  it("suggests the status a milestone implies without changing it", async () => {
+    const calls = mock({ window: [event({ date: addDays(today, 2), time: null })] });
+    render(<ApplicationsPage />);
+    expect(await screen.findByRole("button", { name: "Set Dev at Acme to Interviewing" })).toBeInTheDocument();
+    expect(screen.getByText(/^Interview is /)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    expect(screen.getByLabelText("Status of Dev at Acme")).toHaveValue("applied");
+  });
+
+  it("applies the suggestion only when asked", async () => {
+    const calls = mock(
+      { window: [event()] },
+      { [`PUT ${BASE}/status`]: (body) => ({ body: { ...record, ...(body as object) } }) },
+    );
+    render(<ApplicationsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Set Dev at Acme to Interviewing" }));
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ status: "interviewing" });
+    await waitFor(() => expect(screen.getByLabelText("Status of Dev at Acme")).toHaveValue("interviewing"));
+    expect(screen.queryByRole("button", { name: /Set Dev at Acme to/ })).not.toBeInTheDocument();
+  });
+
+  it("stays dismissed after a reload", async () => {
+    mock({ window: [event()] });
+    const { unmount } = render(<ApplicationsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Dismiss the Interviewing suggestion for Dev at Acme" }));
+    expect(screen.queryByRole("button", { name: /Set Dev at Acme to/ })).not.toBeInTheDocument();
+    unmount();
+    render(<ApplicationsPage />);
+    expect(await screen.findByText(/^Interview ·/)).toBeInTheDocument(); // milestones loaded
+    expect(screen.queryByRole("button", { name: /Set Dev at Acme to/ })).not.toBeInTheDocument();
+  });
+
   it("links to the tracking page from the row", async () => {
     mock({ application: { ...record, tracking_url: "https://careers.acme.example/me" } });
     render(<ApplicationsPage />);
