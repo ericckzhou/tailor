@@ -46,8 +46,7 @@ describe("ApplicationsPage", () => {
     mockPage({ "GET /api/applications": { body: { applications: [record, untailored] } } });
     render(<ApplicationsPage />);
     expect(await screen.findByRole("link", { name: "Dev" })).toHaveAttribute("href", "https://jobs.example/1");
-    expect(screen.getByText("tailored · 1p")).toBeInTheDocument();
-    expect(screen.getByText("as is")).toBeInTheDocument();
+    expect(screen.queryByText(/tailored|as is/)).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Jane-Doe-Resume.pdf" })).toHaveLength(2);
   });
 

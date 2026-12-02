@@ -452,10 +452,6 @@ export function ApplicationsPage() {
                             {a.pdf_filename}
                           </DownloadButton>
                         )}
-                        <span className={a.tailored ? "tag tag-accent" : "tag"}>
-                          {a.tailored ? "tailored" : "as is"}
-                          {a.pages !== null && ` · ${a.pages}p`}
-                        </span>
                       </span>
                     </td>
                     <td className="actions">
