@@ -77,8 +77,11 @@ def test_server_without_models() -> None:
 def test_http_error_is_reported_without_raising_raw() -> None:
     import io
 
-    err = urllib.error.HTTPError(URL, 404, "nf", {}, io.BytesIO(json.dumps({"error": "model not found"}).encode()))
-    rewriter = LocalRewriter(URL, "x", transport=FakeServer(error=err))
+    def transport(method, url, body, timeout):
+        body_bytes = io.BytesIO(json.dumps({"error": "model not found"}).encode())
+        raise urllib.error.HTTPError(url, 404, "nf", {}, body_bytes)
+
+    rewriter = LocalRewriter(URL, "x", transport=transport)
     with pytest.raises(RewriterError, match="HTTP 404: model not found"):
         rewriter.structured("sys", "user", TOOL)
 
@@ -96,6 +99,8 @@ def test_retries_without_reasoning_effort_when_the_server_rejects_it() -> None:
     calls: list[dict] = []
 
     def transport(method, url, body, timeout):
+        if url.endswith("/api/version"):
+            raise urllib.error.URLError("not Ollama")
         calls.append(body)
         if "reasoning_effort" in body:
             raise urllib.error.HTTPError(url, 400, "bad", {}, io.BytesIO(b'{"error": "unknown field"}'))
@@ -171,3 +176,65 @@ def test_model_choices_and_with_model() -> None:
     assert other.model_choices() == ("llama3.1:8b", "qwen3:14b")
     other.structured("sys", "user", TOOL)
     assert server.calls[-1][2]["model"] == "qwen3:14b"
+
+
+class FakeOllama:
+    """Answers like Ollama: /api/version, and /api/chat with ``done_reason``."""
+
+    def __init__(self, content='{"rewrites": ["A"]}', done_reason="stop", reject_think=False):
+        self.content, self.done_reason, self.reject_think = content, done_reason, reject_think
+        self.calls: list[tuple[str, str, object]] = []
+
+    def __call__(self, method, url, body, timeout):
+        import io
+
+        self.calls.append((method, url, body))
+        if url.endswith("/api/version"):
+            return {"version": "0.40.19"}
+        if url.endswith("/api/chat"):
+            if self.reject_think and "think" in body:
+                raise urllib.error.HTTPError(url, 400, "bad", {}, io.BytesIO(b'{"error": "does not support thinking"}'))
+            return {"message": {"role": "assistant", "content": self.content}, "done_reason": self.done_reason}
+        raise AssertionError(f"unexpected call {url}")
+
+
+def test_ollama_gets_a_context_window_that_fits_the_prompt() -> None:
+    # Ollama's /v1 API ignores the context size and loads models with ~4096 tokens,
+    # which cut Fill missing terms' JSON off mid-way; its native chat takes num_ctx.
+    server = FakeOllama()
+    rewriter = LocalRewriter(URL, "qwen3.5:4b", transport=server)
+    assert rewriter.structured("sys", "u" * 14_000, TOOL) == {"rewrites": ["A"]}
+    method, url, body = server.calls[-1]
+    assert (method, url) == ("POST", "http://127.0.0.1:11434/api/chat")
+    assert body["format"] == TOOL["input_schema"]
+    assert body["think"] is False and body["stream"] is False
+    assert body["options"]["num_ctx"] == 16384
+    rewriter.structured("sys", "user", TOOL)
+    assert [c[1] for c in server.calls].count("http://127.0.0.1:11434/api/version") == 1  # asked once
+
+
+def test_ollama_retries_without_think_for_models_that_reject_it() -> None:
+    server = FakeOllama(reject_think=True)
+    assert LocalRewriter(URL, "llama3.1:8b", transport=server).structured("sys", "user", TOOL) == {"rewrites": ["A"]}
+    assert "think" not in server.calls[-1][2]
+
+
+def test_answer_cut_off_mid_json_names_the_context_window() -> None:
+    server = FakeOllama(content='{"rewrites": ["A", "B', done_reason="length")
+    with pytest.raises(RewriterError, match="context window is full"):
+        LocalRewriter(URL, "x", transport=server).structured("sys", "user", TOOL)
+
+
+def test_cut_off_on_the_openai_api_names_the_context_window_too() -> None:
+    def transport(method, url, body, timeout):
+        return {"choices": [{"finish_reason": "length", "message": {"content": '{"rewrites": ["A'}}]}
+
+    with pytest.raises(RewriterError, match="context window is full"):
+        LocalRewriter(URL, "x", transport=transport).structured("sys", "user", TOOL)
+
+
+@pytest.mark.parametrize(("chars", "size"), [(0, 8192), (12_000, 8192), (13_000, 16384), (200_000, 32768)])
+def test_context_size(chars: int, size: int) -> None:
+    from app.rewrite.local import context_size
+
+    assert context_size(chars) == size

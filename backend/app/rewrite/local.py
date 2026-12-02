@@ -29,6 +29,12 @@ PROBE_TIMEOUT_SECONDS = 2.0
 TIMEOUT_SECONDS = 600.0  # local models on a laptop can be slow
 UNRESOLVED_LABEL = "local model"
 _MAX_ERROR_CHARS = 300
+# Ollama context sizing: a cautious token estimate for the prompt, room for the
+# longest structured answer (a dozen missing terms with tweaks), and bounds.
+_CHARS_PER_TOKEN = 3
+_ANSWER_TOKENS = 4096
+_MIN_CONTEXT = 8192
+_MAX_CONTEXT = 32768
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _FENCE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 
@@ -98,14 +104,15 @@ class LocalRewriter:
         self._configured_model = model
         self._discovered_model: str | None = None
         self._listed: tuple[str, ...] = ()  # chat models the server listed at the last probe
+        self._ollama: str | None = None  # Ollama API root, "" when not Ollama, None until asked
         self._transport = transport
 
     @property
     def model(self) -> str:
         return self._configured_model or self._discovered_model or UNRESOLVED_LABEL
 
-    def _call(self, method: str, path: str, body: Any, timeout: float) -> Any:
-        url = f"{self.base_url}{path}"
+    def _call(self, method: str, path: str, body: Any, timeout: float, *, absolute: bool = False) -> Any:
+        url = path if absolute else f"{self.base_url}{path}"
         try:
             return self._transport(method, url, body, timeout)
         except urllib.error.HTTPError as exc:
@@ -137,6 +144,7 @@ class LocalRewriter:
     def with_model(self, model: str) -> LocalRewriter:
         other = LocalRewriter(self.base_url, model, transport=self._transport)
         other._listed = self._listed
+        other._ollama = self._ollama
         return other
 
     def _require_model(self) -> str:
@@ -153,6 +161,18 @@ class LocalRewriter:
     def propose(self, request: RewriteRequest) -> tuple[str, ...]:
         return parse_rewrites(self.structured(system_prompt(request), user_prompt(request), TOOL), request.count)
 
+    def _ollama_root(self) -> str | None:
+        """Ollama's own API root when the server is Ollama (asked once), else None."""
+        if self._ollama is None:
+            root = self.base_url.removesuffix("/v1")
+            try:
+                version = self._call("GET", f"{root}/api/version", None, PROBE_TIMEOUT_SECONDS, absolute=True)
+            except RewriterError:
+                version = None
+            found = isinstance(version, dict) and isinstance(version.get("version"), str)
+            self._ollama = root if found else ""
+        return self._ollama or None
+
     def structured(self, system: str, user: str, tool: dict[str, Any]) -> Any:
         model = self._require_model()
         schema = tool["input_schema"]
@@ -160,6 +180,9 @@ class LocalRewriter:
             f"{system}\n\nAnswer with only a JSON object (no prose, no code fences) matching this JSON schema:\n"
             f"{json.dumps(schema, separators=(',', ':'))}"
         )
+        root = self._ollama_root()
+        if root is not None:
+            return self._ollama_structured(root, model, instructions, user, schema)
         body = {
             "model": model,
             "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": user}],
@@ -183,9 +206,55 @@ class LocalRewriter:
             content = choice["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             raise RewriterError("the local model server returned an unexpected response") from exc
-        if not (isinstance(content, str) and content.strip()) and choice.get("finish_reason") == "length":
+        return _answer_json(content, cut_off=choice.get("finish_reason") == "length")
+
+    def _ollama_structured(self, root: str, model: str, instructions: str, user: str, schema: Any) -> Any:
+        """Ollama's native chat, which (unlike its /v1 API) takes a context size per request.
+
+        Ollama loads models with a small default window (often 4096 tokens), which a
+        long prompt fills before the answer is done, cutting the JSON off mid-way.
+        """
+        body: dict[str, Any] = {
+            "model": model,
+            "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": user}],
+            "format": schema,
+            "stream": False,
+            "think": False,  # see the reasoning_effort note above
+            "options": {"temperature": 0.4, "num_ctx": context_size(len(instructions) + len(user))},
+        }
+        path = f"{root}/api/chat"
+        try:
+            answer = self._call("POST", path, body, TIMEOUT_SECONDS, absolute=True)
+        except RewriterError as exc:
+            if "HTTP 400" not in str(exc):
+                raise
+            body = {k: v for k, v in body.items() if k != "think"}  # a model that can't think rejects the field
+            answer = self._call("POST", path, body, TIMEOUT_SECONDS, absolute=True)
+        message = answer.get("message") if isinstance(answer, dict) else None
+        if not isinstance(message, dict):
+            raise RewriterError("the local model server returned an unexpected response")
+        return _answer_json(message.get("content"), cut_off=answer.get("done_reason") == "length")
+
+
+def context_size(prompt_chars: int) -> int:
+    """A context window (tokens) that fits the prompt plus a full answer, as a power of two
+    so that similar requests share one loaded model instead of reloading it."""
+    needed = prompt_chars // _CHARS_PER_TOKEN + _ANSWER_TOKENS
+    size = _MIN_CONTEXT
+    while size < needed and size < _MAX_CONTEXT:
+        size *= 2
+    return size
+
+
+def _answer_json(content: Any, *, cut_off: bool) -> Any:
+    if cut_off:
+        if not (isinstance(content, str) and content.strip()):
             raise RewriterError(
                 "the local model ran out of room before answering (it may have spent it all thinking); "
                 "try another model or give it a larger context window"
             )
-        return parse_json_content(content)
+        raise RewriterError(
+            "the local model's answer was cut off because its context window is full; "
+            "give the model a larger context window (e.g. OLLAMA_CONTEXT_LENGTH=16384) or use a shorter posting"
+        )
+    return parse_json_content(content)
