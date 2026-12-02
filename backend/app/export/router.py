@@ -21,6 +21,8 @@ from app.export.events import ApplicationEvents, EventBody, EventNotFound
 from app.export.matching import find_earlier
 from app.export.fit import FitResult, tailor_to_fit
 from app.latex.compile import CompileError, Compiler
+from app.letter.check import check_letter, letter_ok, letter_problems
+from app.letter.model import CoverLetter
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
 from app.preferences.router import apply_auto_reject
@@ -49,6 +51,8 @@ class CreateApplicationBody(ApplicationRequest):
     wordings: WordingChoices = {}
     terms: AddedTerms = {}
     arrangement: Arrangement = Arrangement()
+    # Sent along with the resume; every paragraph must pass its fact-check.
+    cover_letter: CoverLetter | None = None
 
     @model_validator(mode="after")
     def _options_need_posting(self) -> "CreateApplicationBody":
@@ -58,6 +62,8 @@ class CreateApplicationBody(ApplicationRequest):
         )
         if tailoring and self.posting is None:
             raise ValueError("options, fit_one_page, rewordings, skills, wordings, terms and arrangement only apply when a posting is given")
+        if self.cover_letter is not None and self.posting is None:
+            raise ValueError("a cover letter is only saved with a posting")
         return self
 
     @model_validator(mode="after")
@@ -143,6 +149,14 @@ def profile_pdf(request: Request) -> Response:
 def create_application(body: CreateApplicationBody, request: Request) -> dict:
     resume = _profile(request)
     compiler = _compiler(request)
+    if body.cover_letter is not None:
+        checks = check_letter(
+            body.cover_letter, resume, default_lexicon(),
+            terms=body.terms, skills=body.skills, company=body.company, role=body.role,
+        )  # fmt: skip
+        if not letter_ok(checks):
+            problems = "; ".join(letter_problems(checks))
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"the cover letter says more than your profile backs up: {problems}")
     coverage: float | None = None
     report: dict | None = None
     edits: dict = {}
@@ -176,7 +190,7 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
             edits = {kind: edit for kind, edit in made.items() if edit}
         record = _archive(request).create(
             resume, body, compiler, tailored=body.posting is not None, coverage=coverage,
-            posting=body.posting, report=report, edits=edits, pay=body.pay(),
+            posting=body.posting, report=report, edits=edits, pay=body.pay(), letter=body.cover_letter,
         )  # fmt: skip
     except CompileError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
@@ -241,6 +255,17 @@ def application_pdf(application_id: str, request: Request) -> FileResponse:
         filename = archive.get(application_id).pdf_filename  # the name a company sees, not the file's own
     except ApplicationNotFound as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such application") from exc
+    return FileResponse(path, media_type="application/pdf", headers=_attachment(filename))
+
+
+@router.get("/api/applications/{application_id}/cover-letter.pdf")
+def application_letter_pdf(application_id: str, request: Request) -> FileResponse:
+    archive = _archive(request)
+    try:
+        path = archive.letter_path(application_id)
+        filename = archive.get(application_id).letter_filename or "Cover-Letter.pdf"
+    except ApplicationNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no cover letter for that application") from exc
     return FileResponse(path, media_type="application/pdf", headers=_attachment(filename))
 
 

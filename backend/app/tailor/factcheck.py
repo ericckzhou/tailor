@@ -16,9 +16,9 @@ from app.lexicon import Lexicon
 from app.models.resume import Bullet, MetricClaim, ScopeClaim, ScopeLevel, TechClaim
 from app.profile.markup import markup_to_plain
 
-__all__ = ["Violation", "check_wording", "claimed_scope"]
+__all__ = ["SCOPE_RANK", "Violation", "check_claims", "check_wording", "claimed_scope"]
 
-_SCOPE_RANK: dict[ScopeLevel, int] = {"contributed": 0, "built": 1, "owned": 2, "led": 3}
+SCOPE_RANK: dict[ScopeLevel, int] = {"contributed": 0, "built": 1, "owned": 2, "led": 3}
 
 
 @dataclass(frozen=True)
@@ -30,7 +30,7 @@ class Violation:
 
 def claimed_scope(bullet: Bullet) -> ScopeLevel:
     levels = [c.level for c in bullet.claims if isinstance(c, ScopeClaim)]
-    return max(levels, key=_SCOPE_RANK.__getitem__) if levels else "built"
+    return max(levels, key=SCOPE_RANK.__getitem__) if levels else "built"
 
 
 def check_wording(
@@ -46,20 +46,36 @@ def check_wording(
     tech = {v for c in bullet.claims if isinstance(c, TechClaim) for v in c.values}
     for term in extra_tech:
         tech |= {term, *lexicon.parts(term)}
+    return check_claims(plain, lexicon, metrics=metrics, tech=tech, scope=claimed_scope(bullet), stated=infer_scope(plain))
 
+
+def check_claims(
+    plain: str,
+    lexicon: Lexicon,
+    *,
+    metrics: Collection[str],
+    tech: Collection[str],
+    scope: ScopeLevel,
+    stated: ScopeLevel,
+    subject: str = "this bullet",
+) -> tuple[Violation, ...]:
+    """Every number, technology and level of ownership in ``plain`` beyond what is allowed.
+
+    ``stated`` is the ownership ``plain`` implies, ``scope`` the most it may imply; ``subject``
+    names what backs ``plain`` in the messages.
+    """
     violations = [
-        Violation("metric", value, f"states {value!r}, which is not a recorded number for this bullet")
+        Violation("metric", value, f"states {value!r}, which is not a recorded number for {subject}")
         for value in dict.fromkeys(extract_metrics(plain))
         if value not in metrics
     ]
     violations += [
-        Violation("tech", term, f"mentions {term}, which this bullet does not claim")
+        Violation("tech", term, f"mentions {term}, which {subject} does not claim")
         for term in lexicon.find(plain)
         if term not in tech
     ]
-    claimed, stated = claimed_scope(bullet), infer_scope(plain)
-    if _SCOPE_RANK[stated] > _SCOPE_RANK[claimed]:
+    if SCOPE_RANK[stated] > SCOPE_RANK[scope]:
         violations.append(
-            Violation("scope", stated, f"implies the work was {stated}, but it is recorded as {claimed}")
+            Violation("scope", stated, f"implies the work was {stated}, but it is recorded as {scope}")
         )
     return tuple(violations)

@@ -78,7 +78,7 @@ def test_event_body_keeps_multiline_notes() -> None:
 def test_schema_has_events_and_tracking_url(home: Path, archive: ApplicationArchive, resume: Resume) -> None:
     create(archive, resume)
     with sqlite3.connect(home / "tailor.db") as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 3
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION >= 3
         columns = {row[1] for row in conn.execute("PRAGMA table_info(applications)")}
         assert "tracking_url" in columns
         assert conn.execute("SELECT count(*) FROM application_events").fetchone()[0] == 0

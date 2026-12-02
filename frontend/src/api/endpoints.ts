@@ -12,6 +12,7 @@ import type {
   BulletResult,
   BulletsResponse,
   CheckResult,
+  CoverLetter,
   EarlierApplication,
   ExperienceHeading,
   FetchedPosting,
@@ -20,9 +21,11 @@ import type {
   ImportDraft,
   ImportExtract,
   ImportPreview,
+  LetterDraft,
   NewApplication,
   NewExperience,
   NewProject,
+  ParagraphCheck,
   PdfPreview,
   Preferences,
   ProjectHeading,
@@ -208,6 +211,23 @@ export const api = {
   createApplication: ({ rewordings, skills, wordings, terms, arrangement, ...application }: NewApplication) =>
     postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills, wordings, terms, arrangement })),
 
+  /** A cover letter for the page tailored with ``edits``; the AI reads the posting, so only call this once the user agreed. */
+  draftLetter: (
+    posting: string,
+    options: TailorOptions,
+    edits: ResumeEdits,
+    job: { company: string; role: string; instruction: string },
+  ) => postJson<LetterDraft>("/api/letter/draft", withEdits({ posting, options, ...job, send_posting: true }, edits)),
+  checkLetter: (letter: CoverLetter, job: { company: string; role: string }, edits: Partial<ResumeEdits> = {}) =>
+    postJson<{ checks: ParagraphCheck[] }>("/api/letter/check", {
+      letter,
+      ...job,
+      terms: edits.terms ?? {},
+      skills: edits.skills ?? {},
+    }),
+  letterPdf: async (letter: CoverLetter, company: string, date: string): Promise<Blob> =>
+    (await postForResponse("/api/letter/pdf", { letter, company, date })).blob(),
+
   preferences: () => getJson<Preferences>("/api/preferences"),
   savePreferences: (preferences: Preferences) => putJson<Preferences>("/api/preferences", preferences),
 };
@@ -215,4 +235,5 @@ export const api = {
 export const links = {
   profilePdf: "/api/profile/resume.pdf",
   applicationPdf: (id: string) => `/api/applications/${encodeURIComponent(id)}/resume.pdf`,
+  applicationLetterPdf: (id: string) => `/api/applications/${encodeURIComponent(id)}/cover-letter.pdf`,
 };

@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type InputHTMLAttributes } from "react";
 import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
-import type { ApplicationRecord, ResumeEdits, TailorOptions } from "../api/types";
+import type { ApplicationRecord, CoverLetter, ResumeEdits, TailorOptions } from "../api/types";
 import { DownloadButton } from "./DownloadButton";
 import { ErrorNotice } from "./Notice";
 
@@ -29,6 +29,10 @@ interface Props {
   onJobUrlChange: (value: string) => void;
   /** True when company, role or pay were filled in from the posting, not typed. */
   guessed?: boolean;
+  /** Sent with the resume, when the user wrote one. */
+  coverLetter?: CoverLetter | null;
+  /** Why the cover letter can't be saved yet; saving waits until it's fixed or left out. */
+  letterProblem?: string | null;
   onCreated?: (record: ApplicationRecord) => void;
 }
 
@@ -55,7 +59,7 @@ function Field({ label, area, value, onChange, optional, ...input }: FieldProps)
 /** Archive this tailored resume as an application and offer the PDF to send. */
 export function ExportForm(props: Props) {
   const { posting, options, fitOnePage, edits, company, role, onCompanyChange, onRoleChange, pay, onPayChange, jobUrl, onJobUrlChange } = props;
-  const { guessed, onCreated } = props;
+  const { guessed, coverLetter, letterProblem, onCreated } = props;
   const [date, setDate] = useState(today());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +84,7 @@ export function ExportForm(props: Props) {
         wordings: edits?.wordings,
         terms: edits?.terms,
         arrangement: edits?.arrangement,
+        ...(coverLetter ? { cover_letter: coverLetter } : {}),
       });
       setRecord(created);
       onCreated?.(created);
@@ -92,7 +97,7 @@ export function ExportForm(props: Props) {
 
   return (
     <form className="card" onSubmit={submit}>
-      <h3>Save application and export PDF</h3>
+      <h3>Save application and export {coverLetter ? "PDFs" : "PDF"}</h3>
       {guessed && <p className="hint">Some fields were filled in from the posting. Check them before saving.</p>}
       <div className="export-fields">
         <Field label="Company" area="company" value={company} onChange={onCompanyChange} required maxLength={200} />
@@ -110,10 +115,11 @@ export function ExportForm(props: Props) {
         <Field label="Job link" area="link" optional type="url" value={jobUrl} onChange={onJobUrlChange} placeholder="https://…" />
       </div>
       <div className="row">
-        <button type="submit" className="primary" disabled={busy || !company.trim() || !role.trim()}>
+        <button type="submit" className="primary" disabled={busy || !company.trim() || !role.trim() || Boolean(letterProblem)}>
           {busy ? "Exporting…" : "Save and export"}
         </button>
       </div>
+      {letterProblem && <p className="notice notice-warn">{letterProblem}</p>}
       <ErrorNotice error={error} />
       {record && (
         <p className="notice notice-info">
@@ -122,6 +128,14 @@ export function ExportForm(props: Props) {
           <DownloadButton className="link" path={links.applicationPdf(record.id)} filename={record.pdf_filename}>
             Download {record.pdf_filename}
           </DownloadButton>
+          {record.letter_filename && (
+            <>
+              {" · "}
+              <DownloadButton className="link" path={links.applicationLetterPdf(record.id)} filename={record.letter_filename}>
+                Download {record.letter_filename}
+              </DownloadButton>
+            </>
+          )}
         </p>
       )}
     </form>

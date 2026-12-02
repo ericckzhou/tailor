@@ -63,6 +63,20 @@ describe("tailor draft", () => {
     expect(parseDraft({ ...draft, jobUrl: "https://jobs.example/1" })).toEqual({ ...draft, jobUrl: "https://jobs.example/1" });
   });
 
+  it("keeps the cover letter, with edited paragraphs not yet checked", () => {
+    const letter = {
+      model: "claude-x",
+      include: true,
+      letter: { greeting: "Dear team,", paragraphs: [{ text: "Hi.", evidence: ["b.acme.1"] }, { text: "Bye.", evidence: [] }], closing: "Best," },
+      checks: [{ ok: true, violations: [], unknown_evidence: [] }, null],
+    };
+    saveDraft({ ...draft, letter });
+    expect(loadDraft()?.letter).toEqual(letter);
+    expect(parseDraft({ ...draft, letter: null })).toEqual({ ...draft, letter: null });
+    expect(parseDraft({ ...draft, letter: { ...letter, letter: { greeting: "Hi" } } })).toBeNull();
+    expect(parseDraft({ ...draft, letter: { ...letter, checks: [{ ok: "yes" }] } })).toBeNull();
+  });
+
   it("loads drafts saved before pay was kept", () => {
     const { pay: _pay, ...older } = draft;
     expect(parseDraft(older)).toEqual(older);

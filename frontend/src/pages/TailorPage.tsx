@@ -17,6 +17,7 @@ import type {
 } from "../api/types";
 import { useAiName } from "../components/aiContext";
 import { AlreadyApplied } from "../components/AlreadyApplied";
+import { CoverLetterCard, letterProblem, type LetterState } from "../components/CoverLetterCard";
 import { NO_ARRANGEMENT } from "../components/arrange";
 import { ExportForm } from "../components/ExportForm";
 import { MissingTerms } from "../components/MissingTerms";
@@ -147,6 +148,8 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   const [postingOpen, setPostingOpen] = useState(!draft?.tailored);
   // Link to the posting, kept as the application's job link; and the posting last read from a link.
   const [jobUrl, setJobUrl] = useState(draft?.jobUrl ?? "");
+  // The cover letter written for this job, if any; kept so a reload doesn't ask the AI again.
+  const [letter, setLetter] = useState<LetterState | null>(draft?.letter ?? null);
   const fetched = useRef<FetchedPosting | null>(null);
 
   useEffect(() => {
@@ -169,9 +172,10 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
       places,
       arrangement,
       jobUrl,
+      letter,
     };
     saveDraft(saved);
-  }, [posting, maxBullets, maxProjects, fitOnePage, company, role, pay, tailored, gaps, ticked, baseSkills, bulletEdits, skillEdits, wordings, skillLabels, places, arrangement, jobUrl]);
+  }, [posting, maxBullets, maxProjects, fitOnePage, company, role, pay, tailored, gaps, ticked, baseSkills, bulletEdits, skillEdits, wordings, skillLabels, places, arrangement, jobUrl, letter]);
   // Results from a run that was superseded (posting edited, Tailor clicked again) are dropped.
   const run = useRef(0);
   // The rebuild waiting for the user to stop moving things.
@@ -366,6 +370,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setSkillLabels({});
     setPlaces({});
     setArrangement(NO_ARRANGEMENT);
+    setLetter(null);
     setTailored(false);
     setApplied(NO_EDITS);
     setBusy(null);
@@ -456,6 +461,20 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 jobUrl={jobUrl}
                 onJobUrlChange={setJobUrl}
                 guessed={guessed}
+                coverLetter={letter?.include ? letter.letter : null}
+                letterProblem={letterProblem(letter)}
+              />
+              <CoverLetterCard
+                posting={posting}
+                options={pdf?.preview.options ?? options}
+                edits={applied}
+                company={company.value}
+                role={role.value}
+                aiAvailable={aiAvailable}
+                busy={busy !== null}
+                where={bulletPlaces(preview)}
+                state={letter}
+                onChange={setLetter}
               />
               {score && (
                 <TailorReportView

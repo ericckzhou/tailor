@@ -453,6 +453,13 @@ export function ApplicationsPage() {
                           </DownloadButton>
                         )}
                       </span>
+                      {a.letter_filename && (
+                        <span className="file">
+                          <DownloadButton className="link" path={links.applicationLetterPdf(a.id)} filename={a.letter_filename}>
+                            {a.letter_filename}
+                          </DownloadButton>
+                        </span>
+                      )}
                     </td>
                     <td className="actions">
                       <span className="row row-actions">

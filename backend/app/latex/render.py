@@ -29,7 +29,7 @@ from app.models.resume import (
 )
 from app.profile.markup import markup_to_tex
 
-__all__ = ["PREAMBLE", "PdfMetadata", "render_resume", "RenderError"]
+__all__ = ["PREAMBLE", "PdfMetadata", "document_preamble", "render_header", "render_resume", "RenderError"]
 
 PREAMBLE = (Path(__file__).parent / "templates" / "preamble.tex").read_text(encoding="utf-8")
 _BEGIN_DOCUMENT = "\\begin{document}"
@@ -250,3 +250,13 @@ def render_resume(resume: Resume, *, pdf_meta: PdfMetadata | None = None) -> str
         chunks.append("\n".join(_section_body(resume, key)) + "\n")
     chunks.append("\n\\end{document}\n")
     return "".join(chunks)
+
+
+def document_preamble(meta: PdfMetadata) -> str:
+    """The resume's preamble with PDF title/author, ending at ``\begin{document}``; for documents styled like it."""
+    return _preamble(meta)
+
+
+def render_header(header: Header) -> str:
+    """The resume's centred name and contact line."""
+    return _header(header)

@@ -5,6 +5,7 @@ Details live in one row per application in ``<home>/tailor.db`` (see
 the application as is::
 
     <home>/applications/<date>_<company>_<role>[-N].pdf
+    <home>/applications/<date>_<company>_<role>[-N].letter.pdf   (the cover letter, if one was sent)
 
 The file name is the application's id (its path is derived from the id, never
 stored), so saved PDFs are told apart at a glance. Downloads are still named
@@ -39,6 +40,8 @@ from app.export.pages import page_count
 from app.export.store import COLUMNS, DB_FILE, connect, transaction
 from app.latex.compile import Compiler
 from app.latex.render import PdfMetadata, render_resume
+from app.letter.model import CoverLetter
+from app.letter.render import letter_document
 from app.models.resume import Resume
 from app.profile.store import _yaml, profile_version
 from app.tailor.compensation import Compensation
@@ -124,6 +127,8 @@ class ApplicationRecord(BaseModel):
     salary_currency: str | None = None
     salary_period: Literal["year", "month", "hour"] | None = None
     tracking_url: str | None = None  # where the user checks on the application, e.g. a candidate portal
+    # The name the cover letter downloads as; None when no letter was sent with the application.
+    letter_filename: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]+\.pdf$")] | None = None
     pdf_missing: bool = False  # the PDF is no longer at applications/<id>.pdf
 
 
@@ -137,6 +142,7 @@ class ApplicationDetails(BaseModel):
     edits: dict[str, Any] = {}
     tex: str | None = None
     resume_yml: str | None = None
+    cover_letter: dict[str, Any] | None = None
 
 
 class ApplicationNotFound(LookupError):
@@ -201,6 +207,11 @@ def _pay_fields(pay: Compensation | None) -> dict[str, Any]:
     }
 
 
+def _letter_name(trash_name: str) -> str:
+    """The trashed cover letter that goes with the trashed resume ``trash_name``."""
+    return trash_name.removesuffix(".pdf") + ".letter.pdf"
+
+
 def write_file(path: Path, data: bytes) -> None:
     with open(path, "wb") as handle:
         handle.write(data)
@@ -243,10 +254,18 @@ class ApplicationArchive:
         report: dict[str, Any] | None = None,
         edits: dict[str, Any] | None = None,
         pay: Compensation | None = None,
+        letter: CoverLetter | None = None,
     ) -> ApplicationRecord:
-        """Compile ``resume`` and archive it. Raises whatever ``compiler`` raises, writing nothing."""
+        """Compile ``resume`` (and ``letter``, signed from its header) and archive them.
+
+        Raises whatever ``compiler`` raises, writing nothing.
+        """
         doc = export_document(resume)
         pdf = compiler(doc.tex)
+        letter_doc = (
+            letter_document(resume.header, letter, company=request.company, on=request.on) if letter is not None else None
+        )
+        letter_pdf = compiler(letter_doc.tex) if letter_doc is not None else None
         record = ApplicationRecord(
             company=request.company,
             role=request.role,
@@ -260,6 +279,7 @@ class ApplicationArchive:
             pages=_pages_or_none(pdf),
             tailored=tailored,
             coverage=coverage,
+            letter_filename=letter_doc.filename if letter_doc is not None else None,
             **_pay_fields(pay),
         )
         row = {
@@ -270,34 +290,49 @@ class ApplicationArchive:
             "edits": _json_or_none(edits or None),
             "tex": doc.tex,
             "resume_yml": _yaml_text(resume),
+            "cover_letter": _json_or_none(letter.model_dump(mode="json") if letter is not None else None),
         }
 
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
-            handle, name = tempfile.mkstemp(dir=self.root, prefix=".tmp-", suffix=".pdf")
-            os.close(handle)
-            staging = Path(name)
-            target: Path | None = None
+            # (staged file, its bytes, where it goes): the resume, then the letter if any.
+            files = [(self._staging(), pdf, self.pdf_file)]
+            if letter_pdf is not None:
+                files.append((self._staging(), letter_pdf, self.letter_file))
+            placed: list[Path] = []
             try:
-                write_file(staging, pdf)
+                for staging, data, _ in files:
+                    write_file(staging, data)
                 with connect(self.db_path) as conn, transaction(conn):
                     application_id = self._free_id(conn, application_dir_name(request.on, request.company, request.role))
                     insert_row(conn, {**row, "id": application_id})
-                    os.replace(staging, self.pdf_file(application_id))
-                    target = self.pdf_file(application_id)  # only the commit is left; if it fails, the PDF goes too
+                    for staging, _, where in files:
+                        os.replace(staging, where(application_id))
+                        placed.append(where(application_id))  # only the commit is left; if it fails, these go too
             except BaseException:
-                (target or staging).unlink(missing_ok=True)
+                for path in [*placed, *(staging for staging, _, _ in files)]:
+                    path.unlink(missing_ok=True)
                 raise
         return record.model_copy(update={"id": application_id})
+
+    def _staging(self) -> Path:
+        handle, name = tempfile.mkstemp(dir=self.root, prefix=".tmp-", suffix=".pdf")
+        os.close(handle)
+        return Path(name)
 
     def pdf_file(self, application_id: str) -> Path:
         """Where an application's PDF is kept: ``applications/<id>.pdf``."""
         return self.root / f"{application_id}.pdf"
 
+    def letter_file(self, application_id: str) -> Path:
+        """Where an application's cover letter PDF is kept: ``applications/<id>.letter.pdf``."""
+        return self.root / f"{application_id}.letter.pdf"
+
     def _free_id(self, conn: sqlite3.Connection, base: str) -> str:
         candidate, n = base, 1
         while (
             self.pdf_file(candidate).exists()
+            or self.letter_file(candidate).exists()
             or (self.root / candidate).exists()  # a folder from the older layout
             or self._live_row(conn, candidate) is not None
         ):
@@ -353,14 +388,13 @@ class ApplicationArchive:
         with self._lock, connect(self.db_path) as conn, transaction(conn):
             if self._live_row(conn, self._checked(application_id)) is None:
                 raise ApplicationNotFound(application_id)
-            pdf = self.pdf_file(application_id)
-            trash_name = None
-            if pdf.is_file():
-                trash = self.root / TRASH_DIR
+            pdf, letter = self.pdf_file(application_id), self.letter_file(application_id)
+            trash, trash_name = self.root / TRASH_DIR, None
+            if pdf.is_file() or letter.is_file():
                 trash.mkdir(exist_ok=True)
                 stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                 trash_name, n = f"{application_id}_{stamp}.pdf", 1
-                while (trash / trash_name).exists():
+                while (trash / trash_name).exists() or (trash / _letter_name(trash_name)).exists():
                     n += 1
                     trash_name = f"{application_id}_{stamp}-{n}.pdf"
             conn.execute(
@@ -368,7 +402,10 @@ class ApplicationArchive:
                 (_now(), trash_name, application_id),
             )
             if trash_name is not None:
-                os.replace(pdf, self.root / TRASH_DIR / trash_name)
+                if pdf.is_file():
+                    os.replace(pdf, trash / trash_name)
+                if letter.is_file():
+                    os.replace(letter, trash / _letter_name(trash_name))
 
     def restore(self, application_id: str) -> ApplicationRecord:
         """Put the most recently removed application with this id back on the list.
@@ -389,10 +426,16 @@ class ApplicationArchive:
                 "UPDATE applications SET id = ?, removed_at = NULL, trash_name = NULL WHERE pk = ?",
                 (restored_id, row["pk"]),
             )
-            trashed = self.root / TRASH_DIR / row["trash_name"] if row["trash_name"] else None
-            if trashed is not None and trashed.is_file():
-                self.root.mkdir(parents=True, exist_ok=True)
-                os.replace(trashed, self.pdf_file(restored_id))
+            if row["trash_name"]:
+                trash = self.root / TRASH_DIR
+                moves = (
+                    (trash / row["trash_name"], self.pdf_file(restored_id)),
+                    (trash / _letter_name(row["trash_name"]), self.letter_file(restored_id)),
+                )
+                for trashed, target in moves:
+                    if trashed.is_file():
+                        self.root.mkdir(parents=True, exist_ok=True)
+                        os.replace(trashed, target)
         return self.get(restored_id)
 
     # -- reading ---------------------------------------------------------------
@@ -417,12 +460,21 @@ class ApplicationArchive:
             edits=_load_json(row["edits"]) or {},
             tex=row["tex"],
             resume_yml=row["resume_yml"],
+            cover_letter=_load_json(row["cover_letter"]),
         )
 
     def pdf_path(self, application_id: str) -> Path:
         record = self.get(application_id)
         path = self.pdf_file(record.id)
         if not path.is_file():
+            raise ApplicationNotFound(application_id)
+        return path
+
+    def letter_path(self, application_id: str) -> Path:
+        """The cover letter PDF; ApplicationNotFound when none was sent or the file is gone."""
+        record = self.get(application_id)
+        path = self.letter_file(record.id)
+        if record.letter_filename is None or not path.is_file():
             raise ApplicationNotFound(application_id)
         return path
 

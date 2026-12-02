@@ -430,6 +430,8 @@ export interface ApplicationRecord {
   salary_period: PayPeriod | null;
   /** Where the user checks on the application, e.g. a candidate portal; http(s) only. */
   tracking_url: string | null;
+  /** The name the cover letter downloads as; null when none was sent with the application. */
+  letter_filename: string | null;
 }
 
 export const EVENT_KINDS = ["assessment", "interview", "offer_deadline", "follow_up", "other"] as const;
@@ -478,6 +480,33 @@ export interface NewApplication {
   wordings?: WordingChoices;
   terms?: AddedTerms;
   arrangement?: Arrangement;
+  /** Sent with the resume; the server refuses it unless every paragraph passes its fact-check. */
+  cover_letter?: CoverLetter | null;
+}
+
+/** One paragraph of a cover letter, with the ids of the bullets, projects or education it draws on. */
+export interface LetterParagraph {
+  text: string;
+  evidence: string[];
+}
+
+export interface CoverLetter {
+  greeting: string;
+  paragraphs: LetterParagraph[];
+  closing: string;
+}
+
+/** A paragraph's fact-check: what it says beyond the experience it cites, and citations not in the profile. */
+export interface ParagraphCheck {
+  ok: boolean;
+  violations: Violation[];
+  unknown_evidence: string[];
+}
+
+export interface LetterDraft {
+  model: string;
+  letter: CoverLetter;
+  checks: ParagraphCheck[];
 }
 
 export interface Preferences {

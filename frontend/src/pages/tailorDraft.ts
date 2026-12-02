@@ -4,6 +4,7 @@
  * Storage can be blocked or hold anything, so every read is checked and anything odd is ignored.
  */
 import type { Arrangement, GapsResponse, Rewordings, SkillEdits, WordingChoices } from "../api/types";
+import type { LetterState } from "../components/CoverLetterCard";
 
 export const DRAFT_KEY = "tailor.draft.v1";
 
@@ -36,6 +37,8 @@ export interface TailorDraft {
   arrangement?: Arrangement;
   /** Link to the posting, kept as the application's job link; missing from drafts saved before it existed. */
   jobUrl?: string;
+  /** The cover letter written for this job; missing from drafts saved before it existed. */
+  letter?: LetterState | null;
 }
 
 type Check = (value: unknown) => boolean;
@@ -71,6 +74,22 @@ const isFill: Check = (value) =>
   value.bullets.every(isTweak);
 const isArrangement: Check = (value) =>
   isObject(value) && isStrings(value.projects) && recordOf(isStrings)(value.bullets) && isStrings(value.hidden) && isStrings(value.kept);
+const isParagraph: Check = (value) => isObject(value) && isString(value.text) && isStrings(value.evidence);
+const isParagraphCheck: Check = (value) =>
+  value === null ||
+  (isObject(value) && isBoolean(value.ok) && Array.isArray(value.violations) && isStrings(value.unknown_evidence));
+const isLetter: Check = (value) =>
+  value === null ||
+  (isObject(value) &&
+    isString(value.model) &&
+    isBoolean(value.include) &&
+    isObject(value.letter) &&
+    isString(value.letter.greeting) &&
+    isString(value.letter.closing) &&
+    Array.isArray(value.letter.paragraphs) &&
+    value.letter.paragraphs.every(isParagraph) &&
+    Array.isArray(value.checks) &&
+    value.checks.every(isParagraphCheck));
 const isGaps: Check = (value) =>
   value === null || (isObject(value) && isString(value.model) && Array.isArray(value.terms) && value.terms.every(isFill));
 
@@ -93,6 +112,7 @@ const FIELDS: Record<keyof TailorDraft, Check> = {
   places: recordOf(isString),
   arrangement: optional(isArrangement),
   jobUrl: optional(isString),
+  letter: optional(isLetter),
 };
 
 export function parseDraft(value: unknown): TailorDraft | null {

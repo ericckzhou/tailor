@@ -50,6 +50,14 @@ describe("ApplicationsPage", () => {
     expect(screen.getAllByRole("button", { name: "Jane-Doe-Resume.pdf" })).toHaveLength(2);
   });
 
+  it("offers the cover letter sent with an application", async () => {
+    const withLetter = { ...record, letter_filename: "Jane-Doe-Cover-Letter.pdf" };
+    mockPage({ "GET /api/applications": { body: { applications: [withLetter, { ...record, id: "y", letter_filename: null }] } } });
+    render(<ApplicationsPage />);
+    expect(await screen.findAllByRole("button", { name: "Jane-Doe-Resume.pdf" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Jane-Doe-Cover-Letter.pdf" })).toHaveLength(1);
+  });
+
   it("says when an application's PDF is missing instead of offering a download", async () => {
     mockPage({ "GET /api/applications": { body: { applications: [{ ...record, pdf_missing: true }] } } });
     render(<ApplicationsPage />);

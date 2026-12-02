@@ -33,6 +33,7 @@ const record: ApplicationRecord = {
   salary_currency: null,
   salary_period: null,
   tracking_url: null,
+  letter_filename: null,
 };
 
 function event(overrides: Partial<CalendarEvent> = {}): CalendarEvent {

@@ -12,7 +12,7 @@ import re
 import unicodedata
 from datetime import date
 
-__all__ = ["ascii_fold", "ascii_slug", "pdf_filename", "pdf_title", "application_dir_name"]
+__all__ = ["ascii_fold", "ascii_slug", "letter_filename", "letter_title", "pdf_filename", "pdf_title", "application_dir_name"]
 
 # Letters that NFKD does not decompose into an ASCII base + accent.
 _FOLD = str.maketrans(
@@ -38,15 +38,28 @@ def _clean_name(name: str) -> str:
     return " ".join(name.split())
 
 
-def pdf_filename(name: str) -> str:
-    """``Firstname-Lastname-Resume.pdf``; just ``Resume.pdf`` if nothing ASCII survives."""
+def _named(name: str, kind: str) -> str:
     folded = _APOSTROPHES.sub("", ascii_fold(_clean_name(name)))
     stem = _HYPHENS.sub("-", _FILENAME_JUNK.sub("-", folded)).strip("-")
-    return f"{stem}-Resume.pdf" if stem else "Resume.pdf"
+    return f"{stem}-{kind}.pdf" if stem else f"{kind}.pdf"
+
+
+def pdf_filename(name: str) -> str:
+    """``Firstname-Lastname-Resume.pdf``; just ``Resume.pdf`` if nothing ASCII survives."""
+    return _named(name, "Resume")
 
 
 def pdf_title(name: str) -> str:
     return f"{_clean_name(name)} – Resume"
+
+
+def letter_filename(name: str) -> str:
+    """``Firstname-Lastname-Cover-Letter.pdf``; just ``Cover-Letter.pdf`` if nothing ASCII survives."""
+    return _named(name, "Cover-Letter")
+
+
+def letter_title(name: str) -> str:
+    return f"{_clean_name(name)} – Cover Letter"
 
 
 def ascii_slug(text: str, *, max_length: int = 40) -> str:

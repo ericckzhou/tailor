@@ -18,7 +18,7 @@ from pathlib import Path
 __all__ = ["COLUMNS", "DB_FILE", "SCHEMA_VERSION", "connect", "transaction"]
 
 DB_FILE = "tailor.db"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 COLUMNS = (
     "id",
@@ -48,6 +48,8 @@ COLUMNS = (
     "salary_currency",
     "salary_period",
     "tracking_url",
+    "cover_letter",
+    "letter_filename",
 )
 
 _SCHEMA = """
@@ -109,6 +111,15 @@ _V3 = (
 )
 
 
+# Version 4: the cover letter sent with the application (JSON: greeting, paragraphs with
+# their evidence, closing) and the name its PDF is downloaded as. The PDF itself is
+# applications/<id>.letter.pdf. Both NULL when no letter was sent.
+_V4 = (
+    "ALTER TABLE applications ADD COLUMN cover_letter TEXT",
+    "ALTER TABLE applications ADD COLUMN letter_filename TEXT",
+)
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
@@ -124,6 +135,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 conn.execute(statement)
         if version < 3:
             for statement in _V3:
+                conn.execute(statement)
+        if version < 4:
+            for statement in _V4:
                 conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

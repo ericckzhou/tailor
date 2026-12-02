@@ -6,7 +6,7 @@ You import your LaTeX resume once. For each job, paste the posting and tailor pi
 
 - **Honest by design.** Every line is a wording you approved. Each one is fact-checked against the bullet's numbers, technologies and level of ownership, and anything unchecked is flagged.
 - **Private.** Everything runs on your own computer (`127.0.0.1`). Your resume and applications stay in the `private/` folder, which git ignores. The only requests tailor makes to the internet are to the AI you choose and, when you click **Fetch posting**, to the job posting's link.
-- **AI is optional.** Claude or a local model can suggest wordings, but tailoring works fine without them.
+- **AI is optional.** Claude or a local model can suggest wordings and write cover letters, but tailoring works fine without them.
 
 ## Quick start
 
@@ -80,11 +80,13 @@ Then you can fine-tune the page:
 - **Edit:** change bullets and skills for this resume only. Your profile stays as it is.
 - **Fill missing terms:** the AI looks for experience that backs each missing term and proposes a skill line and small bullet changes. Nothing changes until you tick a proposal. Changes show as a diff (struck red = removed, green = added). The proposals are kept, so you don't pay for the same AI run twice.
 
-Your work on this tab survives switching tabs and reloading the page. Clearing the posting starts fresh.
+**Cover letter (optional):** tick **Let Claude read the job posting to write it**, add anything you want it to know ("keep it under 250 words", "I'm relocating to Toronto"), and click **Write cover letter**. Each paragraph names the experience it draws on and is fact-checked against your profile, like a bullet: it may only state numbers from the bullets it cites, technologies those bullets, their projects or your skills section name, and no more ownership than the bullets show ("led" needs a bullet that says led). Edit the paragraphs freely; each is checked again when you click outside it, and **Save and export** waits until every paragraph passes or you untick **Send it with this application**. **Preview PDF** shows it with the same header and fonts as your resume.
+
+Your work on this tab, including the cover letter, survives switching tabs and reloading the page. Clearing the posting starts fresh.
 
 ### Applications
 
-Every application you saved, with its date, match score, status (applied, interviewing, offer, rejected, withdrawn) and the exact PDF that was sent.
+Every application you saved, with its date, match score, status (applied, interviewing, offer, rejected, withdrawn) and the exact PDF that was sent, plus the cover letter if you sent one.
 
 ### Where exported resumes are saved
 
@@ -99,7 +101,9 @@ Every application you saved, with its date, match score, status (applied, interv
   For example, `private/applications/2026-12-01_acme_software-developer.pdf`. If the same date, company and role come up again, a `-2`, `-3`, and so on is added.
 
   The **Download** button on the Applications page names your copy `Firstname-Lastname-Resume.pdf`, so the company sees your name, not its own. If you attach the file straight from `private/applications/`, it keeps the job name, so rename it first.
-- **Everything else**, in one database file, `private/tailor.db`: company, role, link, date, status, match score, the job posting, what was picked, dropped and matched, any bullet and skill edits and missing terms you confirmed for this resume, and the LaTeX and resume content the PDF was built from.
+
+  A cover letter sent with the application sits next to it as `<date>_<company>_<role>.letter.pdf` and downloads as `Firstname-Lastname-Cover-Letter.pdf`.
+- **Everything else**, in one database file, `private/tailor.db`: company, role, link, date, status, match score, the job posting, what was picked, dropped and matched, any bullet and skill edits and missing terms you confirmed for this resume, the cover letter's text, and the LaTeX and resume content the PDF was built from.
 
 To back up your applications, copy the whole `private/` folder. Copy it while tailor is stopped: the database also uses `tailor.db-wal` and `tailor.db-shm` files while it runs.
 
@@ -124,6 +128,7 @@ What the AI sees:
 
 - **Suggest wordings** sends only that one bullet.
 - **Fill missing terms** sends the missing terms, the bullets on the page and their technologies, your projects' tech lists and your skill categories. It never sends the posting text or your contact details.
+- **Write cover letter** is the only feature that sends the posting text, and only after you tick the box that allows it. It also sends the company and role, the bullets on the page with their job titles and employers, your projects, schools and degrees, your skills, and what you typed under *Anything to add*. It never sends your name, contact details or locations; the header, greeting and sign-off are added on your computer.
 
 Claude Code runs headless, with no tools, settings, hooks or MCP servers.
 

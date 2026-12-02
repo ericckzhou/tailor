@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.core.security import GuardMiddleware, GuardPolicy
 from app.export.archive import ApplicationArchive
 from app.export.router import router as export_router
+from app.letter.router import router as letter_router
 from app.importing.router import router as importing_router
 from app.latex.compile import Compiler, find_compiler
 from app.preferences.router import router as preferences_router
@@ -98,6 +99,7 @@ def create_app(
     app.include_router(export_router)
     app.include_router(tailor_router)
     app.include_router(rewrite_router)
+    app.include_router(letter_router)
     app.include_router(preferences_router)
     if settings.ui_dir is not None and (settings.ui_dir / "index.html").is_file():
         # Mounted last, so every /api route above takes precedence.
