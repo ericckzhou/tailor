@@ -78,6 +78,7 @@ def test_draft_returns_the_letter_and_its_checks(client: TestClient, rewriter: F
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["model"] == "fake-model"
+    assert body["filename"] == "Alex-Example-Cover-Letter-Initech.pdf"
     assert body["letter"]["greeting"] == "Dear Hiring Manager,"
     assert body["letter"]["paragraphs"] == GOOD["paragraphs"]
     assert body["checks"] == [{"ok": True, "violations": [], "unknown_evidence": []}]
@@ -95,6 +96,7 @@ def test_letter_pdf_preview(client: TestClient, compiler: Compiler) -> None:
     response = client.post("/api/letter/pdf", json={"letter": GOOD, "company": "Initech", "date": "2026-12-01"}, headers=UI)
     assert response.status_code == 200
     assert response.content == b"%PDF-1.5 letter"
+    assert response.headers["content-disposition"] == 'attachment; filename="Alex-Example-Cover-Letter-Initech.pdf"'
     assert "December 1, 2026" in compiler.sources[-1]
 
 

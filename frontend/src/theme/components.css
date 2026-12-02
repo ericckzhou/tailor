@@ -174,4 +174,3 @@ td.actions { text-align: right; white-space: nowrap; }
 .cover-letter .letter-paragraph-meta { margin-top: 4px; justify-content: space-between; }
 .cover-letter .letter-paragraph .notice { margin-top: 6px; }
 .cover-letter > label:not(.check) { margin-top: 10px; }
-.cover-letter .pdf-frame { margin-top: 14px; }

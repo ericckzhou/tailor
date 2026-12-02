@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { LetterDraft, ParagraphCheck } from "../api/types";
 import { mockApi } from "../test/mockApi";
 import { CoverLetterCard, letterProblem, type LetterState } from "./CoverLetterCard";
@@ -23,6 +23,7 @@ const DRAFT: LetterDraft = {
     closing: "Sincerely,",
   },
   checks: [OK, OK],
+  filename: "Alex-Example-Cover-Letter.pdf",
 };
 const EDITS = { rewordings: {}, skills: {}, terms: { "b.acme.1": ["FastAPI"] } };
 
@@ -90,6 +91,23 @@ describe("CoverLetterCard", () => {
       "At Acme I cut report time by 90%.",
     );
     expect(screen.getByTestId("problem")).toHaveTextContent(/1 paragraph/);
+  });
+
+  it("saves the letter as a PDF under its suggested name", async () => {
+    const calls = mockApi({ "POST /api/letter/pdf": { raw: "%PDF-1.5" } });
+    const write = vi.fn(async () => undefined);
+    const picker = vi.fn(async () => ({ createWritable: async () => ({ write, close: async () => undefined }) }));
+    vi.stubGlobal("showSaveFilePicker", picker);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const filename = "Alex-Example-Cover-Letter.pdf";
+    render(<Harness initial={{ model: DRAFT.model, filename, letter: DRAFT.letter, checks: DRAFT.checks, include: true }} />);
+    expect(screen.queryByRole("button", { name: /Preview/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save PDF" }));
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(picker).toHaveBeenCalledWith(expect.objectContaining({ suggestedName: filename }));
+    expect(calls[0]?.body).toMatchObject({ letter: DRAFT.letter, company: "Initech" });
   });
 
   it("can be left out of the application or removed", async () => {

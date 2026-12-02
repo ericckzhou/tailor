@@ -55,11 +55,20 @@ export async function saveDownload(
   filename: string,
   picker: SavePicker | null = savePicker(),
 ): Promise<SaveOutcome> {
+  return saveBlob(() => getBlob(path), filename, picker);
+}
+
+/** Like ``saveDownload``, for a file made by ``load`` (e.g. a POST that returns a PDF). */
+export async function saveBlob(
+  load: () => Promise<Blob>,
+  filename: string,
+  picker: SavePicker | null = savePicker(),
+): Promise<SaveOutcome> {
   if (!picker) {
-    triggerDownload(await getBlob(path), filename);
+    triggerDownload(await load(), filename);
     return "downloaded";
   }
-  const blob = getBlob(path);
+  const blob = load();
   blob.catch(() => undefined); // awaited below; avoids an unhandled rejection if the dialog is cancelled
   let handle: SaveHandle;
   try {

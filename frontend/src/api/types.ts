@@ -507,6 +507,8 @@ export interface LetterDraft {
   model: string;
   letter: CoverLetter;
   checks: ParagraphCheck[];
+  /** What Save PDF suggests, e.g. "Firstname-Lastname-Cover-Letter.pdf". */
+  filename: string;
 }
 
 export interface Preferences {

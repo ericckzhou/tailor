@@ -82,6 +82,7 @@ const isLetter: Check = (value) =>
   value === null ||
   (isObject(value) &&
     isString(value.model) &&
+    optional(isString)(value.filename) &&
     isBoolean(value.include) &&
     isObject(value.letter) &&
     isString(value.letter.greeting) &&

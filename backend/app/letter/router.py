@@ -12,6 +12,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.export.archive import Label
+from app.export.naming import letter_filename
 from app.latex.compile import CompileError
 from app.letter.check import ParagraphCheck, check_letter
 from app.letter.draft import MAX_INSTRUCTION_CHARS, draft_letter
@@ -90,7 +91,12 @@ def draft(body: DraftBody, request: Request) -> dict:
         )  # fmt: skip
     except RewriterError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
-    return {"model": rewriter.model, "letter": letter.model_dump(mode="json"), "checks": _checks(checks)}
+    return {
+        "model": rewriter.model,
+        "letter": letter.model_dump(mode="json"),
+        "checks": _checks(checks),
+        "filename": letter_filename(resume.header.name, body.company),  # what Save PDF suggests
+    }
 
 
 @router.post("/check")
@@ -105,7 +111,7 @@ def check(body: CheckBody, request: Request) -> dict:
 
 @router.post("/pdf")
 def pdf(body: PdfBody, request: Request) -> Response:
-    """The letter as a PDF, to preview; not checked or saved."""
+    """The letter as a PDF to save, named like the one saved with an application; not checked or archived."""
     compiler = request.app.state.compiler
     if compiler is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "pdflatex is not installed or not on PATH")
@@ -114,4 +120,5 @@ def pdf(body: PdfBody, request: Request) -> Response:
         data = compiler(doc.tex)
     except CompileError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
-    return Response(data, media_type="application/pdf")
+    headers = {"content-disposition": f'attachment; filename="{doc.filename}"'}  # ASCII [A-Za-z0-9-] by construction
+    return Response(data, media_type="application/pdf", headers=headers)

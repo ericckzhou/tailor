@@ -5,7 +5,7 @@ import type { CoverLetter, ParagraphCheck, ResumeEdits, TailorOptions } from "..
 import { useAiName } from "./aiContext";
 import { today } from "./ExportForm";
 import { ErrorNotice } from "./Notice";
-import { PdfFrame } from "./PdfFrame";
+import { saveBlob } from "./saveFile";
 import { Violations } from "./Violations";
 
 const MAX_INSTRUCTION = 300;
@@ -13,6 +13,8 @@ const MAX_INSTRUCTION = 300;
 /** The letter being written for this job; ``checks[i]`` is null while paragraph i is edited and not checked again. */
 export interface LetterState {
   model: string;
+  /** What Save PDF suggests; missing from letters saved before it existed. */
+  filename?: string;
   letter: CoverLetter;
   checks: (ParagraphCheck | null)[];
   /** Send it with the application. */
@@ -57,17 +59,15 @@ export function CoverLetterCard({ posting, options, edits, company, role, aiAvai
   const [instruction, setInstruction] = useState("");
   const [working, setWorking] = useState<Working | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pdf, setPdf] = useState<Blob | null>(null);
   const job = { company: company.trim(), role: role.trim() };
   const canWrite = aiAvailable && consent && !busy && working === null && job.company !== "" && job.role !== "";
 
   const write = async () => {
     setWorking("draft");
     setError(null);
-    setPdf(null);
     try {
       const draft = await api.draftLetter(posting, options, edits, { ...job, instruction: instruction.trim() });
-      onChange({ model: draft.model, letter: draft.letter, checks: draft.checks, include: true });
+      onChange({ model: draft.model, filename: draft.filename, letter: draft.letter, checks: draft.checks, include: true });
     } catch (err) {
       setError(`${AiName} couldn't write the letter: ${errorMessage(err)}`);
     } finally {
@@ -77,7 +77,6 @@ export function CoverLetterCard({ posting, options, edits, company, role, aiAvai
 
   const update = (letter: CoverLetter, checks: (ParagraphCheck | null)[] = state?.checks ?? []) => {
     if (state) onChange({ ...state, letter, checks });
-    setPdf(null);
   };
 
   const editParagraph = (index: number, text: string) => {
@@ -118,14 +117,14 @@ export function CoverLetterCard({ posting, options, edits, company, role, aiAvai
     );
   };
 
-  const preview = async () => {
+  const savePdf = async () => {
     if (!state) return;
     setWorking("pdf");
     setError(null);
     try {
-      setPdf(await api.letterPdf(state.letter, job.company || "Company", today()));
+      await saveBlob(() => api.letterPdf(state.letter, job.company || "Company", today()), state.filename ?? "Cover-Letter.pdf");
     } catch (err) {
-      setError(`Couldn't make the PDF: ${errorMessage(err)}`);
+      setError(`Couldn't save the PDF: ${errorMessage(err)}`);
     } finally {
       setWorking(null);
     }
@@ -233,8 +232,8 @@ export function CoverLetterCard({ posting, options, edits, company, role, aiAvai
         </button>
         {state && (
           <>
-            <button type="button" disabled={working !== null} onClick={preview}>
-              {working === "pdf" ? "Compiling PDF…" : "Preview PDF"}
+            <button type="button" disabled={working !== null} onClick={savePdf}>
+              {working === "pdf" ? "Saving PDF…" : "Save PDF"}
             </button>
             <button type="button" className="link" disabled={working !== null} onClick={() => onChange(null)}>
               Remove letter
@@ -244,7 +243,6 @@ export function CoverLetterCard({ posting, options, edits, company, role, aiAvai
         {working === "check" && <span className="hint">Checking…</span>}
       </div>
       <ErrorNotice error={error} />
-      {pdf && <PdfFrame blob={pdf} title="Cover letter preview" />}
     </div>
   );
 }
