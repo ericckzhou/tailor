@@ -85,6 +85,7 @@ function education(entry: HTMLElement): void {
   listButton(`deg${n}`, "Degree", ["Bachelors", "Bachelors - Honours", "Masters"], { into: entry });
   searchPrompt(entry, `fos${n}`, "Field of Study", ["Computer Engineering", "Computer Science"]);
   entry.insertAdjacentHTML("beforeend", dates(`ey${n}`, "From", false) + dates(`ly${n}`, "To", false));
+  entry.insertAdjacentHTML("beforeend", `<label for="gpa${n}">Overall Result (GPA)</label><input id="gpa${n}">`);
 }
 
 function page(): void {
@@ -178,6 +179,24 @@ describe("experience step", () => {
     });
     expect(document.querySelector("#deg1")!.textContent).toBe("Bachelors - Honours");
     expect(document.querySelector("[data-automation-id=selectedItem]")!.textContent).toBe("Computer Science");
+  });
+
+  it("puts the saved GPA in the first school only", async () => {
+    page();
+    const schools = [...HISTORY.schools, { ...HISTORY.schools[0]!, school: "Seneca College", degree: "Diploma", field: "" }];
+    await fillForm(document.body, "example.com", {
+      ...DATA,
+      answers: { gpa: "3.0/4" },
+      history: { jobs: [], schools, skills: [] },
+    });
+    expect(value("#gpa1")).toBe("3.0/4");
+    expect(value("#gpa2")).toBe("");
+  });
+
+  it("leaves the GPA box empty without a saved GPA", async () => {
+    page();
+    await fillForm(document.body, "example.com", { ...DATA, answers: {}, history: { ...HISTORY, jobs: [], skills: [] } });
+    expect(value("#gpa1")).toBe("");
   });
 });
 

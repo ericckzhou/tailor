@@ -31,6 +31,8 @@ export interface School {
   location: string;
   start: string | null;
   end: string | null;
+  /** The saved GPA answer: set on the first school only. */
+  gpa?: string;
 }
 
 export interface History {
@@ -317,17 +319,24 @@ export const pickDegree: Picker = (options, degree) => {
   return pool[0]?.index ?? -1;
 };
 
+// "GPA", "Overall Result (GPA)", "Cumulative GPA", "Grade point average".
+const GPA = /\bc?gpa\b|grade\s*point|overall\s*result|cumulative\s*average/;
+
 async function fillSchool(entry: HTMLElement, fields: FormField[], school: School): Promise<void> {
   const boxes = dateBoxes(entry);
   await fillSlots(
     fields,
     [
+      [GPA, school.gpa ?? ""],
       [/school|university|institution|college/, school.school],
       [/field\s*of\s*study|major|discipline|area\s*of\s*study|program|speciali[sz]ation/, school.field],
       [/degree|qualification/, school.degree, pickDegree],
       [/location|city/, school.location],
     ],
-    (f) => isDateBox(f, boxes) || DATE_WIDGET.test(normalize(f.label)) || /gpa|grade|average/.test(normalize(f.label)),
+    (f) => {
+      const label = normalize(f.label);
+      return isDateBox(f, boxes) || DATE_WIDGET.test(label) || (!GPA.test(label) && /grade|average/.test(label));
+    },
   );
   fillDates(entry, school.start, school.end, true);
   await fillDateWidgets(fields, school.start, school.end);
@@ -437,6 +446,7 @@ async function fillSkills(root: Document | HTMLElement, section: HTMLElement | u
 export interface SchoolAnswers {
   degree_level?: string;
   field_of_study?: string;
+  gpa?: string;
 }
 
 /** Fill the experience sections ``findSections`` found. */
@@ -467,7 +477,12 @@ export async function fillHistory(
   if (sections.schools) {
     const schools = history.schools.map((school, index) =>
       index === 0
-        ? { ...school, degree: answers.degree_level || school.degree, field: answers.field_of_study || school.field }
+        ? {
+            ...school,
+            degree: answers.degree_level || school.degree,
+            field: answers.field_of_study || school.field,
+            gpa: answers.gpa || undefined,
+          }
         : school,
     );
     await fillList(
