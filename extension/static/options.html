@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Tailor extension options</title>
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body class="options">
+    <h1>Tailor extension</h1>
+    <p class="hint">
+      In Tailor, open Settings and choose <strong>Connect extension</strong>, then paste the token here. The extension only
+      ever talks to Tailor on this computer.
+    </p>
+    <form id="form">
+      <label for="base">Tailor address</label>
+      <input id="base" type="url" required placeholder="http://127.0.0.1:8417" />
+      <label for="token">Token</label>
+      <input id="token" type="password" autocomplete="off" required placeholder="tlr_…" />
+      <div class="row">
+        <button type="submit" class="primary">Save and test</button>
+      </div>
+    </form>
+    <p id="status" role="status" class="hint"></p>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

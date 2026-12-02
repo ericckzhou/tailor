@@ -1,0 +1,156 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { checkBase } from "../src/api";
+import { collectFields, FIELD_ATTR } from "../src/page/fields";
+import { fileFrom, fillForm, fillMatched, type FillData } from "../src/page/fill";
+
+const DATA: FillData = {
+  answers: {
+    first_name: "Alex",
+    last_name: "Example",
+    email: "alex@example.com",
+    phone: "555-0100",
+    linkedin: "https://linkedin.com/in/alex",
+    needs_sponsorship: "No",
+    work_authorization: "Yes",
+    gender: "Decline to self-identify",
+    years_experience: "5+",
+  },
+  custom: [{ question: "Why do you want to work here?", answer: "The mission." }],
+  files: { resume: { name: "Alex-Example-Resume.pdf", base64: btoa("%PDF-1.5") } },
+};
+
+// Roughly the classic Greenhouse form: ids for the basics, labelled questions, file inputs behind buttons.
+const GREENHOUSE = `
+  <form id="application_form">
+    <label for="first_name">First Name *</label><input id="first_name" required>
+    <label for="last_name">Last Name *</label><input id="last_name" required>
+    <label for="email">Email *</label><input id="email" type="email" required>
+    <label for="phone">Phone</label><input id="phone" type="tel" value="already typed">
+    <div><label>Resume/CV *</label><input type="file" id="resume" style="display:none"></div>
+    <div><label>Cover Letter</label><input type="file" id="cover_letter" style="display:none"></div>
+    <label for="q1">LinkedIn Profile</label><input id="q1" name="job_application[answers_attributes][0][text_value]">
+    <label for="q2">Will you now or in the future require sponsorship?</label>
+    <select id="q2"><option value="">Please select</option><option value="1">Yes</option><option value="0">No</option></select>
+    <label for="q3">Why do you want to work here?</label><textarea id="q3"></textarea>
+    <label for="q4">What's your favourite data structure?</label><input id="q4">
+    <label for="q5">Years of experience</label><input id="q5" type="number">
+    <fieldset><legend>Gender</legend>
+      <label><input type="radio" name="gender" value="m"> Male</label>
+      <label><input type="radio" name="gender" value="f"> Female</label>
+      <label><input type="radio" name="gender" value="d"> I don't wish to answer</label>
+    </fieldset>
+    <input type="hidden" name="token" value="x">
+    <input type="submit" value="Submit">
+  </form>`;
+
+function form(html: string): HTMLElement {
+  document.body.innerHTML = html;
+  return document.body;
+}
+
+beforeEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("collectFields", () => {
+  it("reads labels, required marks and radio groups, and skips hidden and button inputs", () => {
+    const fields = collectFields(form(GREENHOUSE));
+    const byLabel = Object.fromEntries(fields.map((f) => [f.label, f]));
+    expect(byLabel["First Name"]).toMatchObject({ kind: "text", required: true });
+    expect(byLabel["Resume/CV"]).toMatchObject({ kind: "file" });
+    expect(byLabel["Gender"]).toMatchObject({ kind: "radio", options: ["Male", "Female", "I don't wish to answer"] });
+    expect(byLabel["Gender"]!.elements).toHaveLength(3);
+    expect(fields.some((f) => f.label.includes("token") || f.label === "Submit")).toBe(false);
+    expect(document.querySelector("#q1")!.getAttribute(FIELD_ATTR)).toMatch(/^f\d+$/);
+  });
+
+  it("finds a radio group's question in the text before it, not in an option's label", () => {
+    const fields = collectFields(
+      form(`<div><div class="q">Are you open to relocation?</div><div>
+        <input type="radio" id="r1" name="reloc" value="y"><label for="r1">Yes</label>
+        <input type="radio" id="r2" name="reloc" value="n"><label for="r2">No</label></div></div>`),
+    );
+    expect(fields).toHaveLength(1);
+    expect(fields[0]).toMatchObject({ label: "Are you open to relocation?", options: ["Yes", "No"] });
+  });
+});
+
+describe("fillForm", () => {
+  it("fills what it knows, attaches the resume, keeps typed answers and reports the rest", () => {
+    const setFiles = vi.fn();
+    const report = fillForm(form(GREENHOUSE), "boards.greenhouse.io", DATA, { setFiles });
+
+    const value = (sel: string) => (document.querySelector(sel) as HTMLInputElement).value;
+    expect(value("#first_name")).toBe("Alex");
+    expect(value("#email")).toBe("alex@example.com");
+    expect(value("#phone")).toBe("already typed");
+    expect(value("#q1")).toBe("https://linkedin.com/in/alex");
+    expect(value("#q2")).toBe("0");
+    expect(value("#q3")).toBe("The mission.");
+    expect(value("#q5")).toBe("5");
+    expect((document.querySelector("input[value=d]") as HTMLInputElement).checked).toBe(true);
+
+    expect(setFiles).toHaveBeenCalledTimes(1);
+    expect(setFiles.mock.calls[0]![0]).toBe(document.querySelector("#resume"));
+    expect(report.attached).toEqual(["Alex-Example-Resume.pdf"]);
+    expect(report.kept).toBe(1);
+    expect(report.left.map((f) => [f.label, f.reason])).toEqual([["What's your favourite data structure?", "unknown"]]);
+    expect(report.filled.map((f) => f.key)).toContain("needs_sponsorship");
+  });
+
+  it("fires input and change so frameworks see the value", () => {
+    form(`<label for="e">Email</label><input id="e">`);
+    const seen: string[] = [];
+    const input = document.querySelector("#e")!;
+    input.addEventListener("input", () => seen.push("input"));
+    input.addEventListener("change", () => seen.push("change"));
+    fillForm(document.body, "example.com", DATA);
+    expect(seen).toEqual(["input", "change"]);
+  });
+
+  it("reports a missing answer and an answer no option matches", () => {
+    const report = fillForm(
+      form(`<label for="c">City</label><input id="c">
+            <label for="w">Are you legally authorized to work here?</label>
+            <select id="w"><option>Select</option><option>Authorized</option><option>Not authorized</option></select>`),
+      "example.com",
+      DATA,
+    );
+    expect(report.left.map((f) => [f.label, f.reason])).toEqual([
+      ["City", "no_answer"],
+      ["Are you legally authorized to work here?", "no_option"],
+    ]);
+  });
+
+  it("uses a tracking system's field names before labels", () => {
+    form(`<input name="name" placeholder="Your answer"><input name="urls[LinkedIn]">`);
+    fillForm(document.body, "jobs.lever.co", DATA);
+    expect((document.querySelector("input[name=name]") as HTMLInputElement).value).toBe("Alex Example");
+  });
+
+  it("fills the fields the AI placed afterwards, by id", () => {
+    form(`<label for="x">Employment eligibility status</label><input id="x">`);
+    const report = fillForm(document.body, "example.com", DATA);
+    const [left] = report.left;
+    expect(left?.reason).toBe("unknown");
+    const more = fillMatched({ [left!.id]: "work_authorization" }, DATA);
+    expect((document.querySelector("#x") as HTMLInputElement).value).toBe("Yes");
+    expect(more.filled).toEqual([{ label: "Employment eligibility status", key: "work_authorization" }]);
+  });
+});
+
+describe("helpers", () => {
+  it("turns a payload into a PDF file", async () => {
+    const file = fileFrom({ name: "a.pdf", base64: btoa("%PDF") });
+    expect(file.name).toBe("a.pdf");
+    expect(file.type).toBe("application/pdf");
+    expect(await file.text()).toBe("%PDF");
+  });
+
+  it("only lets the token go to Tailor on this machine", () => {
+    expect(checkBase("http://127.0.0.1:8417/")).toBe("http://127.0.0.1:8417");
+    expect(checkBase(" http://localhost:5417 ")).toBe("http://localhost:5417");
+    expect(() => checkBase("https://evil.example")).toThrow(/must be/);
+    expect(() => checkBase("https://127.0.0.1:8417")).toThrow(/must be/);
+  });
+});

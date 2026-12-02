@@ -118,5 +118,6 @@ def test_api_docs_are_not_exposed(client: TestClient) -> None:
 
 
 def test_extension_routes_do_not_accept_ui_header(client: TestClient) -> None:
-    # Extension auth is separate from UI auth and not implemented yet.
-    assert client.get("/api/ext/answers").status_code == 404
+    # Extension routes answer only to the paired token, never to the UI's header.
+    assert client.get("/api/ext/answers").status_code == 401
+    assert client.get("/api/ext/answers", headers=UI).status_code == 401

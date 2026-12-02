@@ -27,3 +27,6 @@ Thumbs.db
 
 # Local settings (copy from .env.example)
 .env
+
+# Browser extension build
+extension/dist/

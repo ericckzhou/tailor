@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
 import type {
+  ApplicationRecord,
   Arrangement,
   FetchedPosting,
   GapsResponse,
@@ -19,15 +20,17 @@ import { useAiName } from "../components/aiContext";
 import { AlreadyApplied } from "../components/AlreadyApplied";
 import { CoverLetterCard, letterProblem, type LetterState } from "../components/CoverLetterCard";
 import { NO_ARRANGEMENT } from "../components/arrange";
-import { ExportForm } from "../components/ExportForm";
+import { ExportForm, SavedApplication } from "../components/ExportForm";
 import { MissingTerms } from "../components/MissingTerms";
 import { ErrorNotice } from "../components/Notice";
+import { PageHeader } from "../components/PageHeader";
 import { PostingLink } from "../components/PostingLink";
 import { ResumePane } from "../components/ResumePane";
 import { TailoredContent } from "../components/TailoredContent";
 import { TailorReportView } from "../components/TailorReportView";
 import { combineEdits, fillItems, tickFill, tweakOn } from "../components/termFills";
 import { type Guessable as DraftGuessable, loadDraft, saveDraft, type TailorDraft } from "./tailorDraft";
+import { useCapturedPosting } from "./useCapturedPosting";
 
 const MAX_POSTING = 50_000;
 /** How long after the last move the page is rebuilt, so a few quick drags cost one compile. */
@@ -151,6 +154,8 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   // The cover letter written for this job, if any; kept so a reload doesn't ask the AI again.
   const [letter, setLetter] = useState<LetterState | null>(draft?.letter ?? null);
   const fetched = useRef<FetchedPosting | null>(null);
+  // The application just saved, shown with its downloads after the page clears for the next job.
+  const [saved, setSaved] = useState<{ record: ApplicationRecord; opened: boolean } | null>(null);
 
   useEffect(() => {
     const saved: TailorDraft = {
@@ -254,6 +259,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
 
   const tailorToPosting = async () => {
     setError(null);
+    setSaved(null);
     setPostingOpen(false);
     await build(++run.current, arranged(combineEdits(fills, ticked, baseSkills, bulletEdits, skillEdits, wordings)));
   };
@@ -385,6 +391,20 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setCompany((field) => applyGuess(field, found.company));
     setRole((field) => applyGuess(field, found.role));
   };
+  useCapturedPosting(takeFetched, setError);
+
+  /** Saved: clear this job away for the next one; the limits and one-page choice stay. */
+  const startNext = (record: ApplicationRecord, opened: boolean) => {
+    fetched.current = null;
+    onPostingChange("");
+    setCompany(EMPTY);
+    setRole(EMPTY);
+    setPay(EMPTY);
+    setJobUrl("");
+    setError(null);
+    setPostingOpen(true);
+    setSaved({ record, opened });
+  };
 
   const stale = built !== null && (built.fitOnePage !== fitOnePage || !sameLimits(built.options, options));
   const guessed = [company, role, pay].some((field) => !field.typed && field.value !== "");
@@ -397,9 +417,10 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
 
   return (
     <section className="tailor-page">
-      <h2>Tailor to a job</h2>
+      <PageHeader step="Step 2 · Tailor" title="Tailor to a job" />
       <div className="tailor-layout">
         <div className="tailor-main">
+          {saved && <SavedApplication record={saved.record} opened={saved.opened} onDismiss={() => setSaved(null)} />}
           <div className="card">
             {(postingOpen || !posting.trim()) && (
               <PostingLink url={jobUrl} onUrlChange={setJobUrl} onFetched={takeFetched} disabled={busy !== null} />
@@ -463,6 +484,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 guessed={guessed}
                 coverLetter={letter?.include ? letter.letter : null}
                 letterProblem={letterProblem(letter)}
+                onCreated={startNext}
               />
               <CoverLetterCard
                 posting={posting}

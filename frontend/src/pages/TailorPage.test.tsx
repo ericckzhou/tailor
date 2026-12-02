@@ -275,11 +275,8 @@ describe("TailorPage", () => {
     await screen.findByRole("button", { name: "Download R.pdf" });
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject(edits);
 
-    await user.click(screen.getByRole("button", { name: "Undo all edits" }));
-    await screen.findByRole("button", { name: "Tailor" });
-    const last = calls.filter((c) => c.path === "/api/tailor/preview").at(-2)?.body;
-    expect(last).not.toHaveProperty("rewordings");
-    expect(last).not.toHaveProperty("skills");
+    expect(screen.getByRole("heading", { name: "Application saved" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Job posting")).toHaveValue("");
   });
 
   it("does nothing when edits are cancelled or unchanged, and refuses an empty bullet", async () => {
@@ -566,17 +563,8 @@ describe("TailorPage filling missing terms", () => {
     await screen.findByRole("button", { name: "Download R.pdf" });
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject(edits);
 
-    await user.click(screen.getByRole("checkbox", { name: "Update Acme, bullet 1" }));
-    await screen.findByRole("button", { name: "Tailor" });
-    const last = previews(calls).at(-1)?.body;
-    expect(last).not.toHaveProperty("rewordings");
-    expect(last).not.toHaveProperty("terms");
-    expect(screen.queryByText("+TDD", { selector: ".tag" })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Undo all edits" }));
-    await screen.findByRole("button", { name: "Tailor" });
-    expect(previews(calls).at(-1)?.body).not.toHaveProperty("skills");
-    expect(screen.getByRole("checkbox", { name: /Add TDD/ })).not.toBeChecked();
+    expect(screen.getByRole("heading", { name: "Application saved" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Job posting")).toHaveValue("");
   });
 
   it("lets a bullet change be ticked again after unticking it dropped its entry off the page", async () => {
@@ -781,8 +769,8 @@ describe("TailorPage arranging", () => {
     await screen.findByRole("button", { name: "Download R.pdf" });
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject({ arrangement: { kept: ["proj.z"] } });
 
-    await user.click(screen.getByRole("button", { name: "Reset order" }));
-    await waitFor(() => expect(lastArrangement()).toBeUndefined(), { timeout: ARRANGE_DELAY_MS + 1000 });
+    expect(screen.getByRole("heading", { name: "Application saved" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Job posting")).toHaveValue("");
   });
 
   it("keeps the arrangement across a reload", async () => {

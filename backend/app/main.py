@@ -10,10 +10,15 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__
+from app.answers.router import router as answers_router
+from app.answers.store import AnswerStore
 from app.core.config import Settings
 from app.core.security import GuardMiddleware, GuardPolicy
 from app.export.archive import ApplicationArchive
 from app.export.router import router as export_router
+from app.extension.captures import CaptureBox
+from app.extension.pairing import PairingStore
+from app.extension.router import ext_router, ui_router as extension_router
 from app.letter.router import router as letter_router
 from app.importing.router import router as importing_router
 from app.latex.compile import Compiler, find_compiler
@@ -71,6 +76,9 @@ def create_app(
     app.state.store = ProfileStore(settings.home)
     app.state.applications = ApplicationArchive(settings.home)
     app.state.preferences = PreferencesStore(settings.home)
+    app.state.answers = AnswerStore(settings.home)
+    app.state.pairing = PairingStore(settings.home)
+    app.state.captures = CaptureBox()
     app.state.compiler = find_compiler() if compiler is _DEFAULT else compiler
     app.state.ai = _ai_choice(settings, rewriter, local)
     app.state.extractor = _extractor(settings, rewriter) if extractor is _DEFAULT else extractor
@@ -101,11 +109,15 @@ def create_app(
     app.include_router(rewrite_router)
     app.include_router(letter_router)
     app.include_router(preferences_router)
+    app.include_router(answers_router)
+    app.include_router(extension_router)
+    app.include_router(ext_router)
     if settings.ui_dir is not None and (settings.ui_dir / "index.html").is_file():
         # Mounted last, so every /api route above takes precedence.
         app.mount("/", StaticFiles(directory=settings.ui_dir, html=True), name="ui")
     # Added last so it runs first, before any routing or body parsing.
-    app.add_middleware(GuardMiddleware, policy=GuardPolicy.for_port(settings.port, dev=settings.dev))
+    policy = GuardPolicy.for_port(settings.port, dev=settings.dev, extension_token=app.state.pairing.verify)
+    app.add_middleware(GuardMiddleware, policy=policy)
     return app
 
 

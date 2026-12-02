@@ -604,3 +604,43 @@ export interface ImportExtract extends ImportCheck {
   draft: ImportDraft;
   token: string;
 }
+
+/** One answer application forms ask for; ``key`` is what the browser extension fills it by. */
+export interface AnswerField {
+  key: string;
+  group: string;
+  label: string;
+  description: string;
+}
+
+/** A question the user answered once, kept to reuse on later forms. */
+export interface CustomAnswer {
+  question: string;
+  answer: string;
+}
+
+export interface AnswerBank {
+  answers: Record<string, string>;
+  custom: CustomAnswer[];
+}
+
+export interface AnswersResponse extends AnswerBank {
+  fields: AnswerField[];
+  /** What the resume header fills in for an answer left blank. */
+  from_resume: Record<string, string>;
+}
+
+export interface ExtensionStatus {
+  paired: boolean;
+  paired_at: string | null;
+  /** Only in the answer to pairing: shown once, never again. */
+  token?: string;
+}
+
+/** A posting the browser extension read off a page, waiting for the Tailor tab. */
+export interface CapturedPosting {
+  url: string | null;
+  title: string;
+  company: string;
+  text: string;
+}

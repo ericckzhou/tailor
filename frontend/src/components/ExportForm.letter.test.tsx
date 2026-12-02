@@ -59,7 +59,7 @@ describe("ExportForm with a cover letter", () => {
     const calls = mockApi({ "POST /api/applications": { status: 201, body: { ...RECORD, letter_filename: null } } });
     render(form());
     await userEvent.click(screen.getByRole("button", { name: "Save application" }));
-    await screen.findByText(/Saved as/);
+    await screen.findByRole("heading", { name: "Application saved" });
     expect(calls[0]?.body).not.toHaveProperty("cover_letter");
     expect(screen.queryByText(/Cover-Letter/)).not.toBeInTheDocument();
   });

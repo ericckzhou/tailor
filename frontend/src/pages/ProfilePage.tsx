@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ApiError, errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
 import type { ImportCheck, ProfileSummary } from "../api/types";
+import { AnswersCard } from "../components/AnswersCard";
 import { AiImportOffer } from "../components/aiImport/AiImportOffer";
 import { AiImportReview } from "../components/aiImport/AiImportReview";
 import { loadSession, type ImportSession } from "../components/aiImport/state";
@@ -224,6 +225,7 @@ export function ProfilePage({ aiAvailable = false }: { aiAvailable?: boolean }) 
       )}
       {profile?.exists && reviewCard}
       {profile?.exists && <EntryBank key={imports} aiAvailable={aiAvailable} onChanged={reload} />}
+      {profile?.exists && <AnswersCard key={`answers-${imports}`} />}
       {profile && !profile.exists && reviewCard}
       {profile && !profile.exists && !review && (
         <div className="card">

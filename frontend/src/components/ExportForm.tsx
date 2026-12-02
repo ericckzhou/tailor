@@ -3,6 +3,7 @@ import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
 import type { ApplicationRecord, CoverLetter, ResumeEdits, TailorOptions } from "../api/types";
 import { DownloadButton } from "./DownloadButton";
+import { DeleteIcon } from "./DeleteIcon";
 import { ErrorNotice } from "./Notice";
 
 export function today(): string {
@@ -33,7 +34,8 @@ interface Props {
   coverLetter?: CoverLetter | null;
   /** Why the cover letter can't be saved yet; saving waits until it's fixed or left out. */
   letterProblem?: string | null;
-  onCreated?: (record: ApplicationRecord) => void;
+  /** Called once saved; ``opened`` when the job link was opened in a new tab to apply there. */
+  onCreated?: (record: ApplicationRecord, opened: boolean) => void;
 }
 
 type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value"> & {
@@ -65,10 +67,13 @@ export function ExportForm(props: Props) {
   const [error, setError] = useState<string | null>(null);
   const [record, setRecord] = useState<ApplicationRecord | null>(null);
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const [applying, setApplying] = useState(false);
+
+  /** Save; with ``tab`` (opened on the click, so it isn't blocked as a popup) go on to the job link there. */
+  const save = async (tab: Window | null = null) => {
     setBusy(true);
     setError(null);
+    setApplying(false);
     try {
       const created = await api.createApplication({
         company: company.trim(),
@@ -86,14 +91,28 @@ export function ExportForm(props: Props) {
         arrangement: edits?.arrangement,
         ...(coverLetter ? { cover_letter: coverLetter } : {}),
       });
+      if (tab) {
+        tab.opener = null;
+        tab.location.href = jobUrl.trim();
+        setApplying(true);
+      }
       setRecord(created);
-      onCreated?.(created);
+      onCreated?.(created, tab !== null);
     } catch (err) {
+      tab?.close();
       setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
   };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void save();
+  };
+  const link = jobUrl.trim();
+  const canApply = /^https?:\/\//i.test(link);
+  const ready = !busy && company.trim() !== "" && role.trim() !== "" && !letterProblem;
 
   return (
     <form className="card" onSubmit={submit}>
@@ -115,29 +134,67 @@ export function ExportForm(props: Props) {
         <Field label="Job link" area="link" optional type="url" value={jobUrl} onChange={onJobUrlChange} placeholder="https://…" />
       </div>
       <div className="row">
-        <button type="submit" className="primary" disabled={busy || !company.trim() || !role.trim() || Boolean(letterProblem)}>
+        <button type="submit" className="primary" disabled={!ready}>
           {busy ? "Saving…" : "Save application"}
         </button>
+        {canApply && (
+          <button type="button" disabled={!ready} onClick={() => void save(window.open("", "_blank"))}>
+            Save and apply
+          </button>
+        )}
       </div>
       {letterProblem && <p className="notice notice-warn">{letterProblem}</p>}
       <ErrorNotice error={error} />
-      {record && (
-        <p className="notice notice-info">
-          Saved as {record.id}
-          {record.pages !== null && ` (${record.pages} page${record.pages === 1 ? "" : "s"})`}.{" "}
-          <DownloadButton className="link" path={links.applicationPdf(record.id)} filename={record.pdf_filename}>
-            Download {record.pdf_filename}
-          </DownloadButton>
-          {record.letter_filename && (
-            <>
-              {" · "}
-              <DownloadButton className="link" path={links.applicationLetterPdf(record.id)} filename={record.letter_filename}>
-                Download {record.letter_filename}
-              </DownloadButton>
-            </>
-          )}
-        </p>
-      )}
+      {record && <SavedApplication record={record} opened={applying} />}
     </form>
+  );
+}
+
+/** Where a saved application went, with its PDFs to download; ``onDismiss`` adds a close button. */
+export function SavedApplication({
+  record,
+  opened = false,
+  onDismiss,
+}: {
+  record: ApplicationRecord;
+  opened?: boolean;
+  onDismiss?: () => void;
+}) {
+  return (
+    <section className="card saved-card" role="status" aria-labelledby={`saved-${record.id}`}>
+      <div className="saved-card-head">
+        <span className="saved-card-mark" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3.5 8.5l3 3 6-7" />
+          </svg>
+        </span>
+        <h3 id={`saved-${record.id}`}>Application saved</h3>
+        {onDismiss && (
+          <button type="button" className="icon-delete" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}>
+            <DeleteIcon />
+          </button>
+        )}
+      </div>
+      <p>
+        {record.company} · {record.role}, saved as {record.id}
+        {record.pages !== null && ` (${record.pages} page${record.pages === 1 ? "" : "s"})`}.
+      </p>
+      <p className="saved-card-files">
+        <DownloadButton className="link" path={links.applicationPdf(record.id)} filename={record.pdf_filename}>
+          Download {record.pdf_filename}
+        </DownloadButton>
+        {record.letter_filename && (
+          <>
+            {" · "}
+            <DownloadButton className="link" path={links.applicationLetterPdf(record.id)} filename={record.letter_filename}>
+              Download {record.letter_filename}
+            </DownloadButton>
+          </>
+        )}
+      </p>
+      {opened && (
+        <p className="hint">Opened the job page in a new tab. Click the Tailor extension there to fill the form and attach these PDFs.</p>
+      )}
+    </section>
   );
 }

@@ -1,0 +1,27 @@
+/** The value to fill for an answer key, including the keys the extension builds from saved ones. */
+
+export interface CustomAnswer {
+  question: string;
+  answer: string;
+}
+
+export interface Answers {
+  answers: Record<string, string>;
+  custom: CustomAnswer[];
+}
+
+function joined(parts: (string | undefined)[], separator: string): string {
+  return parts.map((p) => p?.trim() ?? "").filter(Boolean).join(separator);
+}
+
+/** The text for ``key``, or "" when it isn't saved. */
+export function answerFor(key: string, data: Answers): string {
+  const a = data.answers;
+  if (key.startsWith("custom:")) {
+    const index = Number(key.slice("custom:".length));
+    return Number.isInteger(index) ? (data.custom[index]?.answer.trim() ?? "") : "";
+  }
+  if (key === "full_name") return joined([a.first_name, a.last_name], " ");
+  if (key === "location") return joined([a.city, a.region, a.country], ", ");
+  return a[key]?.trim() ?? "";
+}

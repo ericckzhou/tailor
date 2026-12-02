@@ -1,5 +1,9 @@
 import { getJson, postForResponse, postJson, putJson } from "./client";
 import type {
+  AnswerBank,
+  AnswersResponse,
+  CapturedPosting,
+  ExtensionStatus,
   AiProviderId,
   ApplicationEvent,
   ApplicationRecord,
@@ -230,6 +234,15 @@ export const api = {
 
   preferences: () => getJson<Preferences>("/api/preferences"),
   savePreferences: (preferences: Preferences) => putJson<Preferences>("/api/preferences", preferences),
+
+  answers: () => getJson<AnswersResponse>("/api/answers"),
+  saveAnswers: (bank: AnswerBank) => putJson<AnswersResponse>("/api/answers", bank),
+
+  extension: () => getJson<ExtensionStatus>("/api/extension"),
+  /** A new token for the browser extension; any earlier one stops working. */
+  pairExtension: () => postJson<ExtensionStatus>("/api/extension/pair", {}),
+  unpairExtension: () => postJson<ExtensionStatus>("/api/extension/unpair", {}),
+  capture: (id: string) => getJson<CapturedPosting>(`/api/captures/${encodeURIComponent(id)}`),
 };
 
 export const links = {

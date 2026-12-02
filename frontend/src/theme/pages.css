@@ -98,10 +98,6 @@
 
 /* ---------- tailor ---------- */
 
-.tailor-page > h2 {
-  flex: none; margin: 0; padding: 24px 0 16px;
-  font-family: var(--serif); font-size: 24px; line-height: 30px; font-weight: 600;
-}
 label.check { margin-right: 24px; }
 
 .coverage-figure { font-size: 40px; line-height: 44px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
