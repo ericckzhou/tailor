@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
-import { APPLICATION_STATUSES, type ApplicationRecord, type ApplicationStatus } from "../api/types";
+import { APPLICATION_STATUSES, type ApplicationRecord, type ApplicationStatus, type CalendarEvent } from "../api/types";
+import { ApplicationTimeline } from "../components/ApplicationTimeline";
 import { coverageColor } from "../components/coverage";
 import { DownloadButton } from "../components/DownloadButton";
 import { DateFilter } from "../components/DateFilter";
@@ -13,6 +14,7 @@ import { type CustomBounds, type DatePreset, inRange, rangeFor } from "./dateFil
 import { formatPay, parseAmount, paysAtLeast } from "./payFilter";
 import { inScoreBand, SCORE_BAND_LABELS, SCORE_BANDS, type ScoreBand } from "./scoreFilter";
 import { DeleteIcon } from "../components/DeleteIcon";
+import { describeWhen, EVENT_KIND_LABELS, localToday, milestoneWindow, nextMilestone, overdueDeadline } from "./milestones";
 
 const STATUS_LABELS: Record<ApplicationStatus, string> = {
   applied: "Applied",
@@ -59,6 +61,33 @@ function StatusPicker({ application, saving, onChange }: StatusPickerProps) {
         </option>
       ))}
     </select>
+  );
+}
+
+interface MilestoneChipsProps {
+  application: ApplicationRecord;
+  events: readonly CalendarEvent[];
+  today: string;
+}
+
+/** The next milestone, and a separate warning when an open offer's deadline has passed. */
+function MilestoneChips({ application, events, today }: MilestoneChipsProps) {
+  const next = nextMilestone(events, application.id, today);
+  const overdue = overdueDeadline(events, application.id, application.status, today);
+  if (!next && !overdue) return null;
+  return (
+    <span className="milestone-chips">
+      {overdue && (
+        <span className="tag tag-bad" title="The offer deadline has passed and the status is still Offer">
+          Deadline passed {describeWhen({ date: overdue.date, time: null }, today)}
+        </span>
+      )}
+      {next && (
+        <span className={next.kind === "offer_deadline" ? "tag tag-edit" : "tag tag-accent"}>
+          {EVENT_KIND_LABELS[next.kind]} · {describeWhen(next, today)}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -129,6 +158,12 @@ function UndoNotice({ deleted, busy, onUndo, onDismiss }: UndoNoticeProps) {
 
 export function ApplicationsPage() {
   const list = useLoad(api.applications);
+  const today = localToday();
+  const milestones = useLoad(() => {
+    const window = milestoneWindow(localToday());
+    return api.events(window.from, window.to);
+  });
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [preset, setPreset] = useState<DatePreset>("all");
@@ -151,6 +186,11 @@ export function ApplicationsPage() {
   const companies = new Set(visible.map((a) => a.company.trim().toLowerCase())).size;
   const interviewing = visible.filter((a) => a.status === "interviewing").length;
   const offers = visible.filter((a) => a.status === "offer").length;
+  const events = milestones.data?.events ?? [];
+
+  function replaceApplication(updated: ApplicationRecord) {
+    list.setData({ applications: applications.map((a) => (a.id === updated.id ? updated : a)) });
+  }
 
   async function remove(id: string) {
     setSaving(id);
@@ -177,6 +217,7 @@ export function ApplicationsPage() {
       const at = Math.min(undo.index, rest.length);
       list.setData({ applications: [...rest.slice(0, at), restored, ...rest.slice(at)] });
       setDeleted(null);
+      void milestones.reload(); // a restore can give the application a new id
     } catch (err) {
       setSaveError(errorMessage(err));
     } finally {
@@ -188,8 +229,7 @@ export function ApplicationsPage() {
     setSaving(id);
     setSaveError(null);
     try {
-      const updated = await api.setApplicationStatus(id, status);
-      list.setData({ applications: applications.map((a) => (a.id === id ? updated : a)) });
+      replaceApplication(await api.setApplicationStatus(id, status));
     } catch (err) {
       setSaveError(errorMessage(err));
     } finally {
@@ -213,6 +253,7 @@ export function ApplicationsPage() {
       </PageHeader>
       <ErrorNotice error={list.error} />
       <ErrorNotice error={saveError} />
+      {milestones.error && <ErrorNotice error={`Could not load milestones: ${milestones.error}`} />}
       {deleted && (
         <UndoNotice
           deleted={deleted}
@@ -269,6 +310,7 @@ export function ApplicationsPage() {
                 <th>Company</th>
                 <th>Role</th>
                 <th>Status</th>
+                <th>Next</th>
                 <th>Score</th>
                 <th>Pay</th>
                 <th>Resume</th>
@@ -279,57 +321,91 @@ export function ApplicationsPage() {
             </thead>
             <tbody>
               {visible.map((a) => (
-                <tr key={a.id}>
-                  <td className="date">{a.date}</td>
-                  <td>
-                    <span className="company">
-                      <span className="avatar avatar-sm" aria-hidden="true">
-                        {a.company.trim().charAt(0).toUpperCase() || "?"}
-                      </span>
-                      {a.company}
-                    </span>
-                  </td>
-                  <td>
-                    {a.job_url ? (
-                      <a href={a.job_url} target="_blank" rel="noopener noreferrer">
-                        {a.role}
-                      </a>
-                    ) : (
-                      a.role
-                    )}
-                  </td>
-                  <td>
-                    <StatusPicker
-                      application={a}
-                      saving={saving === a.id}
-                      onChange={(status) => void changeStatus(a.id, status)}
-                    />
-                  </td>
-                  <td>
-                    <Score coverage={a.coverage} />
-                  </td>
-                  <td className="pay">{formatPay(a) ?? <span className="muted">—</span>}</td>
-                  <td>
-                    <span className="file">
-                      {a.pdf_missing ? (
-                        <span className="muted" title={`The PDF is no longer at private/applications/${a.id}.pdf`}>
-                          {a.pdf_filename} · PDF missing
+                <Fragment key={a.id}>
+                  <tr className={expanded === a.id ? "is-expanded" : undefined}>
+                    <td className="date">{a.date}</td>
+                    <td>
+                      <span className="company">
+                        <span className="avatar avatar-sm" aria-hidden="true">
+                          {a.company.trim().charAt(0).toUpperCase() || "?"}
                         </span>
-                      ) : (
-                        <DownloadButton className="link" path={links.applicationPdf(a.id)} filename={a.pdf_filename}>
-                          {a.pdf_filename}
-                        </DownloadButton>
-                      )}
-                      <span className={a.tailored ? "tag tag-accent" : "tag"}>
-                        {a.tailored ? "tailored" : "as is"}
-                        {a.pages !== null && ` · ${a.pages}p`}
+                        {a.company}
                       </span>
-                    </span>
-                  </td>
-                  <td className="actions">
-                    <DeleteControl application={a} busy={saving === a.id} onDelete={() => void remove(a.id)} />
-                  </td>
-                </tr>
+                    </td>
+                    <td>
+                      {a.job_url ? (
+                        <a href={a.job_url} target="_blank" rel="noopener noreferrer">
+                          {a.role}
+                        </a>
+                      ) : (
+                        a.role
+                      )}
+                    </td>
+                    <td>
+                      <StatusPicker
+                        application={a}
+                        saving={saving === a.id}
+                        onChange={(status) => void changeStatus(a.id, status)}
+                      />
+                      {a.tracking_url && (
+                        <a className="small-link tracking" href={a.tracking_url} target="_blank" rel="noopener noreferrer">
+                          Check status ↗
+                        </a>
+                      )}
+                    </td>
+                    <td>
+                      <MilestoneChips application={a} events={events} today={today} />
+                    </td>
+                    <td>
+                      <Score coverage={a.coverage} />
+                    </td>
+                    <td className="pay">{formatPay(a) ?? <span className="muted">—</span>}</td>
+                    <td>
+                      <span className="file">
+                        {a.pdf_missing ? (
+                          <span className="muted" title={`The PDF is no longer at private/applications/${a.id}.pdf`}>
+                            {a.pdf_filename} · PDF missing
+                          </span>
+                        ) : (
+                          <DownloadButton className="link" path={links.applicationPdf(a.id)} filename={a.pdf_filename}>
+                            {a.pdf_filename}
+                          </DownloadButton>
+                        )}
+                        <span className={a.tailored ? "tag tag-accent" : "tag"}>
+                          {a.tailored ? "tailored" : "as is"}
+                          {a.pages !== null && ` · ${a.pages}p`}
+                        </span>
+                      </span>
+                    </td>
+                    <td className="actions">
+                      <span className="row row-actions">
+                        <button
+                          type="button"
+                          className="small"
+                          aria-expanded={expanded === a.id}
+                          aria-controls={expanded === a.id ? `timeline-${a.id}` : undefined}
+                          aria-label={`Milestones for ${a.role} at ${a.company}`}
+                          onClick={() => setExpanded(expanded === a.id ? null : a.id)}
+                        >
+                          {expanded === a.id ? "Hide" : "Milestones"}
+                        </button>
+                        <DeleteControl application={a} busy={saving === a.id} onDelete={() => void remove(a.id)} />
+                      </span>
+                    </td>
+                  </tr>
+                  {expanded === a.id && (
+                    <tr className="row-details" id={`timeline-${a.id}`}>
+                      <td colSpan={9}>
+                        <ApplicationTimeline
+                          application={a}
+                          today={today}
+                          onApplicationChange={replaceApplication}
+                          onEventsChange={() => void milestones.reload()}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>

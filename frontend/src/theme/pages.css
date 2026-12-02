@@ -144,3 +144,44 @@ label.check { margin-right: 24px; }
 
 .company { gap: 12px; }
 .file button.link { color: var(--accent); }
+
+/* ---------- application milestones ---------- */
+
+.milestone-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.milestone-chips .tag { white-space: nowrap; }
+.small-link { font-size: 12.5px; color: var(--accent); white-space: nowrap; }
+.small-link.tracking { display: block; margin-top: 4px; }
+.row-actions { margin: 0; flex-wrap: nowrap; justify-content: flex-end; gap: 6px; }
+tr.is-expanded > td { border-bottom-color: transparent; }
+tr.row-details > td { background: var(--sunken); padding: 14px 16px 18px; white-space: normal; }
+
+.timeline { display: grid; gap: 10px; max-width: 880px; }
+.timeline-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.timeline .row { margin-top: 0; }
+.tracking-link { gap: 10px; }
+.tracking-input { flex: 1 1 320px; }
+.tracking-link .field-error { margin: 0; flex-basis: 100%; }
+
+.milestones { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.milestone {
+  display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 6px 12px; align-items: center;
+  padding: 8px 10px; border: 1px solid var(--line-faint); border-radius: 8px; background: var(--surface);
+}
+.milestone-past { opacity: 0.65; }
+.milestone-when { font-variant-numeric: tabular-nums; font-weight: 500; }
+.milestone-what { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.milestone-notes-text { flex-basis: 100%; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.milestone-actions { margin: 0; justify-content: flex-end; gap: 6px; }
+.milestone-editing { display: block; }
+
+.milestone-form {
+  display: grid; grid-template-columns: minmax(150px, 1fr) minmax(140px, 1fr) minmax(120px, 1fr); gap: 10px 12px;
+}
+.milestone-form select, .milestone-form input, .milestone-form textarea { width: 100%; margin-top: 6px; }
+.milestone-title, .milestone-notes, .milestone-buttons { grid-column: 1 / -1; }
+.milestone-buttons { margin-top: 0; }
+
+@media (max-width: 640px) {
+  .milestone, .milestone-form { grid-template-columns: minmax(0, 1fr); }
+  .milestone-actions { justify-content: flex-start; }
+}

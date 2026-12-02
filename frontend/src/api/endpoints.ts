@@ -1,11 +1,14 @@
 import { getJson, postForResponse, postJson, putJson } from "./client";
 import type {
   AiProviderId,
+  ApplicationEvent,
   ApplicationRecord,
   ApplicationStatus,
   BankChange,
+  CalendarEvent,
   CustomEntryInput,
   EducationInput,
+  EventInput,
   BulletResult,
   BulletsResponse,
   CheckResult,
@@ -176,6 +179,19 @@ export const api = {
   /** Undo a delete; the restored record has a new id if the old one has been taken again. */
   restoreApplication: (id: string) =>
     postJson<ApplicationRecord>(`/api/applications/${encodeURIComponent(id)}/restore`, {}),
+  setTrackingUrl: (id: string, trackingUrl: string | null) =>
+    putJson<ApplicationRecord>(`/api/applications/${encodeURIComponent(id)}/tracking-url`, { tracking_url: trackingUrl }),
+  applicationEvents: (id: string) =>
+    getJson<{ events: ApplicationEvent[] }>(`/api/applications/${encodeURIComponent(id)}/events`),
+  addEvent: (id: string, event: EventInput) =>
+    postJson<ApplicationEvent>(`/api/applications/${encodeURIComponent(id)}/events`, event),
+  updateEvent: (id: string, eventId: number, event: EventInput) =>
+    putJson<ApplicationEvent>(`/api/applications/${encodeURIComponent(id)}/events/${eventId}`, event),
+  removeEvent: (id: string, eventId: number) =>
+    postJson<{ removed: number }>(`/api/applications/${encodeURIComponent(id)}/events/${eventId}/remove`, {}),
+  /** Milestones of listed applications dated ``from`` through ``to`` (local YYYY-MM-DD, inclusive). */
+  events: (from: string, to: string) =>
+    getJson<{ events: CalendarEvent[] }>(`/api/events?${new URLSearchParams({ from, to })}`),
   createApplication: ({ rewordings, skills, wordings, terms, arrangement, ...application }: NewApplication) =>
     postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills, wordings, terms, arrangement })),
 

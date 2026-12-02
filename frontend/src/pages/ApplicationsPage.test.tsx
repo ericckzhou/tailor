@@ -1,8 +1,20 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { mockApi } from "../test/mockApi";
+import { type Handler, mockApi, type Reply } from "../test/mockApi";
 import { ApplicationsPage } from "./ApplicationsPage";
+import { localToday, milestoneWindow } from "./milestones";
+
+/** The milestones request the page makes for today's window. */
+function eventsRoute(): string {
+  const { from, to } = milestoneWindow(localToday());
+  return `GET /api/events?from=${from}&to=${to}`;
+}
+
+/** mockApi with no milestones unless a test gives some. */
+function mockPage(routes: Record<string, Handler | Reply>) {
+  return mockApi({ [eventsRoute()]: { body: { events: [] } }, ...routes });
+}
 
 const record = {
   id: "2026-11-30_acme_dev",
@@ -30,7 +42,7 @@ const record = {
 describe("ApplicationsPage", () => {
   it("lists applications with links", async () => {
     const untailored = { ...record, id: "x", job_url: null, pages: null, tailored: false, role: "Ops" };
-    mockApi({ "GET /api/applications": { body: { applications: [record, untailored] } } });
+    mockPage({ "GET /api/applications": { body: { applications: [record, untailored] } } });
     render(<ApplicationsPage />);
     expect(await screen.findByRole("link", { name: "Dev" })).toHaveAttribute("href", "https://jobs.example/1");
     expect(screen.getByText("tailored · 1p")).toBeInTheDocument();
@@ -39,14 +51,14 @@ describe("ApplicationsPage", () => {
   });
 
   it("says when an application's PDF is missing instead of offering a download", async () => {
-    mockApi({ "GET /api/applications": { body: { applications: [{ ...record, pdf_missing: true }] } } });
+    mockPage({ "GET /api/applications": { body: { applications: [{ ...record, pdf_missing: true }] } } });
     render(<ApplicationsPage />);
     expect(await screen.findByText("Jane-Doe-Resume.pdf · PDF missing")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Jane-Doe-Resume.pdf" })).not.toBeInTheDocument();
   });
 
   it("asks where to save an application's PDF", async () => {
-    const calls = mockApi({
+    const calls = mockPage({
       "GET /api/applications": { body: { applications: [record] } },
       "GET /api/applications/2026-11-30_acme_dev/resume.pdf": { raw: "%PDF-1.5" },
     });
@@ -68,7 +80,7 @@ describe("ApplicationsPage", () => {
 
   it("shows each application's score and status", async () => {
     const untailored = { ...record, id: "x", coverage: null, status: "rejected" as const, role: "Ops" };
-    mockApi({ "GET /api/applications": { body: { applications: [record, untailored] } } });
+    mockPage({ "GET /api/applications": { body: { applications: [record, untailored] } } });
     render(<ApplicationsPage />);
     expect(await screen.findByText("81%")).toBeInTheDocument();
     expect(screen.getByText("—")).toBeInTheDocument();
@@ -78,7 +90,7 @@ describe("ApplicationsPage", () => {
 
   it("saves a status change", async () => {
     const user = userEvent.setup();
-    const calls = mockApi({
+    const calls = mockPage({
       "GET /api/applications": { body: { applications: [record] } },
       "PUT /api/applications/2026-11-30_acme_dev/status": (body) => ({
         body: { ...record, ...(body as object), status_updated: "2026-12-01T09:00:00+00:00" },
@@ -94,7 +106,7 @@ describe("ApplicationsPage", () => {
 
   it("keeps the old status and says why when saving fails", async () => {
     const user = userEvent.setup();
-    mockApi({
+    mockPage({
       "GET /api/applications": { body: { applications: [record] } },
       "PUT /api/applications/2026-11-30_acme_dev/status": { status: 404, body: { detail: "no such application" } },
     });
@@ -108,7 +120,7 @@ describe("ApplicationsPage", () => {
   it("deletes an application after confirming", async () => {
     const user = userEvent.setup();
     const other = { ...record, id: "2026-11-29_beta_ops", company: "Beta", role: "Ops" };
-    const calls = mockApi({
+    const calls = mockPage({
       "GET /api/applications": { body: { applications: [record, other] } },
       "POST /api/applications/2026-11-30_acme_dev/remove": { body: { removed: record.id } },
     });
@@ -132,7 +144,7 @@ describe("ApplicationsPage", () => {
     const before = { ...record, id: "2026-12-01_zeta_qa", company: "Zeta", role: "QA" };
     const after = { ...record, id: "2026-11-29_beta_ops", company: "Beta", role: "Ops" };
     const restored = { ...record, id: `${record.id}-2` }; // the old id was taken again
-    const calls = mockApi({
+    const calls = mockPage({
       "GET /api/applications": { body: { applications: [before, record, after] } },
       "POST /api/applications/2026-11-30_acme_dev/remove": { body: { removed: record.id } },
       "POST /api/applications/2026-11-30_acme_dev/restore": { body: restored },
@@ -153,7 +165,7 @@ describe("ApplicationsPage", () => {
 
   it("lets the delete notice be dismissed", async () => {
     const user = userEvent.setup();
-    mockApi({
+    mockPage({
       "GET /api/applications": { body: { applications: [record] } },
       "POST /api/applications/2026-11-30_acme_dev/remove": { body: { removed: record.id } },
     });
@@ -165,7 +177,7 @@ describe("ApplicationsPage", () => {
 
   it("says why when undoing a delete fails", async () => {
     const user = userEvent.setup();
-    mockApi({
+    mockPage({
       "GET /api/applications": { body: { applications: [record] } },
       "POST /api/applications/2026-11-30_acme_dev/remove": { body: { removed: record.id } },
       "POST /api/applications/2026-11-30_acme_dev/restore": {
@@ -182,7 +194,7 @@ describe("ApplicationsPage", () => {
 
   it("keeps an application when deletion is cancelled", async () => {
     const user = userEvent.setup();
-    const calls = mockApi({ "GET /api/applications": { body: { applications: [record] } } });
+    const calls = mockPage({ "GET /api/applications": { body: { applications: [record] } } });
     render(<ApplicationsPage />);
     await user.click(await screen.findByRole("button", { name: "Delete Dev at Acme" }));
     await user.click(screen.getByRole("button", { name: "Keep" }));
@@ -193,7 +205,7 @@ describe("ApplicationsPage", () => {
 
   it("keeps the row and says why when deleting fails", async () => {
     const user = userEvent.setup();
-    mockApi({
+    mockPage({
       "GET /api/applications": { body: { applications: [record] } },
       "POST /api/applications/2026-11-30_acme_dev/remove": { status: 404, body: { detail: "no such application" } },
     });
@@ -217,7 +229,7 @@ describe("ApplicationsPage", () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(2026, 10, 30, 12));
-      mockApi({ "GET /api/applications": { body: { applications } } });
+      mockPage({ "GET /api/applications": { body: { applications } } });
     });
     afterEach(() => vi.useRealTimers());
 
@@ -257,7 +269,7 @@ describe("ApplicationsPage", () => {
 
     it("says so when nothing matches", async () => {
       const user = userEvent.setup();
-      mockApi({ "GET /api/applications": { body: { applications: [applications[4]] } } });
+      mockPage({ "GET /api/applications": { body: { applications: [applications[4]] } } });
       render(<ApplicationsPage />);
       await screen.findByText("Old role");
       await user.click(screen.getByRole("button", { name: "Today" }));
@@ -285,7 +297,7 @@ describe("ApplicationsPage", () => {
 
     it("narrows by status", async () => {
       const user = userEvent.setup();
-      mockApi({ "GET /api/applications": { body: { applications } } });
+      mockPage({ "GET /api/applications": { body: { applications } } });
       render(<ApplicationsPage />);
       await screen.findByText("Strong role");
       await user.selectOptions(screen.getByRole("combobox", { name: "Filter by status" }), "applied");
@@ -294,7 +306,7 @@ describe("ApplicationsPage", () => {
 
     it("narrows by score band and combines with status", async () => {
       const user = userEvent.setup();
-      mockApi({ "GET /api/applications": { body: { applications } } });
+      mockPage({ "GET /api/applications": { body: { applications } } });
       render(<ApplicationsPage />);
       await screen.findByText("Strong role");
       const score = screen.getByRole("combobox", { name: "Filter by score" });
@@ -308,7 +320,7 @@ describe("ApplicationsPage", () => {
     });
 
     it("does not offer a No score option", async () => {
-      mockApi({ "GET /api/applications": { body: { applications } } });
+      mockPage({ "GET /api/applications": { body: { applications } } });
       render(<ApplicationsPage />);
       await screen.findByText("Strong role");
       const score = screen.getByRole("combobox", { name: "Filter by score" });
@@ -336,7 +348,7 @@ describe("ApplicationsPage", () => {
     const shown = () => screen.queryAllByText(/ role$/).map((el) => el.textContent);
 
     it("shows each application's pay", async () => {
-      mockApi({ "GET /api/applications": { body: { applications } } });
+      mockPage({ "GET /api/applications": { body: { applications } } });
       render(<ApplicationsPage />);
       expect(await screen.findByText("$100k–$200k / yr")).toBeInTheDocument();
       expect(screen.getByText("$30–$60 / hr")).toBeInTheDocument();
@@ -344,7 +356,7 @@ describe("ApplicationsPage", () => {
 
     it("keeps applications whose pay reaches the minimum a year", async () => {
       const user = userEvent.setup();
-      mockApi({ "GET /api/applications": { body: { applications } } });
+      mockPage({ "GET /api/applications": { body: { applications } } });
       render(<ApplicationsPage />);
       await screen.findByText("Rich role");
       const box = screen.getByRole("textbox", { name: "Minimum yearly pay" });
@@ -360,7 +372,7 @@ describe("ApplicationsPage", () => {
 
     it("ignores a minimum it cannot read", async () => {
       const user = userEvent.setup();
-      mockApi({ "GET /api/applications": { body: { applications } } });
+      mockPage({ "GET /api/applications": { body: { applications } } });
       render(<ApplicationsPage />);
       await screen.findByText("Rich role");
       const box = screen.getByRole("textbox", { name: "Minimum yearly pay" });
@@ -371,7 +383,7 @@ describe("ApplicationsPage", () => {
   });
 
   it("shows load errors", async () => {
-    mockApi({ "GET /api/applications": { status: 500, body: { detail: "disk error" } } });
+    mockPage({ "GET /api/applications": { status: 500, body: { detail: "disk error" } } });
     render(<ApplicationsPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("disk error");
   });

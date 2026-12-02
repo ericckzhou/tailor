@@ -410,6 +410,34 @@ export interface ApplicationRecord {
   salary_max: number | null;
   salary_currency: string | null;
   salary_period: PayPeriod | null;
+  /** Where the user checks on the application, e.g. a candidate portal; http(s) only. */
+  tracking_url: string | null;
+}
+
+export const EVENT_KINDS = ["assessment", "interview", "offer_deadline", "follow_up", "other"] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+/** A milestone as entered. ``date`` is local YYYY-MM-DD; ``time`` is local HH:MM, or null for all day. */
+export interface EventInput {
+  kind: EventKind;
+  date: string;
+  time: string | null;
+  title: string | null;
+  notes: string | null;
+}
+
+export interface ApplicationEvent extends EventInput {
+  id: number;
+  application_id: string;
+  created_at: string;
+  updated_at: string | null;
+}
+
+/** A milestone with what the calendar shows about its application. */
+export interface CalendarEvent extends ApplicationEvent {
+  company: string;
+  role: string;
+  status: ApplicationStatus;
 }
 
 export type PayPeriod = "year" | "month" | "hour";
