@@ -9,10 +9,11 @@ import { emit, mark, setValue, sleep, WAIT } from "./dom";
 import { collectFields, hasAnswer, type FieldKind, type FormField } from "./fields";
 import { pickOption } from "./options";
 import { fillHistory, findSections, pickDegree, type History } from "./history";
+import { pickRace } from "./race";
 import { fillWidget, type Picker } from "./widgets";
 
 // Answers whose options a form words its own way; every other answer uses pickOption.
-const PICKERS: Partial<Record<string, Picker>> = { degree_level: pickDegree };
+const PICKERS: Partial<Record<string, Picker>> = { degree_level: pickDegree, race: pickRace };
 
 export interface FilePayload {
   name: string;
