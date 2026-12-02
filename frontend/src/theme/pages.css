@@ -226,8 +226,21 @@ tr.is-linked > td { animation: linked-row 2.4s var(--ease-out); }
 
 /* ---------- calendar ---------- */
 
-.upcoming { display: grid; gap: 8px; margin-bottom: 18px; max-width: 880px; }
+/* Month grid as the main column, the next-14-days agenda as a rail beside it. */
+.cal-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); gap: 16px; align-items: start; }
+
+.upcoming { display: grid; gap: 10px; padding: 14px 14px 16px; }
 .upcoming p { margin: 0; }
+.upcoming .timeline-label { min-height: 30px; }
+/* In the narrow rail the actions sit under the text instead of in a third column. */
+.upcoming .milestone { grid-template-columns: 48px minmax(0, 1fr); gap: 4px 10px; background: var(--sunken); border-color: transparent; border-left-color: var(--kind, var(--line-strong)); }
+.upcoming .milestone-date { background: var(--surface); }
+.upcoming .milestone-actions { grid-column: 2; justify-content: flex-start; }
+
+@media (max-width: 1100px) {
+  .cal-layout { grid-template-columns: minmax(0, 1fr); }
+  .upcoming { order: -1; }
+}
 
 .cal-card { padding: 14px 16px 16px; }
 .cal-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
@@ -243,11 +256,13 @@ tr.is-linked > td { animation: linked-row 2.4s var(--ease-out); }
   border-top: 1px solid var(--line); border-left: 1px solid var(--line);
 }
 .cal-day {
-  min-height: 104px; min-width: 0; padding: 6px 6px 8px;
+  min-height: 84px; min-width: 0; padding: 5px 6px 6px;
   border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--surface);
 }
-.cal-day.is-outside { background: var(--sunken); }
+.cal-day.is-outside { background: color-mix(in srgb, var(--sunken) 45%, var(--surface)); }
 .cal-day.is-outside .cal-daynum { color: var(--faint); }
+.cal-day.is-outside .cal-events { opacity: 0.65; }
+.cal-day:not(.is-outside):hover { background: color-mix(in srgb, var(--hover) 40%, var(--surface)); }
 .cal-daynum {
   display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 999px;
   font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted);

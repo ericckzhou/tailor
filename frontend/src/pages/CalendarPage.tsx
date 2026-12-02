@@ -108,7 +108,7 @@ interface UpcomingProps {
 
 function Upcoming({ events, today, loading }: UpcomingProps) {
   return (
-    <section className="upcoming" aria-labelledby="upcoming-title">
+    <section className="card upcoming" aria-labelledby="upcoming-title">
       <h3 id="upcoming-title" className="timeline-label">
         Next {UPCOMING_DAYS} days
       </h3>
@@ -263,7 +263,7 @@ export function CalendarPage() {
 
   return (
     <section>
-      <PageHeader step="Step 3 · Track" title="Calendar" />
+      <PageHeader step="Step 4 · Plan" title="Calendar" />
       {upcoming.error && <ErrorNotice error={`Could not load upcoming dates: ${upcoming.error}`} />}
       {monthEvents.error && <ErrorNotice error={`Could not load key dates: ${monthEvents.error}`} />}
       <div className="filters">
@@ -276,11 +276,13 @@ export function CalendarPage() {
           onChange={setScope}
         />
       </div>
-      <Upcoming events={(upcoming.data?.events ?? []).filter(keep)} today={today} loading={upcoming.loading} />
-      <div className="card cal-card">
-        <MonthNav month={month} thisMonth={thisMonth} earlier={earlier} later={later} onMonth={setMonth} />
-        <MonthGrid month={month} today={today} byDay={byDay} loading={loading} />
-        {!loading && inMonth === 0 && <p className="cal-empty muted">No key dates in {monthLabel(month)}.</p>}
+      <div className="cal-layout">
+        <div className="card cal-card">
+          <MonthNav month={month} thisMonth={thisMonth} earlier={earlier} later={later} onMonth={setMonth} />
+          <MonthGrid month={month} today={today} byDay={byDay} loading={loading} />
+          {!loading && inMonth === 0 && <p className="cal-empty muted">No key dates in {monthLabel(month)}.</p>}
+        </div>
+        <Upcoming events={(upcoming.data?.events ?? []).filter(keep)} today={today} loading={upcoming.loading} />
       </div>
     </section>
   );
