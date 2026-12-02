@@ -84,6 +84,17 @@ FIELDS: tuple[AnswerField, ...] = (
         "Whether the candidate was previously employed by the hiring company or its affiliates (yes/no); "
         "never filled when the question names an employer on the resume",
     ),
+    AnswerField(
+        "degree_level", "Education", "Degree level",
+        "Your highest degree as forms list it, e.g. Bachelor's or Bachelors - Honours; picked for your first school",
+    ),
+    AnswerField("field_of_study", "Education", "Field of study", "Major or field of study of your first school"),
+    AnswerField("gpa", "Education", "GPA", "Grade point average of the most recent school, e.g. 3.8/4.0"),
+    AnswerField("graduation_date", "Education", "Graduation date", "When the candidate graduated or will graduate, e.g. April 2025"),
+    AnswerField(
+        "internship_count", "Education", "Internships / co-ops completed",
+        "How many internships or co-op terms the candidate has completed",
+    ),
     AnswerField("gender", "Voluntary self-identification", "Gender", "Gender identity (EEO, voluntary)"),
     AnswerField("pronouns", "Voluntary self-identification", "Pronouns", "Pronouns"),
     AnswerField(

@@ -31,6 +31,8 @@ export interface FillOptions {
   jobCountry: string;
   attachResume: boolean;
   attachLetter: boolean;
+  /** Keep filling each new step of the form (and the page again after a reload) until the user stops it. */
+  follow: boolean;
 }
 
 /** One fill across all of a tab's frames; ``left`` fields carry the frame they're in. */
@@ -50,6 +52,9 @@ export type Request =
   | { type: "fillDraft"; tabId: number; id: string; text: string }
   | { type: "keepDraft"; tabId: number; id: string; text: string }
   | { type: "clearDrafts"; tabId: number };
+
+/** What the page itself may ask: only to stop following the form, from the checklist's Stop. */
+export type PageRequest = { type: "stopFollowing" };
 
 /** The job the form is for: the picked application, else what the page shows. */
 export interface DraftJob {

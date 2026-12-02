@@ -6,6 +6,7 @@ from dataclasses import asdict
 
 from fastapi import APIRouter, Request
 
+from app.answers.derived import resume_extras
 from app.answers.model import FIELDS, AnswerBank, resume_defaults
 from app.answers.store import AnswerStore
 from app.profile.store import ProfileStore
@@ -27,7 +28,7 @@ def answers_payload(request: Request) -> dict:
     return {
         "fields": [asdict(f) for f in FIELDS],
         **bank.model_dump(mode="json"),
-        "from_resume": resume_defaults(resume.header) if resume is not None else {},
+        "from_resume": {**resume_defaults(resume.header), **resume_extras(resume)} if resume is not None else {},
     }
 
 

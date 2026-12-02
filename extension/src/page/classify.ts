@@ -50,6 +50,12 @@ const RULES: [RegExp, string][] = [
   [/salary|compensation|pay\s*expectation|desired\s*pay|expected\s*pay/, "salary_expectation"],
   [/start\s*date|notice\s*period|when\s*can\s*you\s*start|earliest.*start|available\s*to\s*start|availability\s*to\s*start/, "start_date"],
   [/how\s*did\s*you\s*(hear|find|learn)|where\s*did\s*you\s*(hear|find|see)|^source$|referral\s*source/, "how_heard"],
+  [/^(highest\s+)?(level\s+of\s+)?(education|degree)(\s+(level|type|obtained|earned))?$/, "degree_level"],
+  [/^(discipline|major|field\s+of\s+study|area\s+of\s+study|program(\s+of\s+study)?)$/, "field_of_study"],
+  [/\b(c?gpa|grade\s*point)\b/, "gpa"],
+  [/\bgraduat/, "graduation_date"],
+  [/how\s*many\b.*\b(internships?|co\s*ops?)\b|number\s*of\s*(internships?|co\s*ops?)\b/, "internship_count"],
+  [/\b(over|more\s*than|at\s*least|minimum\s*(of\s*)?)\s*\d+\s*\+?\s*years?\b/, "years_over"],
   [/years\s*of\s*(professional\s*|relevant\s*|work\s*)?experience|how\s*many\s*years/, "years_experience"],
   [/current\s*(or\s*(most\s*)?recent\s*)?(company|employer)|(most\s*)?recent\s*(company|employer)|^company(\s*name)?$|^employer$|^org$/, "current_company"],
   [/current\s*(job\s*)?title|(current|recent)\s*(role|position)|^(job\s*)?title$/, "current_title"],
@@ -60,11 +66,12 @@ const RULES: [RegExp, string][] = [
   [/veteran/, "veteran"],
   [/disabilit/, "disability"],
   [/street|^(home\s*|mailing\s*)?address(\s*line)?(\s*1)?$/, "address"],
+  // "Location (City)" wants the whole place, so a search box finds the right Toronto.
+  [/\blocation\b|where\s*are\s*you\s*(located|based)|currently\s*(located|based)/, "location"],
   [/\bcity\b|\btown\b/, "city"],
   [/zip|postal|post\s*code/, "postal_code"],
   [/\bstate\b|province|\bregion\b/, "region"],
   [/country/, "country"],
-  [/\blocation\b|where\s*are\s*you\s*(located|based)|currently\s*(located|based)|^location/, "location"],
 ];
 
 const FILE_RULES: [RegExp, FileKey][] = [

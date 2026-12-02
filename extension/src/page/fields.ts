@@ -1,7 +1,8 @@
 /** Find the fields of an application form and the question each one asks. */
 import { isShown } from "./dom";
 import { oneLine } from "./text";
-import { shownValue, widgetOf, WIDGET_SELECTOR, type Widget } from "./widgets";
+import { isPlaceholder } from "./options";
+import { shownValue, widgetAnswered, widgetOf, WIDGET_SELECTOR, type Widget } from "./widgets";
 
 /** ``choice`` and ``multi`` are script-drawn dropdowns (see widgets.ts); the rest are native controls. */
 export type FieldKind = "text" | "textarea" | "select" | "radio" | "checkbox" | "file" | "choice" | "multi";
@@ -134,7 +135,7 @@ function widgetLabel(el: HTMLElement, widget: Widget): string {
   const before = textBefore(el);
   if (before) return before;
   const shown = shownValue(el, widget);
-  const aria = oneLine((el.getAttribute("aria-label") ?? "").replace(shown, " ").replace(/required/i, " "), MAX_LABEL);
+  const aria = oneLine((el.getAttribute("aria-label") ?? "").replace(shown, " ").replace(/\brequired\b/i, " "), MAX_LABEL);
   if (aria) return aria;
   return oneLine(el.getAttribute("placeholder"), MAX_LABEL) || humanize(el.getAttribute("name") || el.id || "");
 }
@@ -235,4 +236,28 @@ export function collectFields(root: Document | HTMLElement, prefix = "f"): FormF
     field.elements.forEach((r) => r.setAttribute(FIELD_ATTR, field.id));
   }
   return fields;
+}
+
+/** Whether ``field`` already holds an answer, the user's or an earlier fill's. */
+export function hasAnswer(field: FormField): boolean {
+  const el = field.elements[0] as HTMLInputElement;
+  switch (field.kind) {
+    case "text":
+    case "textarea":
+      return el.value.trim() !== "";
+    case "select": {
+      const select = el as unknown as HTMLSelectElement;
+      const chosen = select.options[select.selectedIndex];
+      return !!chosen && select.value !== "" && !isPlaceholder(chosen.textContent ?? "");
+    }
+    case "radio":
+      return field.elements.some((r) => (r as HTMLInputElement).checked);
+    case "checkbox":
+      return el.checked;
+    case "file":
+      return (el.files?.length ?? 0) > 0;
+    case "choice":
+    case "multi":
+      return !!field.widget && widgetAnswered(el, field.widget);
+  }
 }

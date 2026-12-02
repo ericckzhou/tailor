@@ -27,6 +27,14 @@ describe("classify", () => {
     ["Current Company", "current_company"],
     ["Current title", "current_title"],
     ["Gender", "gender"],
+    ["Location (City)", "location"],
+    ["City", "city"],
+    ["Degree", "degree_level"],
+    ["Highest level of education", "degree_level"],
+    ["Discipline", "field_of_study"],
+    ["Do you have a degree in Computer Science?", null],
+    ["What is your GPA?", "gpa"],
+    ["When do you graduate?", "graduation_date"],
     ["Are you Hispanic/Latino?", "hispanic_latino"],
     ["Race", "race"],
     ["Veteran Status", "veteran"],
@@ -44,6 +52,10 @@ describe("classify", () => {
     ["Have you worked for Acme before?", "former_employee"],
     ["Are you a former employee?", "former_employee"],
     ["Phone Device Type", "phone_type"],
+    ["Please indicate your most recent GPA", "gpa"],
+    ["Please select and confirm your graduation date", "graduation_date"],
+    ["How many software engineering or closely related technical internships have you completed", "internship_count"],
+    ["Do you have over 2 years of industry work experience (non-internship experience)?", "years_over"],
     ["Country Phone Code", "phone_code"],
   ])("%s -> %s", (label, key) => {
     expect(text(label)).toBe(key);
@@ -102,6 +114,55 @@ describe("pickOption", () => {
     expect(pickOption(["I am not a protected veteran", "I identify as a protected veteran"], "not a protected veteran")).toBe(0);
     expect(pickOption(["United States", "Canada"], "Toronto, Ontario, Canada")).toBe(1);
     expect(pickOption(["Yes"], "")).toBe(-1);
+  });
+
+  it("reads No as the one option that says not, and Yes as the one that doesn't", () => {
+    const veteran = ["I am not a protected veteran", "I identify as one or more of the classifications of a protected veteran", "I don't wish to answer"];
+    expect(pickOption(veteran, "No")).toBe(0);
+    expect(pickOption(veteran, "Yes")).toBe(1);
+    expect(pickOption(["I am not sure", "I do not know"], "No")).toBe(-1);
+  });
+
+  it("picks a part of a longer answer: East Asian picks Asian", () => {
+    const race = ["American Indian or Alaskan Native", "Asian", "Black or African American", "White", "Two or More Races"];
+    expect(pickOption(race, "East Asian")).toBe(1);
+  });
+
+  it("puts a number in the range that holds it", () => {
+    const gpa = ["Below 2.5", "2.5 - 2.99", "3.0 - 3.49", "3.5 - 4.0"];
+    expect(pickOption(gpa, "3.05")).toBe(2);
+    expect(pickOption(gpa, "3.8/4.0")).toBe(3);
+    expect(pickOption(gpa, "2.1")).toBe(0);
+    expect(pickOption(["3.5+", "3.0-3.49", "Less than 3.0"], "3.7")).toBe(0);
+    expect(pickOption(["3.0", "3.1"], "3.05")).toBe(-1);
+  });
+
+  it("matches a date by month, then season, then year", () => {
+    expect(pickOption(["July 2024", "August 2024"], "Aug 2024")).toBe(1);
+    expect(pickOption(["Spring 2024", "Summer 2024", "Fall 2024"], "Aug 2024")).toBe(1);
+    expect(pickOption(["Fall 2025", "Winter 2026"], "December 2025")).toBe(0);
+    expect(pickOption(["2023", "2024", "2025"], "Aug 2024")).toBe(1);
+    expect(pickOption(["2025", "2026"], "Aug 2024")).toBe(-1);
+    expect(pickOption(["May 2027", "Dec 2027"], "2027-05")).toBe(0);
+  });
+
+  it("matches a date inside a span of months, and a past one as already graduated", () => {
+    const terms = ["Sept - Dec 2026", "Jan - April 2027", "May - Aug 2027", "Sept - Dec 2027", "Already Graduated", "Other"];
+    expect(pickOption(terms, "April 2027")).toBe(1);
+    expect(pickOption(terms, "2027-06")).toBe(2);
+    expect(pickOption(terms, "Aug 2024")).toBe(4);
+    expect(pickOption(terms, "Aug 2030")).toBe(-1);
+  });
+
+  it("leaves a number that falls between ranges", () => {
+    expect(pickOption(["3.6 - 4.0", "3.1 - 3.5", "3.0 or under"], "3.05")).toBe(-1);
+    expect(pickOption(["3.6 - 4.0", "3.1 - 3.5", "3.0 or under"], "3.0")).toBe(2);
+  });
+
+  it("matches a place part by part, short names included", () => {
+    const places = ["Toronto, Ohio, United States", "Toronto, Ontario, Canada", "Toronto Island, Ontario, Canada"];
+    expect(pickOption(places, "Toronto, ON, Canada")).toBe(1);
+    expect(pickOption(places, "Toronto, ON")).toBe(1);
   });
 });
 

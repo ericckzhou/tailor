@@ -227,6 +227,25 @@ def test_applications_match_the_page_and_serve_pdfs(client: TestClient) -> None:
     assert client.get(f"/api/ext/applications/{made['id']}/cover-letter.pdf", headers=headers).status_code == 404
 
 
+def test_history_lists_jobs_schools_and_skills(client: TestClient) -> None:
+    headers = pair(client)
+    body = client.get("/api/ext/history", headers=headers).json()
+    assert body["jobs"] and body["schools"] and body["skills"]
+    job = body["jobs"][0]
+    assert job["title"] and job["company"]
+    assert job["description"].startswith("- ")
+    assert isinstance(job["current"], bool)
+    assert client.get("/api/ext/history", params={"application_id": "2026-01-01_nope_nope"}, headers=headers).status_code == 404
+    assert client.get("/api/ext/history", headers=UI).status_code == 401
+
+
+def test_history_uses_the_application_resume(client: TestClient) -> None:
+    headers = pair(client)
+    made = client.post("/api/applications", json={"company": "Initech", "role": "Dev", "date": "2026-12-01"}, headers=UI).json()
+    body = client.get("/api/ext/history", params={"application_id": made["id"]}, headers=headers).json()
+    assert body == client.get("/api/ext/history", headers=headers).json()  # saved from the profile as it is
+
+
 def test_tracking_link_also_matches(client: TestClient) -> None:
     made = client.post("/api/applications", json={"company": "Initech", "role": "Dev", "date": "2026-12-01"}, headers=UI).json()
     client.put(f"/api/applications/{made['id']}/tracking-url", json={"tracking_url": "https://initech.wd5.myworkdayjobs.com/apply/1"}, headers=UI)

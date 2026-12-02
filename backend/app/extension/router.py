@@ -23,12 +23,13 @@ from app.export.archive import ApplicationArchive, ApplicationNotFound, Applicat
 from app.export.matching import find_earlier, normalize_url
 from app.export.router import application_letter_pdf, application_pdf
 from app.extension.captures import Capture, CaptureBox
+from app.extension.history import history
 from app.extension.match import MatchRequest, match_fields
 from app.extension.pairing import PairingStore
 from app.letter.check import check_passage
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
-from app.profile.store import ProfileStore
+from app.profile.store import ProfileStore, _yaml
 from app.rewrite.provider import RewriterError, RewriterTimeout
 from app.rewrite.router import _required_rewriter
 from app.screening.draft import (
@@ -183,6 +184,24 @@ def extension_resume(application_id: str, request: Request) -> FileResponse:
 @ext_router.get("/applications/{application_id}/cover-letter.pdf")
 def extension_letter(application_id: str, request: Request) -> FileResponse:
     return application_letter_pdf(application_id, request)
+
+
+@ext_router.get("/history")
+def extension_history(request: Request, application_id: str | None = None) -> dict:
+    """Jobs, schools and skills for a form's experience step: the application's own tailored resume
+    when one is picked (its bullets read as sent), else the profile."""
+    resume = _profile(request)
+    if application_id:
+        try:
+            details = _archive(request).details(application_id)
+        except (ApplicationNotFound, ValueError) as exc:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "no such application") from exc
+        if details.resume_yml:
+            try:
+                resume = Resume.model_validate(_yaml().load(details.resume_yml))
+            except ValueError:
+                pass  # an application saved by an older version: the profile still answers
+    return history(resume)
 
 
 @ext_router.post("/match-fields")

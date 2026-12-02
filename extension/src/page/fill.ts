@@ -5,10 +5,14 @@
 import { adapterKeys } from "./adapters";
 import { answerFor, type Answers, needsJobCountry } from "./answers";
 import { classify, normalize, type FileKey } from "./classify";
-import { emit, setValue, sleep, WAIT } from "./dom";
-import { collectFields, type FieldKind, type FormField } from "./fields";
-import { isPlaceholder, pickOption } from "./options";
-import { fillWidget, widgetAnswered } from "./widgets";
+import { emit, mark, setValue, sleep, WAIT } from "./dom";
+import { collectFields, hasAnswer, type FieldKind, type FormField } from "./fields";
+import { pickOption } from "./options";
+import { fillHistory, findSections, pickDegree, type History } from "./history";
+import { fillWidget, type Picker } from "./widgets";
+
+// Answers whose options a form words its own way; every other answer uses pickOption.
+const PICKERS: Partial<Record<string, Picker>> = { degree_level: pickDegree };
 
 export interface FilePayload {
   name: string;
@@ -17,6 +21,8 @@ export interface FilePayload {
 
 export interface FillData extends Answers {
   files: Partial<Record<FileKey, FilePayload>>;
+  /** Jobs, schools and skills for an experience step; absent when Tailor couldn't send them. */
+  history?: History;
 }
 
 /**
@@ -41,42 +47,18 @@ export interface FillReport {
   /** Fields that already had an answer, left as they were. */
   kept: number;
   left: LeftField[];
+  /** Jobs, schools and skills added to an experience step, one line each. */
+  added?: string[];
+  /** What the experience step couldn't do, for the user to finish. */
+  problems?: string[];
 }
 
 export type SetFiles = (input: HTMLInputElement, files: File[]) => void;
 
-const FILLED_STYLE = "2px solid #5b7cfa";
-
 /** The text Tailor last put in each box, so a later fill replaces only that and never the user's own edits. */
 const written = new WeakMap<HTMLElement, string>();
 
-function mark(el: HTMLElement): void {
-  el.style.outline = FILLED_STYLE;
-  el.setAttribute("data-tailor-filled", "");
-}
 
-function hasAnswer(field: FormField): boolean {
-  const el = field.elements[0] as HTMLInputElement;
-  switch (field.kind) {
-    case "text":
-    case "textarea":
-      return el.value.trim() !== "";
-    case "select": {
-      const select = el as unknown as HTMLSelectElement;
-      const chosen = select.options[select.selectedIndex];
-      return !!chosen && select.value !== "" && !isPlaceholder(chosen.textContent ?? "");
-    }
-    case "radio":
-      return field.elements.some((r) => (r as HTMLInputElement).checked);
-    case "checkbox":
-      return el.checked;
-    case "file":
-      return (el.files?.length ?? 0) > 0;
-    case "choice":
-    case "multi":
-      return !!field.widget && widgetAnswered(el, field.widget);
-  }
-}
 
 export function fileFrom(payload: FilePayload): File {
   const binary = atob(payload.base64);
@@ -93,7 +75,7 @@ export const setFilesWithDataTransfer: SetFiles = (input, files) => {
 };
 
 /** Put ``value`` into ``field``; false when it can't (no option says the same). */
-async function put(field: FormField, value: string): Promise<boolean> {
+async function put(field: FormField, value: string, pick: Picker = pickOption): Promise<boolean> {
   const el = field.elements[0] as HTMLInputElement;
   switch (field.kind) {
     case "text":
@@ -106,7 +88,7 @@ async function put(field: FormField, value: string): Promise<boolean> {
       return true;
     }
     case "select": {
-      const index = pickOption(field.options, value);
+      const index = pick(field.options, value);
       if (index < 0) return false;
       const select = el as unknown as HTMLSelectElement;
       setValue(select, select.options[index]?.value ?? "");
@@ -114,7 +96,7 @@ async function put(field: FormField, value: string): Promise<boolean> {
       return true;
     }
     case "radio": {
-      const index = pickOption(field.options, value);
+      const index = pick(field.options, value);
       const radio = field.elements[index] as HTMLInputElement | undefined;
       if (!radio) return false;
       radio.click();
@@ -134,7 +116,7 @@ async function put(field: FormField, value: string): Promise<boolean> {
       return false;
     case "choice":
     case "multi": {
-      if (!field.widget || !(await fillWidget(el, field.widget, value))) return false;
+      if (!field.widget || !(await fillWidget(el, field.widget, value, pick))) return false;
       mark(el);
       return true;
     }
@@ -151,6 +133,22 @@ const COMPANY_WORDS = new Set([
   "inc", "ltd", "llc", "co", "corp", "corporation", "company", "group", "the", "and", "of", "limited", "technologies",
   "solutions",
 ]); // prettier-ignore
+
+/**
+ * "Do you have over 2 years of experience?" answered from the saved years: "Yes", "No", or "" when the
+ * saved answer can't settle it ("2+" for "more than 2").
+ */
+function yearsOver(label: string, data: FillData): string {
+  const asked = normalize(label).match(/(over|more than|at least|minimum of|minimum)\s+(\d+)/);
+  const saved = (data.answers.years_experience ?? "").match(/(\d+(?:\.\d+)?)\s*(\+)?/);
+  if (!asked || !saved) return "";
+  const need = Number(asked[2]);
+  const have = Number(saved[1]);
+  const atLeast = /^(at least|minimum)/.test(asked[1] ?? "");
+  if (atLeast ? have >= need : have > need) return "Yes";
+  if (saved[2] && (atLeast ? false : have === need)) return ""; // "2+" might be more than 2, or not
+  return "No";
+}
 
 /** "Have you worked for Morningstar before?" when Morningstar is on the resume: only the user can answer that. */
 function namesFormerEmployer(key: string, field: FormField, data: FillData): boolean {
@@ -201,9 +199,9 @@ async function fillKnown(
       report.left.push(left(field, "job_country"));
       continue;
     }
-    const value = answerFor(key, data);
+    const value = key === "years_over" ? yearsOver(field.label, data) : answerFor(key, data);
     if (!value) report.left.push(left(field, "no_answer"));
-    else if (await put(field, value)) report.filled.push({ label: field.label, key });
+    else if (await put(field, value, PICKERS[key] ?? pickOption)) report.filled.push({ label: field.label, key });
     else report.left.push(left(field, "no_option"));
   }
   return report;
@@ -226,7 +224,20 @@ export async function fillForm(
   root: Document | HTMLElement,
   host: string,
   data: FillData,
-  { prefix = "f", setFiles = setFilesWithDataTransfer }: { prefix?: string; setFiles?: SetFiles } = {},
+  {
+    prefix = "f",
+    setFiles = setFilesWithDataTransfer,
+    seen,
+  }: {
+    prefix?: string;
+    setFiles?: SetFiles;
+    /**
+     * Fields and experience sections tried before, skipped this time and added to as this fill tries more.
+     * Auto-fill passes the same set to each step's fill, so nothing is tried twice: a box the user empties
+     * after Tailor filled it stays empty.
+     */
+    seen?: WeakSet<Element>;
+  } = {},
 ): Promise<FillReport> {
   const questions = data.custom.map((c) => c.question);
   const read = () => {
@@ -242,23 +253,40 @@ export async function fillForm(
     return { fields, keyOf };
   };
 
-  let { fields, keyOf } = read();
+  // Fields inside the experience sections belong to one job or school each, never to a saved answer.
+  const sections = Object.fromEntries(
+    Object.entries(findSections(root)).filter(([, section]) => !seen?.has(section)),
+  ) as ReturnType<typeof findSections>;
+  const inSection = (field: FormField) =>
+    Object.values(sections).some((section) => section.contains(field.elements[0]!)) ||
+    (field.kind === "multi" && /skill/.test(normalize(field.label)));
+  const plain = () => {
+    const found = read();
+    // The AI's and the drafts' later fills look fields up by id, skipped ones included.
+    lastFields = found.fields;
+    const fresh = found.fields.filter((f) => !inSection(f) && !seen?.has(f.elements[0]!));
+    return { fields: fresh, keyOf: found.keyOf };
+  };
+  const tried = (fields: FormField[]) => fields.forEach((f) => seen?.add(f.elements[0]!));
+
+  let { fields, keyOf } = plain();
   const leading = fields.filter((f) => LEADING.has(keyOf(f) ?? "") && !hasAnswer(f));
   let first: FillReport = { filled: [], attached: [], kept: 0, left: [] };
   if (leading.length) {
     first = await fillKnown(leading, keyOf, data, setFiles);
+    tried(leading);
     await sleep(WAIT.settle);
-    ({ fields, keyOf } = read());
+    ({ fields, keyOf } = plain());
   }
   const done = new Set(leading.map((f) => f.id));
-  lastFields = fields;
-  const rest = await fillKnown(
-    fields.filter((f) => !done.has(f.id)),
-    keyOf,
-    data,
-    setFiles,
-  );
-  return merged(first, rest);
+  const remaining = fields.filter((f) => !done.has(f.id));
+  const rest = await fillKnown(remaining, keyOf, data, setFiles);
+  tried(remaining);
+  const report = merged(first, rest);
+  if (!data.history || !Object.keys(sections).length) return report;
+  Object.values(sections).forEach((section) => seen?.add(section));
+  const history = await fillHistory(root, sections, data.history, data.answers, prefix);
+  return { ...report, added: history.added, problems: history.problems };
 }
 
 /** Fill the fields the AI placed (field id -> answer key) among those the last ``fillForm`` left. */

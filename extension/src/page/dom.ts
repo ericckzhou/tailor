@@ -78,3 +78,9 @@ export function isShown(el: Element): boolean {
   }
   return true;
 }
+
+/** Outline what Tailor filled, so the user can check it before submitting. */
+export function mark(el: HTMLElement): void {
+  el.style.outline = "2px solid #5b7cfa";
+  el.setAttribute("data-tailor-filled", "");
+}

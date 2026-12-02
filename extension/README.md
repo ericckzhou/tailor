@@ -10,6 +10,16 @@ A Chrome/Edge extension (Manifest V3) that works alongside Tailor on your machin
   answers), with your resume header filling any gaps. It attaches the resume and cover letter of the
   application you pick (the one matching the page is picked for you). It fills empty fields only,
   never clicks a button and never submits.
+- **Keep filling each step as I go** (on by default): multi-step forms like Workday's are filled one
+  step at a time as you press Next yourself. Each new step is filled once, when its fields appear;
+  a field Tailor already tried is never touched again, so a box you empty stays empty, and nothing
+  is filled while you have a dropdown open. A form that loads a new page per step is filled again
+  on the same site. **Stop filling** on the checklist (or on any new fill without the box ticked)
+  ends it.
+- **The checklist on the page**: a small panel in the corner says how many fields were filled
+  (outlined in blue) and lists what is left for you on this step, required ones first, each with
+  why it was left. Press an item to jump to its field; it ticks itself off once you answer it.
+  Items of a step you've left drop off the list.
 - **Ask AI about N fields**: for questions its own rules didn't recognise, Tailor's AI says which
   saved answer each one asks for. The AI sees the questions and the *names* of your saved answers,
   never the answers themselves.
@@ -56,6 +66,18 @@ After `npm run build` again, click the reload icon on the extension's card.
    searches, presses the matching option and closes it again; if no option matches, it clears
    what it typed and lists the field under "Left for you". Country is filled first, because
    choosing it redraws the address fields under it.
+
+5. **Experience step** (`src/page/history.ts`): sections headed Work Experience, Education and
+   Skills get one entry per job and school, from the picked application's tailored resume (else
+   your profile). It fills an empty entry or presses the section's Add button, types the month and
+   year boxes, ticks "I currently work here" for a current job, and puts the job's bullets in its
+   description. A job or school the page already lists (Workday copies them in from an uploaded
+   resume) is skipped, and nothing is ever deleted. The degree is matched by level ("BASc" picks
+   "Bachelors"); your saved *Degree level* and *Field of study* win for the first school. Skills are
+   added only under their exact name, so "JavaScript" never adds "JavaScript API".
+6. **Answers worked out for you:** "over N years of experience?" is answered from your saved years
+   (left for you when "2+" can't settle "more than 2"); GPA, graduation date and internship count
+   default to what your resume says.
 
 "Have you worked for X before?" is never answered when X is a company on your resume; that one is
 yours. Embedded forms in frames on the tracking systems above are filled too.

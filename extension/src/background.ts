@@ -1,9 +1,10 @@
 /** The background worker: the only part that talks to Tailor, and the only part that touches pages. */
 import { ApiError, getBase64, getJson, loadSettings, postJson, type Settings } from "./api";
 import { checkDraft, clearDrafts, draft, fillDraft, keepDraft, loadDrafts, pageKey } from "./drafting";
-import type { Application, FillOptions, PageContext, Reply, Request, TabReport } from "./messages";
+import type { Application, FillOptions, PageContext, PageRequest, Reply, Request, TabReport } from "./messages";
 import { type Answers, ELSEWHERE } from "./page/answers";
 import type { FillData, FillReport, FilePayload } from "./page/fill";
+import type { History } from "./page/history";
 import { countryFor } from "./page/places";
 import type { Posting } from "./page/posting";
 
@@ -92,21 +93,85 @@ async function files(settings: Settings, options: FillOptions): Promise<FillData
 }
 
 function merge(reports: { frameId: number; value: FillReport | undefined }[]): TabReport {
-  const total: TabReport = { filled: [], attached: [], kept: 0, left: [] };
+  const total: TabReport = { filled: [], attached: [], kept: 0, left: [], added: [], problems: [] };
   for (const { frameId, value } of reports) {
     if (!value) continue;
     total.filled.push(...value.filled);
     total.attached.push(...value.attached);
     total.kept += value.kept;
     total.left.push(...value.left.map((field) => ({ ...field, frameId })));
+    total.added!.push(...(value.added ?? []));
+    total.problems!.push(...(value.problems ?? []));
   }
   return total;
 }
 
+/** Jobs, schools and skills for an experience step: the picked application's own resume, else the profile. */
+async function history(settings: Settings, options: FillOptions): Promise<History | undefined> {
+  const query = options.applicationId ? `?${new URLSearchParams({ application_id: options.applicationId })}` : "";
+  try {
+    return await getJson<History>(settings, `/api/ext/history${query}`);
+  } catch {
+    return undefined; // the rest of the form still fills
+  }
+}
+
 async function fill(settings: Settings, tabId: number, options: FillOptions): Promise<TabReport> {
-  const data: FillData = { ...(await answers(settings)), jobCountry: options.jobCountry, files: await files(settings, options) };
+  const data: FillData = {
+    ...(await answers(settings)),
+    jobCountry: options.jobCountry,
+    files: await files(settings, options),
+    history: await history(settings, options),
+  };
   await inject(tabId);
-  return merge(await inFrames(tabId, (d: FillData) => globalThis.__tailor?.fill(d), [data]));
+  const report = merge(
+    await inFrames(tabId, (d: FillData, follow: boolean) => globalThis.__tailor?.fill(d, follow), [data, options.follow]),
+  );
+  if (options.follow) await follow(tabId, options);
+  else await unfollow(tabId);
+  return report;
+}
+
+/** A tab whose form Tailor keeps filling: the fill's options, and the site they were given for. */
+interface Following {
+  options: FillOptions;
+  origin: string;
+}
+
+const followKey = (tabId: number) => `following:${tabId}`;
+
+async function follow(tabId: number, options: FillOptions): Promise<void> {
+  const tab = await chrome.tabs.get(tabId);
+  const origin = tab.url ? new URL(tab.url).origin : "";
+  const value: Following = { options, origin };
+  await chrome.storage.session.set({ [followKey(tabId)]: value });
+}
+
+async function unfollow(tabId: number): Promise<void> {
+  await chrome.storage.session.remove(followKey(tabId));
+}
+
+/**
+ * A followed tab finished loading a page: a form that reloads between steps (rather than redrawing)
+ * is filled again, on the same site only. Sites outside the extension's host list can't be reached
+ * once the page changes; those are left alone.
+ */
+async function refollow(tabId: number, url: string | undefined): Promise<void> {
+  const key = followKey(tabId);
+  const following = (await chrome.storage.session.get(key))[key] as Following | undefined;
+  if (!following) return;
+  if (!url || !/^https?:/.test(url) || new URL(url).origin !== following.origin) {
+    await unfollow(tabId);
+    return;
+  }
+  try {
+    // A page that redraws its steps in place keeps its own watch; only a fresh page needs filling.
+    const [main] = await chrome.scripting.executeScript({ target: { tabId }, func: () => !!globalThis.__tailor });
+    if (main?.result) return;
+    await fill(await loadSettings(), tabId, following.options);
+  } catch {
+    // Tailor stopped, or the page can't be scripted any more; the user can still fill from the popup.
+  }
 }
 
 /** Ask the AI which saved answer each left field wants (it sees labels, never answers), then fill those. */
@@ -188,8 +253,20 @@ function message(error: unknown): string {
   return String(error);
 }
 
-chrome.runtime.onMessage.addListener((request: Request, sender, respond: (reply: Reply<unknown>) => void) => {
-  if (sender.id !== chrome.runtime.id) return false; // only this extension's own popup
+chrome.runtime.onMessage.addListener((request: Request | PageRequest, sender, respond: (reply: Reply<unknown>) => void) => {
+  if (sender.id !== chrome.runtime.id) return false;
+  if (sender.tab) {
+    // A page's content script: it may only stop following its own tab.
+    if (request.type !== "stopFollowing" || sender.tab.id === undefined) return false;
+    const tabId = sender.tab.id;
+    // Every frame of the tab stops, not only the one whose checklist was closed.
+    Promise.all([unfollow(tabId), inFrames(tabId, () => globalThis.__tailor?.stop(), [])]).then(
+      () => respond({ ok: true, value: null }),
+      (error: unknown) => respond({ ok: false, error: message(error) }),
+    );
+    return true;
+  }
+  if (request.type === "stopFollowing") return false;
   handle(request).then(
     (value) => respond({ ok: true, value }),
     (error: unknown) => respond({ ok: false, error: message(error) }),
@@ -197,4 +274,11 @@ chrome.runtime.onMessage.addListener((request: Request, sender, respond: (reply:
   return true; // answering asynchronously
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => void clearDrafts(tabId));
+chrome.tabs.onRemoved.addListener((tabId) => {
+  void clearDrafts(tabId);
+  void unfollow(tabId);
+});
+
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.status === "complete") void refollow(tabId, tab.url);
+});

@@ -112,7 +112,7 @@ describe("fillForm", () => {
     const report = await fillForm(
       form(`<label for="c">City</label><input id="c">
             <label for="w">Are you legally authorized to work here?</label>
-            <select id="w"><option>Select</option><option>Authorized</option><option>Not authorized</option></select>`),
+            <select id="w"><option>Select</option><option>Citizen</option><option>Permanent resident</option></select>`),
       "example.com",
       DATA,
     );
@@ -163,6 +163,19 @@ describe("fillForm", () => {
     a.value = "Billing, in my words.";
     expect(fillText(first!.id, "Draft again")).toBe("not_empty");
     expect(a.value).toBe("Billing, in my words.");
+  });
+});
+
+describe("education answers", () => {
+  it("picks a degree by its level", async () => {
+    const report = await fillForm(
+      form(`<label for="d">Degree</label>
+            <select id="d"><option>Select</option><option>Associate's Degree</option><option>Bachelor's Degree</option><option>Master's Degree</option></select>`),
+      "example.com",
+      { answers: { degree_level: "Bachelors" }, custom: [], files: {} },
+    );
+    expect(report.filled.map((f) => f.key)).toEqual(["degree_level"]);
+    expect((document.querySelector("#d") as HTMLSelectElement).value).toBe("Bachelor's Degree");
   });
 });
 
@@ -220,6 +233,25 @@ describe("work authorization by job country", () => {
     form(QUESTION);
     await fillForm(document.body, "example.com", { ...DATA, answers: { needs_sponsorship: "Yes" } });
     expect(picked()).toBe("Yes");
+  });
+});
+
+describe("over N years", () => {
+  const QUESTION = `<fieldset><legend>Do you have over 2 years of industry work experience?</legend>
+    <label><input type="radio" name="y" value="y"> Yes</label><label><input type="radio" name="y" value="n"> No</label></fieldset>`;
+  const pickedFor = async (years: string) => {
+    form(QUESTION);
+    await fillForm(document.body, "example.com", { ...DATA, answers: { years_experience: years } });
+    return (document.querySelector("input:checked") as HTMLInputElement | null)?.value ?? null;
+  };
+
+  it("answers from the saved years, and leaves what they can't settle", async () => {
+    expect(await pickedFor("3")).toBe("y");
+    expect(await pickedFor("1.5")).toBe("n");
+    expect(await pickedFor("2")).toBe("n");
+    expect(await pickedFor("5+")).toBe("y");
+    expect(await pickedFor("2+")).toBeNull();
+    expect(await pickedFor("")).toBeNull();
   });
 });
 

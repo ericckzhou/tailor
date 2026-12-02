@@ -4,6 +4,7 @@
  * filling one means opening it, finding the option that says the same as the answer, and pressing it.
  */
 import { isShown, key, press, setValue, sleep, waitFor, WAIT } from "./dom";
+import { normalize } from "./classify";
 import { isPlaceholder, pickOption } from "./options";
 import { oneLine } from "./text";
 
@@ -38,16 +39,37 @@ export function widgetOf(el: Element): Widget | null {
   return null;
 }
 
+const CONTROL = "input:not([type='hidden']), select, textarea, button[aria-haspopup='listbox']";
+
+/**
+ * Where a typed widget lists what was picked: its nearest container holding chosen items, never one
+ * that also holds another control, whose choice would be read as this one's.
+ */
+function chosenBox(el: HTMLElement): Element | null {
+  let node = el.parentElement;
+  for (let depth = 0; node && depth < 4; depth += 1, node = node.parentElement) {
+    if (Array.from(node.querySelectorAll(CONTROL)).some((other) => other !== el && isShown(other))) break;
+    if (node.querySelector(CHOSEN)) return node;
+    if (node.matches("[data-automation-id^='formField']")) break;
+  }
+  return null;
+}
+
 /** The text a widget currently shows as its answer; "" when nothing is picked. */
 export function shownValue(el: HTMLElement, widget: Widget): string {
   if (!widget.typed) return oneLine(el.textContent);
-  let node = el.parentElement;
-  for (let depth = 0; node && depth < 4; depth += 1, node = node.parentElement) {
-    const chosen = node.querySelector(CHOSEN);
-    if (chosen) return oneLine(chosen.textContent);
-    if (node.matches("[data-automation-id^='formField']")) break;
-  }
-  return oneLine((el as HTMLInputElement).value);
+  const chosen = chosenBox(el)?.querySelector(CHOSEN);
+  return chosen ? oneLine(chosen.textContent) : oneLine((el as HTMLInputElement).value);
+}
+
+/** Every answer a typed widget shows as picked, e.g. the skills already in a skills list. */
+export function chosenValues(el: HTMLElement): string[] {
+  const box = chosenBox(el);
+  return box ? Array.from(box.querySelectorAll(CHOSEN)).map((c) => oneLine(c.textContent)) : [];
+}
+
+function chosenCount(el: HTMLElement): number {
+  return chosenValues(el).length;
 }
 
 export function widgetAnswered(el: HTMLElement, widget: Widget): boolean {
@@ -78,22 +100,30 @@ function isOpen(trigger: HTMLElement): boolean {
   return trigger.getAttribute("aria-expanded") === "true" || openOptions(trigger).length > 0;
 }
 
-/** Options, once they have stopped changing (a search can show stale results first). */
-async function settledOptions(trigger: HTMLElement): Promise<HTMLElement[]> {
+/** Options, once they have stopped changing (a search can show stale results first); [] if none show within ``ms``. */
+async function settledOptions(trigger: HTMLElement, ms = WAIT.open): Promise<HTMLElement[]> {
   const first = await waitFor(() => {
     const options = openOptions(trigger);
     return options.length ? options : null;
-  });
+  }, ms);
   if (!first) return [];
   await sleep(WAIT.poll * 2);
   return openOptions(trigger);
 }
 
 async function close(trigger: HTMLElement, widget: Widget, picked: boolean): Promise<void> {
+  // Clear first: clearing is typing, and typing opens a react-select's menu again.
+  if (widget.typed && !picked && (trigger as HTMLInputElement).value) setValue(trigger as HTMLInputElement, "");
   if (isOpen(trigger)) key(trigger.ownerDocument.activeElement ?? trigger, "Escape");
-  if (widget.typed && !picked) setValue(trigger as HTMLInputElement, "");
   trigger.blur();
   await sleep(WAIT.poll);
+  // Some lists ignore the first Escape when focus has moved on; try once more from the trigger itself.
+  if (trigger.getAttribute("aria-expanded") === "true") {
+    trigger.focus();
+    key(trigger, "Escape");
+    trigger.blur();
+    await sleep(WAIT.poll);
+  }
 }
 
 /** Type ``text`` one key at a time, for lists that jump to what is typed. */
@@ -102,28 +132,59 @@ function typeAhead(trigger: HTMLElement, text: string): void {
   for (const char of text) key(target, char);
 }
 
-/** Open ``el``, pick the option meaning ``answer`` and close it again; false when no option means it. */
-export async function fillWidget(el: HTMLElement, widget: Widget, answer: string): Promise<boolean> {
-  press(el);
-  if (widget.typed) {
+/** Which of the option texts to press, or -1 for none. */
+export type Picker = (options: string[], answer: string) => number;
+
+/** Only the option that reads exactly as ``answer``: a skill list must not add "JavaScript API" for "JavaScript". */
+export const pickExact: Picker = (options, answer) => {
+  const wanted = normalize(answer);
+  return options.findIndex((option) => normalize(option) === wanted);
+};
+
+/** What to type to find ``answer``: the whole of it, then its first part ("Toronto" for "Toronto, ON, Canada"). */
+function searchesFor(answer: string): string[] {
+  const head = answer.split(",")[0]!.trim();
+  return head && head !== answer.trim() ? [answer, head] : [answer];
+}
+
+/** The option to press for ``answer`` among those showing for ``el``, opening, typing or searching as it must. */
+async function findOption(el: HTMLElement, widget: Widget, answer: string, pick: Picker): Promise<HTMLElement | null> {
+  const chosen = (options: HTMLElement[]) => options[pick(options.map(optionText), answer)] ?? null;
+  if (widget.enterSearches) {
     setValue(el as HTMLInputElement, answer);
-    if (widget.enterSearches) key(el, "Enter");
+    key(el, "Enter");
+    return chosen(await settledOptions(el));
   }
-  let options = await settledOptions(el);
-  let index = pickOption(options.map(optionText), answer);
-  if (index < 0 && !widget.typed && options.length) {
+  // Read the whole list first: typing filters out options worded differently ("Asian" for "East Asian").
+  const listed = await settledOptions(el, widget.typed ? WAIT.settle : WAIT.open);
+  const found = chosen(listed);
+  if (found) return found;
+  if (!widget.typed) {
+    if (!listed.length) return null;
     // A long list may only draw the options near the top until something is typed.
     typeAhead(el, answer);
-    options = await settledOptions(el);
-    index = pickOption(options.map(optionText), answer);
+    return chosen(await settledOptions(el));
   }
-  const option = options[index];
+  for (const text of searchesFor(answer)) {
+    setValue(el as HTMLInputElement, text);
+    const option = chosen(await settledOptions(el, WAIT.open * 2));
+    if (option) return option;
+  }
+  return null;
+}
+
+/** Open ``el``, pick the option meaning ``answer`` and close it again; false when no option means it. */
+export async function fillWidget(el: HTMLElement, widget: Widget, answer: string, pick: Picker = pickOption): Promise<boolean> {
+  press(el);
+  const option = await findOption(el, widget, answer, pick);
   if (!option) {
     await close(el, widget, false);
     return false;
   }
+  const before = chosenCount(el);
   press(option);
-  const done = await waitFor(() => widgetAnswered(el, widget), WAIT.settle);
+  // A list that already holds answers must gain one; otherwise it must show one.
+  const done = await waitFor(() => (before ? chosenCount(el) > before : widgetAnswered(el, widget)), WAIT.settle);
   await close(el, widget, true);
   return !!done;
 }

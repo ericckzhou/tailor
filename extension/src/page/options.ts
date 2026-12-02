@@ -1,5 +1,6 @@
 /** Pick the option of a select or radio group that says the same as a saved answer. */
 import { normalize } from "./classify";
+import { pickByNegation, pickDate, pickNumber, pickPlace } from "./matchers";
 import { otherNames } from "./places";
 
 const PLACEHOLDER = /^(select|choose|please select|pick)\b|^-+$|^$/;
@@ -21,13 +22,21 @@ export function isPlaceholder(option: string): boolean {
  * An exact match wins; "Yes"/"No" match options that start with them ("Yes, I am authorized");
  * "decline to answer" matches any way of declining; otherwise the option must contain every word
  * of the answer as whole words ("Male" never picks "Female"), and the shortest such option wins.
- * A place's other names count too: "ON" picks "Ontario".
+ * A place's other names count too: "ON" picks "Ontario". Numbers pick the range holding them
+ * ("3.05" picks "3.0 - 3.49"), dates the same month, season or year, and "No" the one option saying not.
  */
 export function pickOption(options: string[], answer: string): number {
   const others = otherNames(answer);
   const exact = [answer, ...others].map((name) => normalize(name));
   const exactIndex = options.findIndex((option) => !isPlaceholder(option) && exact.includes(normalize(option)));
   if (exactIndex >= 0) return exactIndex;
+  // A number among numbers is settled by their ranges alone: word matching would read "3.0" in "3.6 - 4.0".
+  const number = pickNumber(options, answer);
+  if (number !== null) return number;
+  for (const special of [pickDate, pickPlace]) {
+    const index = special(options, answer);
+    if (index !== null && index >= 0) return index;
+  }
   for (const name of [answer, ...others]) {
     const index = pickLoosely(options, name);
     if (index >= 0) return index;
@@ -45,7 +54,7 @@ function pickLoosely(options: string[], answer: string): number {
 
   if (wanted === "yes" || wanted === "no") {
     const lead = usable.find((o) => o.text.split(" ")[0] === wanted);
-    return lead ? lead.index : -1;
+    return lead ? lead.index : pickByNegation(options, wanted, (text) => DECLINE.test(text) || isPlaceholder(text));
   }
 
   if (DECLINE.test(wanted)) {

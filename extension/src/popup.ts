@@ -2,6 +2,7 @@
 import { draftOffer, restoreDrafts } from "./draftsView";
 import type { Application, DraftJob, FillOptions, PageContext, TabReport } from "./messages";
 import { ELSEWHERE } from "./page/answers";
+import { REASON } from "./page/reasons";
 import { $, ask, busy, showError } from "./popupKit";
 
 function describe(app: Application): string {
@@ -89,12 +90,6 @@ function list(title: string, items: string[], requiredAt: Set<number> = new Set(
   return [heading, ul];
 }
 
-const REASON: Record<string, string> = {
-  no_answer: "no saved answer",
-  no_option: "no option matches your answer",
-  yours: "it names a company on your resume, so answer it yourself",
-  job_country: "pick where the job is, or answer it yourself",
-};
 
 function showReport(tabId: number, report: TabReport, aiTried = false): void {
   const box = $("result");
@@ -108,7 +103,11 @@ function showReport(tabId: number, report: TabReport, aiTried = false): void {
   const left = report.left;
   const required = new Set(left.flatMap((f, i) => (f.required ? [i] : [])));
   const items = left.map((f) => (f.reason === "unknown" ? f.label || "(unlabelled field)" : `${f.label}: ${REASON[f.reason]}`));
-  box.replaceChildren(summary, ...list("Left for you:", items, required));
+  box.replaceChildren(
+    summary,
+    ...list("Added to the experience step:", report.added ?? []),
+    ...list("Left for you:", [...(report.problems ?? []), ...items], new Set([...required].map((i) => i + (report.problems?.length ?? 0)))),
+  );
 
   const unknown = left.filter((f) => f.reason === "unknown" && f.kind !== "file" && f.label);
   if (unknown.length && !aiTried) {
@@ -147,10 +146,14 @@ async function main(): Promise<void> {
   $("status").textContent = "Connected to Tailor.";
   $("tools").hidden = false;
 
-  ask<PageContext>({ type: "context", tabId }).then((context) => {
-    fillApplications(context);
-    fillJobCountry(context);
-  }, showError);
+  ask<PageContext>({ type: "context", tabId })
+    .then((reply) => {
+      // An older background worker (still running until the extension reloads) leaves newer fields out.
+      const context = { ...page, ...reply, countries: reply.countries ?? [], jobCountry: reply.jobCountry ?? "" };
+      fillApplications(context);
+      fillJobCountry(context);
+    })
+    .catch(showError);
   restoreDrafts(tabId).catch(showError);
 
   const capture = $<HTMLButtonElement>("capture");
@@ -169,6 +172,7 @@ async function main(): Promise<void> {
         jobCountry: jobCountry(),
         attachResume: $<HTMLInputElement>("attach-resume").checked,
         attachLetter: $<HTMLInputElement>("attach-letter").checked,
+        follow: $<HTMLInputElement>("follow").checked,
       };
       showReport(tabId, await ask<TabReport>({ type: "fill", tabId, options }));
     }),
