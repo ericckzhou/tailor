@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { EVENT_KINDS, type EventInput, type EventKind } from "../api/types";
 import { EVENT_KIND_LABELS } from "../pages/milestones";
+import { Dropdown } from "./Dropdown";
 
 interface MilestoneFormProps {
   initial?: EventInput;
@@ -41,13 +42,12 @@ export function MilestoneForm({ initial, defaultDate, busy, submitLabel, onSubmi
     <form className="milestone-form" onSubmit={submit}>
       <label>
         Type
-        <select value={kind} onChange={(e) => setKind(e.target.value as EventKind)}>
-          {EVENT_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {EVENT_KIND_LABELS[k]}
-            </option>
-          ))}
-        </select>
+        <Dropdown
+          aria-label="Type"
+          value={kind}
+          options={EVENT_KINDS.map((k) => ({ value: k, label: EVENT_KIND_LABELS[k] }))}
+          onChange={setKind}
+        />
       </label>
       <label>
         Date

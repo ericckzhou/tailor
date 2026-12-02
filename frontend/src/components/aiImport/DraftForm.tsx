@@ -1,5 +1,6 @@
 import type { DraftSection, DraftSectionKind, ImportDraft, Quote, SourcePiece } from "../../api/types";
 import { DeleteIcon } from "../DeleteIcon";
+import { Dropdown } from "../Dropdown";
 import { fieldId } from "./SourcePane";
 import {
   citePieces,
@@ -109,16 +110,12 @@ function Section({ ctx, section, index }: { ctx: Ctx; section: DraftSection; ind
       <div className="row">
         <label className="import-kind">
           Kind
-          <select
+          <Dropdown
+            aria-label="Kind"
             value={section.kind}
-            onChange={(e) => ctx.onChange(setSectionKind(ctx.draft, index, e.target.value as DraftSectionKind))}
-          >
-            {KINDS.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </select>
+            options={KINDS.map((k) => ({ value: k, label: k }))}
+            onChange={(kind) => ctx.onChange(setSectionKind(ctx.draft, index, kind))}
+          />
         </label>
         <button type="button" onClick={() => ctx.onChange(removeSection(ctx.draft, index))}>
           Remove section

@@ -5,6 +5,7 @@ import type { Arrangement, BulletTweak, Rewordings, SkillEdits, TailoredBullet, 
 import { useAiName } from "./aiContext";
 import { arrangeEntries, isEmptyArrangement, leaveOut, leftOutNow, moveItem, NO_ARRANGEMENT, putBack, type Group } from "./arrange";
 import { DragHandle, LeaveOutButton, LeftOutList, useDragReorder, type DragReorder } from "./ArrangeControls";
+import { Dropdown } from "./Dropdown";
 import { RewordBar, RewordResults, useRewords, type RewordResult } from "./BulletReword";
 import { Markup } from "./Markup";
 import { ErrorNotice } from "./Notice";
@@ -164,26 +165,18 @@ function WordingPicker({ bullet, current, disabled, onChoose }: {
   const value = current ?? CUSTOM;
   const chosen = wordings.find((w) => w.id === value);
   return (
-    <select
+    <Dropdown
       className={chosen ? "status-select wording-select" : "status-select wording-select is-custom"}
       aria-label="Wording"
       title={chosen ? chosen.text.replaceAll("**", "") : undefined}
       value={value}
       disabled={disabled}
-      onChange={(e) => e.target.value !== CUSTOM && e.target.value !== current && onChoose(e.target.value)}
-    >
-      {current === null && (
-        <option value={CUSTOM} disabled>
-          Custom
-        </option>
-      )}
-      {wordings.map((w, index) => (
-        <option key={w.id} value={w.id}>
-          Wording {index + 1}
-          {w.default ? " (default)" : ""}
-        </option>
-      ))}
-    </select>
+      options={[
+        ...(current === null ? [{ value: CUSTOM, label: "Custom", disabled: true }] : []),
+        ...wordings.map((w, index) => ({ value: w.id, label: `Wording ${index + 1}${w.default ? " (default)" : ""}` })),
+      ]}
+      onChange={(id) => id !== CUSTOM && id !== current && onChoose(id)}
+    />
   );
 }
 

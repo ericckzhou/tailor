@@ -5,6 +5,7 @@ import type { CalendarEvent } from "../api/types";
 import { firstOfMonth, monthLabel, monthOf, shiftMonth } from "./calendar";
 import { CalendarPage } from "./CalendarPage";
 import { addDays, localToday } from "./milestones";
+import { pickOption } from "../test/dropdown";
 
 const today = localToday();
 const thisMonth = monthOf(today);
@@ -68,7 +69,7 @@ describe("CalendarPage", () => {
     render(<CalendarPage />);
     expect(await within(grid()).findByText("Open Co")).toBeInTheDocument();
     expect(within(grid()).queryByText("Rejected Co")).not.toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText("Filter by application status"), "all");
+    await pickOption(userEvent, screen.getByLabelText("Filter by application status"), "all");
     expect(within(grid()).getByText("Rejected Co")).toBeInTheDocument();
   });
 
@@ -79,7 +80,7 @@ describe("CalendarPage", () => {
     ]);
     render(<CalendarPage />);
     expect(await within(grid()).findByText("Deadline Co")).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText("Filter by type"), "offer_deadline");
+    await pickOption(userEvent, screen.getByLabelText("Filter by type"), "offer_deadline");
     expect(within(grid()).queryByText("Interview Co")).not.toBeInTheDocument();
     expect(within(grid()).getByText("Deadline Co")).toBeInTheDocument();
   });

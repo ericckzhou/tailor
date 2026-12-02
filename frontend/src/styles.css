@@ -293,7 +293,7 @@ textarea:focus-visible, input:not([type="checkbox"]):focus-visible { outline: no
 .bullet-check svg { transform: scale(0.4); opacity: 0; transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 120ms var(--ease-out); }
 .bullet-item:hover .bullet-check, .bullet-item.is-selecting .bullet-check, .bullet-check:focus-visible { opacity: 1; }
 .bullet-item.is-selectable { cursor: pointer; }
-.bullet-item.is-selectable .bullet-reword, .bullet-item.is-selectable .ai-note, .bullet-item.is-selectable select { cursor: auto; }
+.bullet-item.is-selectable .bullet-reword, .bullet-item.is-selectable .ai-note, .bullet-item.is-selectable .dropdown { cursor: auto; }
 .bullet-item.is-selectable:hover .bullet-check:not([aria-checked="true"]) { border-color: var(--accent); }
 .content-entry .bullets > li.bullet-item:hover::before,
 .content-entry .bullets > li.bullet-item.is-selecting::before { opacity: 0; }
@@ -392,7 +392,7 @@ label.button[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 
 .default-wording { flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .default-wording label { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; }
-.default-wording select { max-width: 100%; }
+.default-wording .dropdown { max-width: 100%; }
 
 .editor { margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
 .editor .row { margin-top: 8px; }
@@ -520,7 +520,6 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 999px; }
 .filters input.filter-input.is-set { background: var(--surface); box-shadow: var(--shadow-btn); }
 .filters input.filter-input[aria-invalid="true"] { border-color: var(--neg); }
 td.pay { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.filter-select option { color: var(--ink); background: var(--surface); }
 .segmented {
   display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 2px; gap: 2px;
   border: 1px solid var(--line); border-radius: 999px; background: var(--sunken);
@@ -665,7 +664,7 @@ button.danger:hover:not(:disabled) { background: var(--neg-soft); }
 .import-group { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-item); display: grid; gap: 6px; }
 .import-group legend { padding: 0 4px; font-weight: 600; }
 .import-kind { display: flex; align-items: center; gap: 6px; }
-.import-kind select { width: auto; }
+
 .import-entry { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line-faint); }
 .import-entry-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .import-field { display: grid; grid-template-columns: 110px minmax(0, 1fr) 24px; gap: 6px; align-items: start; }

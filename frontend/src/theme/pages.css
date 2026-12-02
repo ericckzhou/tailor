@@ -209,6 +209,8 @@ tr.row-details > td { background: var(--sunken); padding: 4px 12px 14px; white-s
   display: grid; grid-template-columns: minmax(150px, 1fr) minmax(140px, 1fr) minmax(120px, 1fr); gap: 10px 12px;
 }
 .milestone-form select, .milestone-form input, .milestone-form textarea { width: 100%; margin-top: 6px; }
+.milestone-form .dropdown { display: block; margin-top: 6px; }
+.milestone-form .select-field { display: flex; width: 100%; }
 .milestone-title, .milestone-notes, .milestone-buttons { grid-column: 1 / -1; }
 .milestone-buttons { margin-top: 0; }
 

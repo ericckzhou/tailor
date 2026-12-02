@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { type Handler, mockApi, type Reply } from "../test/mockApi";
 import { ApplicationsPage } from "./ApplicationsPage";
 import { localToday, milestoneWindow } from "./milestones";
+import { pickOption } from "../test/dropdown";
 
 /** The milestones request the page makes for today's window. */
 function eventsRoute(): string {
@@ -84,8 +85,8 @@ describe("ApplicationsPage", () => {
     render(<ApplicationsPage />);
     expect(await screen.findByText("81%")).toBeInTheDocument();
     expect(screen.getByText("—")).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Status of Dev at Acme" })).toHaveValue("applied");
-    expect(screen.getByRole("combobox", { name: "Status of Ops at Acme" })).toHaveValue("rejected");
+    expect(screen.getByRole("combobox", { name: "Status of Dev at Acme" })).toHaveAttribute("data-value", "applied");
+    expect(screen.getByRole("combobox", { name: "Status of Ops at Acme" })).toHaveAttribute("data-value", "rejected");
   });
 
   it("saves a status change", async () => {
@@ -98,8 +99,8 @@ describe("ApplicationsPage", () => {
     });
     render(<ApplicationsPage />);
     const picker = await screen.findByRole("combobox", { name: "Status of Dev at Acme" });
-    await user.selectOptions(picker, "interviewing");
-    expect(picker).toHaveValue("interviewing");
+    await pickOption(user, picker, "interviewing");
+    expect(picker).toHaveAttribute("data-value", "interviewing");
     expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ status: "interviewing" });
     expect(screen.getByText("interviewing")).toBeInTheDocument();
   });
@@ -112,9 +113,9 @@ describe("ApplicationsPage", () => {
     });
     render(<ApplicationsPage />);
     const picker = await screen.findByRole("combobox", { name: "Status of Dev at Acme" });
-    await user.selectOptions(picker, "offer");
+    await pickOption(user, picker, "offer");
     expect(await screen.findByRole("alert")).toHaveTextContent("no such application");
-    expect(picker).toHaveValue("applied");
+    expect(picker).toHaveAttribute("data-value", "applied");
   });
 
   it("deletes an application after confirming", async () => {
@@ -300,7 +301,7 @@ describe("ApplicationsPage", () => {
       mockPage({ "GET /api/applications": { body: { applications } } });
       render(<ApplicationsPage />);
       await screen.findByText("Strong role");
-      await user.selectOptions(screen.getByRole("combobox", { name: "Filter by status" }), "applied");
+      await pickOption(user, screen.getByRole("combobox", { name: "Filter by status" }), "applied");
       expect(shown()).toEqual(["Strong role", "Unscored role"]);
     });
 
@@ -310,11 +311,11 @@ describe("ApplicationsPage", () => {
       render(<ApplicationsPage />);
       await screen.findByText("Strong role");
       const score = screen.getByRole("combobox", { name: "Filter by score" });
-      await user.selectOptions(score, "mid");
+      await pickOption(user, score, "mid");
       expect(shown()).toEqual(["Middling role"]);
-      await user.selectOptions(score, "high");
+      await pickOption(user, score, "high");
       expect(shown()).toEqual(["Strong role"]);
-      await user.selectOptions(screen.getByRole("combobox", { name: "Filter by status" }), "rejected");
+      await pickOption(user, screen.getByRole("combobox", { name: "Filter by status" }), "rejected");
       expect(shown()).toEqual([]);
       expect(screen.getByText(/No applications match these filters/)).toBeInTheDocument();
     });
@@ -324,7 +325,8 @@ describe("ApplicationsPage", () => {
       render(<ApplicationsPage />);
       await screen.findByText("Strong role");
       const score = screen.getByRole("combobox", { name: "Filter by score" });
-      expect(within(score).queryByRole("option", { name: "No score" })).toBeNull();
+      await userEvent.setup().click(score);
+      expect(within(screen.getByRole("listbox")).queryByRole("option", { name: "No score" })).toBeNull();
     });
   });
 

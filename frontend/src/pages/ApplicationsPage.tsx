@@ -5,6 +5,7 @@ import { APPLICATION_STATUSES, type ApplicationRecord, type ApplicationStatus, t
 import { ApplicationTimeline } from "../components/ApplicationTimeline";
 import { coverageColor } from "../components/coverage";
 import { DownloadButton } from "../components/DownloadButton";
+import { Dropdown } from "../components/Dropdown";
 import { DateFilter } from "../components/DateFilter";
 import { FilterSelect } from "../components/FilterSelect";
 import { ErrorNotice, InfoNotice } from "../components/Notice";
@@ -50,19 +51,14 @@ interface StatusPickerProps {
 
 function StatusPicker({ application, saving, onChange }: StatusPickerProps) {
   return (
-    <select
+    <Dropdown
       className={`status-select status-${application.status}`}
       value={application.status}
       disabled={saving}
       aria-label={`Status of ${application.role} at ${application.company}`}
-      onChange={(e) => onChange(e.target.value as ApplicationStatus)}
-    >
-      {APPLICATION_STATUSES.map((s) => (
-        <option key={s} value={s}>
-          {STATUS_LABELS[s]}
-        </option>
-      ))}
-    </select>
+      options={APPLICATION_STATUSES.map((s) => ({ value: s, label: STATUS_LABELS[s] }))}
+      onChange={onChange}
+    />
   );
 }
 

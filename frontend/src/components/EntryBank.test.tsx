@@ -7,6 +7,7 @@ import { mockApi } from "../test/mockApi";
 import { EntryBank } from "./EntryBank";
 import { formatRange as formatDates } from "./DatesFields";
 import { splitBullets, splitList } from "./EntryForm";
+import { pickOption } from "../test/dropdown";
 
 const NEW_TEXT = "Built a FastAPI cache, cutting report time by 35%.";
 const NEXT_VERSION = "fedcba9876543210";
@@ -97,16 +98,16 @@ describe("EntryBank", () => {
     await user.click(await screen.findByRole("button", { name: "Edit Engineer" }));
     await user.click(screen.getByRole("button", { name: "Other wordings (1)" }));
     const select = screen.getByRole("combobox", { name: "Default wording for bullet 1" });
-    expect(select).toHaveValue("");
+    expect(select).toHaveAttribute("data-value", "");
 
-    await user.selectOptions(select, "Other wording 1");
-    await waitFor(() => expect(select).toHaveValue("v2"));
+    await pickOption(user, select, "Other wording 1");
+    await waitFor(() => expect(select).toHaveAttribute("data-value", "v2"));
     expect(screen.getByText("Default: other wording 1")).toBeInTheDocument();
     const posts = calls.filter((c) => c.path.endsWith("/preferred"));
     expect(posts.at(-1)?.body).toEqual({ variant_id: "v2", profile_version: VERSION });
 
-    await user.selectOptions(select, "Best match for each posting");
-    await waitFor(() => expect(select).toHaveValue(""));
+    await pickOption(user, select, "Best match for each posting");
+    await waitFor(() => expect(select).toHaveAttribute("data-value", ""));
     expect(screen.queryByText(/^Default:/)).not.toBeInTheDocument();
     expect(calls.filter((c) => c.path.endsWith("/preferred")).at(-1)?.body).toEqual({
       variant_id: null,

@@ -8,6 +8,7 @@ import { arrangeEntries, leftOutNow, NO_ARRANGEMENT } from "../components/arrang
 import { AiContext } from "../components/aiContext";
 import { applyGuess, ARRANGE_DELAY_MS, parseLimit, TailorPage, typeInto } from "./TailorPage";
 import { DRAFT_KEY } from "./tailorDraft";
+import { pickOption } from "../test/dropdown";
 
 const POSTING = "Requirements: FastAPI";
 
@@ -431,11 +432,11 @@ describe("TailorPage saved wordings", () => {
     await user.type(screen.getByLabelText("Job posting"), POSTING);
     await user.click(screen.getByRole("button", { name: "Tailor" }));
     await screen.findByText("Fits on one page");
-    expect(screen.getByRole("combobox", { name: "Wording" })).toHaveValue("v1");
+    expect(screen.getByRole("combobox", { name: "Wording" })).toHaveAttribute("data-value", "v1");
 
-    await user.selectOptions(screen.getByRole("combobox", { name: "Wording" }), "Wording 2 (default)");
+    await pickOption(user, screen.getByRole("combobox", { name: "Wording" }), "Wording 2 (default)");
     await screen.findByRole("button", { name: "Tailor" });
-    expect(screen.getByRole("combobox", { name: "Wording" })).toHaveValue("v2");
+    expect(screen.getByRole("combobox", { name: "Wording" })).toHaveAttribute("data-value", "v2");
     const choice = { wordings: { "b.acme.1": "v2" } };
     expect(calls.filter((c) => c.path === "/api/tailor/preview").at(-1)?.body).toMatchObject(choice);
     expect(calls.filter((c) => c.path === "/api/tailor/pdf").at(-1)?.body).toMatchObject(choice);

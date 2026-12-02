@@ -95,9 +95,42 @@ tbody tr:hover { background: var(--hover); }
   background-position: right 12px center, right 8px center;
   color: var(--muted);
 }
-.status-select:disabled { opacity: 0.6; cursor: progress; }
+.status-select[aria-disabled="true"] { opacity: 0.6; cursor: progress; }
 .status-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.status-select option { color: var(--ink); background: var(--surface); }
+
+/* ---------- dropdowns (components/Dropdown.tsx) ---------- */
+
+.dropdown { position: relative; display: inline-block; max-width: 100%; vertical-align: middle; }
+.dropdown > [role="combobox"] { display: inline-flex; align-items: center; max-width: 100%; white-space: nowrap; user-select: none; }
+.dropdown-value { display: inline-grid; min-width: 0; }
+.dropdown-value > * { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; }
+.dropdown-sizer { visibility: hidden; }
+/* The plain form-field look, for dropdowns without their own pill style. */
+.select-field {
+  height: 36px; padding: 0 30px 0 12px; cursor: pointer;
+  font-size: 13px; color: var(--ink);
+  border: 1px solid var(--line-strong); border-radius: var(--r-control); background-color: var(--surface);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-repeat: no-repeat; background-size: 4px 4px, 4px 4px;
+  background-position: right 16px center, right 12px center;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.dropdown .select-field:focus-visible, .dropdown .select-field[aria-expanded="true"] { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+.select-field[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+/* Same look as the AI menu. Fixed to the viewport so table and card edges never clip it. */
+.dropdown-menu {
+  position: fixed; z-index: 40; list-style: none; margin: 0; padding: 4px; overflow-y: auto;
+  max-width: min(420px, 90vw);
+  border: 1px solid var(--line); border-radius: var(--r-item); background: var(--surface); box-shadow: var(--shadow-card);
+}
+.dropdown-item {
+  padding: 6px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 400; color: var(--ink);
+  cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dropdown-item:hover, .dropdown-menu .dropdown-item:focus-visible { background: var(--hover); outline: none; }
+.dropdown-item[aria-selected="true"] { font-weight: 500; }
+.dropdown-item[aria-disabled="true"] { color: var(--faint); cursor: default; }
+.dropdown-item[aria-disabled="true"]:hover { background: none; }
 .status-applied { background-color: var(--accent-soft); color: var(--accent); }
 .status-interviewing { background-color: var(--warn-soft); color: var(--warn); }
 .status-offer { background-color: var(--pos-soft); color: var(--pos); }

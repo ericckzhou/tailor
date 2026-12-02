@@ -5,6 +5,7 @@ import type { ApplicationRecord, CalendarEvent } from "../api/types";
 import { type Handler, mockApi, type Reply } from "../test/mockApi";
 import { ApplicationsPage } from "./ApplicationsPage";
 import { addDays, applicationLink, localToday, milestoneWindow } from "./milestones";
+import { pickOption } from "../test/dropdown";
 
 const today = localToday();
 const ID = "2026-11-30_acme_dev";
@@ -104,7 +105,7 @@ describe("ApplicationsPage milestones", () => {
     expect(await screen.findByRole("button", { name: "Set Dev at Acme to Interviewing" })).toBeInTheDocument();
     expect(screen.getByText(/^Interview is /)).toBeInTheDocument();
     expect(calls.some((c) => c.method === "PUT")).toBe(false);
-    expect(screen.getByLabelText("Status of Dev at Acme")).toHaveValue("applied");
+    expect(screen.getByLabelText("Status of Dev at Acme")).toHaveAttribute("data-value", "applied");
   });
 
   it("applies the suggestion only when asked", async () => {
@@ -115,7 +116,7 @@ describe("ApplicationsPage milestones", () => {
     render(<ApplicationsPage />);
     await userEvent.click(await screen.findByRole("button", { name: "Set Dev at Acme to Interviewing" }));
     expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ status: "interviewing" });
-    await waitFor(() => expect(screen.getByLabelText("Status of Dev at Acme")).toHaveValue("interviewing"));
+    await waitFor(() => expect(screen.getByLabelText("Status of Dev at Acme")).toHaveAttribute("data-value", "interviewing"));
     expect(screen.queryByRole("button", { name: /Set Dev at Acme to/ })).not.toBeInTheDocument();
   });
 
@@ -176,7 +177,7 @@ describe("ApplicationsPage milestones", () => {
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     await user.click(await screen.findByRole("button", { name: "Add date" }));
-    await user.selectOptions(screen.getByLabelText("Type"), "offer_deadline");
+    await pickOption(user, screen.getByLabelText("Type"), "offer_deadline");
     const date = screen.getByLabelText("Date");
     await user.clear(date);
     await user.type(date, added.date);

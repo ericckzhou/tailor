@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { errorMessage } from "../api/client";
 import type { BulletView, Claim } from "../api/types";
 import { DeleteIcon } from "./DeleteIcon";
+import { Dropdown } from "./Dropdown";
 import { Markup } from "./Markup";
 import { ErrorNotice } from "./Notice";
 import { Suggestions } from "./Suggestions";
@@ -47,19 +48,16 @@ function DefaultWording({ bullet, name, disabled, onChange }: {
     <div className="row default-wording">
       <label>
         Default wording{" "}
-        <select
+        <Dropdown
           aria-label={`Default wording for ${name}`}
           value={bullet.preferred ?? BEST_MATCH}
           disabled={disabled}
-          onChange={(e) => onChange(e.target.value === BEST_MATCH ? null : e.target.value)}
-        >
-          <option value={BEST_MATCH}>Best match for each posting</option>
-          {usable.map((v) => (
-            <option key={v.id} value={v.id}>
-              {label(v.id)}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: BEST_MATCH, label: "Best match for each posting" },
+            ...usable.map((v) => ({ value: v.id, label: label(v.id) })),
+          ]}
+          onChange={(id) => onChange(id === BEST_MATCH ? null : id)}
+        />
       </label>
       <span className="hint">
         {broken

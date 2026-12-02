@@ -1,4 +1,5 @@
 import type { ImportDraft, ImportFlag, SourceSegment } from "../../api/types";
+import { Dropdown } from "../Dropdown";
 import { decisionId, fieldId } from "./SourcePane";
 import { appendEntry, appendToEntry, entryTargets, leftoverQuote, pathLabel, sectionLabel } from "./state";
 
@@ -30,24 +31,17 @@ function Leftover(props: Props & { segment: SourceSegment }) {
     <li className="import-decision">
       <q className="import-leftover-text">{segment.text}</q>
       <div className="row">
-        <select
+        <Dropdown
           id={decisionId(id)}
           aria-label={`Add “${segment.text}” to`}
           value=""
-          onChange={(e) => e.target.value && props.onDraft(addTo(draft, e.target.value, props.points, segment))}
-        >
-          <option value="">Add to section…</option>
-          {targets.map((t) => (
-            <option key={`e:${t.section}:${t.entry}`} value={`e:${t.section}:${t.entry}`}>
-              {t.label}
-            </option>
-          ))}
-          {(draft.sections ?? []).map((s, i) => (
-            <option key={`s:${i}`} value={`s:${i}`}>
-              {sectionLabel(s, i)} › new entry
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "", label: "Add to section…" },
+            ...targets.map((t) => ({ value: `e:${t.section}:${t.entry}`, label: t.label })),
+            ...(draft.sections ?? []).map((s, i) => ({ value: `s:${i}`, label: `${sectionLabel(s, i)} › new entry` })),
+          ]}
+          onChange={(target) => target && props.onDraft(addTo(draft, target, props.points, segment))}
+        />
         <button type="button" onClick={() => props.onExcluded([...props.excluded, id])}>
           Exclude
         </button>
