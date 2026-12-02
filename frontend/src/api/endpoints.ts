@@ -253,6 +253,8 @@ export const api = {
   addToQueue: (job: QueueInput) => postJson<QueueItem>("/api/queue", job),
   updateQueued: (id: string, changes: QueueInput) => putJson<QueueItem>(`/api/queue/${encodeURIComponent(id)}`, changes),
   removeQueued: (id: string) => postJson<{ removed: string }>(`/api/queue/${encodeURIComponent(id)}/remove`, {}),
+  /** Line the job up for the prep agent again. */
+  prepareQueued: (id: string) => postJson<QueueSummary>(`/api/queue/${encodeURIComponent(id)}/prepare`, {}),
 };
 
 export const links = {

@@ -18,7 +18,7 @@ from pathlib import Path
 __all__ = ["COLUMNS", "DB_FILE", "SCHEMA_VERSION", "connect", "transaction"]
 
 DB_FILE = "tailor.db"
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 COLUMNS = (
     "id",
@@ -139,6 +139,14 @@ _V5 = (
 )
 
 
+# Version 6: what the prep agent made for a queued job. ``prep_status`` is waiting, preparing,
+# ready or failed (NULL before it was ever asked); ``prep`` is its JSON (see app.to_apply.prep).
+_V6 = (
+    "ALTER TABLE queue ADD COLUMN prep_status TEXT",
+    "ALTER TABLE queue ADD COLUMN prep TEXT",
+)
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
@@ -160,6 +168,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 conn.execute(statement)
         if version < 5:
             for statement in _V5:
+                conn.execute(statement)
+        if version < 6:
+            for statement in _V6:
                 conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

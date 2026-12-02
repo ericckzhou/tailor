@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { QueueSummary } from "../api/types";
+import type { PrepStatus, QueueSummary } from "../api/types";
 import { mockApi } from "../test/mockApi";
 import { localDay, QueuePage } from "./QueuePage";
 
@@ -17,6 +17,8 @@ function job(overrides: Partial<QueueSummary> = {}): QueueSummary {
     application_id: null,
     applied_at: null,
     posting_chars: 1200,
+    prep_status: null,
+    prep_summary: null,
     ...overrides,
   };
 }
@@ -110,6 +112,56 @@ describe("QueuePage", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Remove Backend Developer at Initech/ }));
     expect(await screen.findByText(/Nothing waiting/)).toBeInTheDocument();
     expect(calls.some((c) => c.path === "/api/queue/q_waiting0001/remove")).toBe(true);
+  });
+
+  it("shows where each job's prep stands", async () => {
+    const summary = { gaps: 2, letter: true, letter_ok: true, answers: 1, notes: [], error: "" };
+    mockApi({
+      "GET /api/queue": {
+        body: {
+          items: [
+            job({ prep_status: "ready", prep_summary: summary }),
+            job({ id: "q_waiting0002", company: "Hooli", prep_status: "preparing" }),
+            job({ id: "q_waiting0003", company: "Globex", prep_status: "failed", prep_summary: { ...summary, error: "AI is off." } }),
+            job({ id: "q_waiting0004", company: "Umbrella", prep_status: "ready", prep_summary: { ...summary, letter: false, answers: 0, notes: ["Cover letter: too slow"] } }),
+          ],
+        },
+      },
+    });
+    render(<QueuePage />);
+    expect(await screen.findByText("Prepared: 2 gap fills · cover letter · 1 answer")).toBeInTheDocument();
+    expect(screen.getByText("Preparing…")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't prepare: AI is off.")).toBeInTheDocument();
+    expect(screen.getByText("Prepared: 2 gap fills · 1 step failed")).toHaveAttribute("title", "Cover letter: too slow");
+  });
+
+  it("prepares a job again", async () => {
+    let status: PrepStatus = "failed";
+    const calls = mockApi({
+      "GET /api/queue": () => ({ body: { items: [job({ prep_status: status, prep_summary: { gaps: 0, letter: false, letter_ok: true, answers: 0, notes: [], error: "AI is off." } })] } }),
+      "POST /api/queue/q_waiting0001/prepare": () => {
+        status = "waiting";
+        return { status: 202, body: job({ prep_status: "waiting" }) };
+      },
+    });
+    render(<QueuePage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Waiting to be prepared")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/queue/q_waiting0001/prepare")).toBe(true);
+  });
+
+  it("turns cover letters for queued jobs off", async () => {
+    const calls = mockApi({
+      "GET /api/queue": { body: { items: [] } },
+      "GET /api/preferences": { body: { auto_reject_days: 7, prep_letters: true } },
+      "PUT /api/preferences": (body) => ({ body }),
+    });
+    render(<QueuePage />);
+    const box = await screen.findByRole("checkbox", { name: /cover letter/i });
+    expect(box).toBeChecked();
+    await userEvent.click(box);
+    expect(box).not.toBeChecked();
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ auto_reject_days: 7, prep_letters: false });
   });
 
   it("shows the local day of a timestamp", () => {

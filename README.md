@@ -67,6 +67,8 @@ Your resume's experience, projects, skills and bullets. Each bullet can have sev
 
 A list of jobs you mean to apply to. Paste a job's link and click **Add to queue**; the posting is read from it. If the link can't be read (LinkedIn and Indeed need a login), paste the posting instead. With the browser extension, **Add to To apply** queues the posting on the page you're on.
 
+Each job is prepared as soon as it's added, one at a time, when an AI is on: the page is tailored, missing terms get suggested fills, a cover letter is drafted (unless you untick **Draft a cover letter for each job**), and for Greenhouse jobs the application's written questions get draft answers, using your starred answers where a question asks the same thing. Each job shows what was prepared, or why it couldn't be, with **Prepare again**. Nothing is applied or sent: every draft waits for your review.
+
 When you're ready for a job, click **Tailor**: the Tailor tab opens with its posting. Saving the application moves the job to **Applied**, with a link to the application.
 
 ### Tailor
@@ -134,8 +136,8 @@ What the AI sees:
 
 - **Suggest wordings** sends only that one bullet.
 - **Fill missing terms** sends the missing terms, the bullets on the page and their technologies, your projects' tech lists and your skill categories. It never sends the posting text or your contact details.
-- **Write cover letter** sends the posting text, but only after you tick the box that allows it. It also sends the company and role, the bullets on the page with their job titles and employers, your projects, schools and degrees, your skills, and what you typed under *Anything to add*. It never sends your name, contact details or locations; the header, greeting and sign-off are added on your computer.
-- **Draft answers** (in the browser extension) runs only when you click it on an application form. It sends the form's open questions, the company and role, the job's posting (the one saved with the application, or the one on the page), and your experience: bullets with their job titles and employers, projects, schools and degrees, and skills. It never sends your name, contact details, locations or saved answers. Each draft is fact-checked like a cover letter.
+- **Write cover letter** sends the posting text, but only after you tick the box that allows it (or, for jobs on the To apply tab, while **Draft a cover letter for each job** is ticked; it is on by default). It also sends the company and role, the bullets on the page with their job titles and employers, your projects, schools and degrees, your skills, and what you typed under *Anything to add*. It never sends your name, contact details or locations; the header, greeting and sign-off are added on your computer.
+- **Draft answers** (in the browser extension) runs only when you click it on an application form. It sends the form's open questions, the company and role, the job's posting (the one saved with the application, or the one on the page), and your experience: bullets with their job titles and employers, projects, schools and degrees, and skills, plus the questions you starred (never their answers). It never sends your name, contact details or locations. Each draft is fact-checked like a cover letter; a question the AI says asks the same thing as a starred one gets your starred answer word for word. The To apply tab's prep does the same for a Greenhouse job's written questions.
 
 Claude Code runs headless, with no tools, settings, hooks or MCP servers.
 

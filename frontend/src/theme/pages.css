@@ -355,5 +355,8 @@ tr.is-linked > td { animation: linked-row 2.4s var(--ease-out); }
 .queue-item:first-child { border-top: none; }
 .queue-name { flex: 1; min-width: 0; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .queue-when { font-size: 12.5px; white-space: nowrap; }
+.queue-prep { flex-basis: 100%; font-size: 12.5px; }
+.queue-prep-error { color: var(--neg); }
+.queue-prep-letters { margin: 0 0 14px; }
 .queue-item.is-done .queue-name { color: var(--muted); }
 .queue-heading { margin: 8px 0 8px; }

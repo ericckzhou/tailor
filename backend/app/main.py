@@ -36,6 +36,7 @@ from app.rewrite.router import router as rewrite_router
 from app.tailor.fetch import PostingFetcher
 from app.tailor.router import router as tailor_router
 from app.to_apply.router import router as queue_router
+from app.to_apply.prep import PrepDeps, PrepWorker
 from app.to_apply.store import JobQueue
 
 __all__ = ["create_app", "main"]
@@ -61,6 +62,7 @@ def create_app(
     rewriter: Rewriter | None | object = _DEFAULT,
     local: Rewriter | None | object = _DEFAULT,
     extractor: object = _DEFAULT,
+    background_prep: bool = False,
 ) -> FastAPI:
     """Build the app.
 
@@ -71,6 +73,8 @@ def create_app(
     OpenAI-compatible server, unless ``rewriter`` was given (then it is off).
     ``extractor`` reads non-Jake resumes for AI import: ``None`` disables it;
     omit it to use a logged-in Claude Code CLI (off when ``rewriter`` was given).
+    ``background_prep`` prepares queued jobs on a worker thread, picking up any left
+    unfinished; off, they wait until ``app.state.prep.drain()`` (tests).
     """
     settings = settings or Settings.from_env()
     app = FastAPI(title="tailor", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
@@ -87,6 +91,9 @@ def create_app(
     app.state.extractor = _extractor(settings, rewriter) if extractor is _DEFAULT else extractor
     app.state.import_key = secrets.token_bytes(32)  # signs extracted drafts; new on every start
     app.state.posting_fetcher = PostingFetcher()
+    app.state.prep = PrepWorker(app.state.queue, _prep_deps(app), background=background_prep)
+    if background_prep:
+        app.state.prep.resume()
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -150,6 +157,18 @@ def _extractor(settings: Settings, rewriter: object) -> ClaudeCodeRewriter | Non
     return ClaudeCodeRewriter(cli, settings.ai_model) if cli is not None else None
 
 
+def _prep_deps(app: FastAPI) -> PrepDeps:
+    """What the prep agent reads, looked up when each job is prepared (the AI may be switched meanwhile)."""
+    state = app.state
+    return PrepDeps(
+        profile=lambda: state.store.load(),
+        rewriter=lambda: state.ai.current(),
+        saved_answers=lambda: state.answers.load().custom,
+        letters=lambda: state.preferences.load().prep_letters,
+        questions=lambda url: state.posting_fetcher.questions(url),
+    )
+
+
 def main() -> None:
     import uvicorn
 
@@ -157,7 +176,7 @@ def main() -> None:
 
     load_env_file()  # <repo>/.env; variables already set in the shell win
     settings = Settings.from_env()
-    uvicorn.run(create_app(settings), host="127.0.0.1", port=settings.port, log_level="info")
+    uvicorn.run(create_app(settings, background_prep=True), host="127.0.0.1", port=settings.port, log_level="info")
 
 
 if __name__ == "__main__":

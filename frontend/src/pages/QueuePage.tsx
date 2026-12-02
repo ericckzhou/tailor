@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
-import type { QueueSummary } from "../api/types";
+import type { PrepSummary, QueueSummary } from "../api/types";
 import { DeleteIcon } from "../components/DeleteIcon";
 import { ErrorNotice, InfoNotice } from "../components/Notice";
 import { PageHeader, plural, Stats } from "../components/PageHeader";
@@ -106,6 +106,82 @@ function JobName({ item }: { item: QueueSummary }) {
   );
 }
 
+const POLL_MS = 3000;
+
+/** "1 answer", "2 answers". */
+function counted(count: number, word: string): string {
+  return `${count} ${plural(count, word)}`;
+}
+
+/** One line on what the prep agent made for a job: counts, and how many steps failed. */
+function prepared(summary: PrepSummary): string {
+  const parts = [counted(summary.gaps, "gap fill")];
+  if (summary.letter) parts.push(summary.letter_ok ? "cover letter" : "cover letter to check");
+  if (summary.answers) parts.push(counted(summary.answers, "answer"));
+  if (summary.notes.length) parts.push(`${counted(summary.notes.length, "step")} failed`);
+  return `Prepared: ${parts.join(" · ")}`;
+}
+
+/** Where the prep agent stands on ``item``, with a button to prepare it (again). */
+function PrepLine({ item, busy, onPrepare }: { item: QueueSummary; busy: boolean; onPrepare: () => void }) {
+  const summary = item.prep_summary;
+  const again = (label: string) => (
+    <button type="button" className="link small-link" disabled={busy} onClick={onPrepare}>
+      {label}
+    </button>
+  );
+  switch (item.prep_status) {
+    case "waiting":
+      return <span className="queue-prep muted">Waiting to be prepared</span>;
+    case "preparing":
+      return <span className="queue-prep muted">Preparing…</span>;
+    case "failed":
+      return (
+        <span className="queue-prep">
+          <span className="queue-prep-error">Couldn't prepare: {summary?.error || "something went wrong."}</span> {again("Try again")}
+        </span>
+      );
+    case "ready":
+      return (
+        <span className="queue-prep muted">
+          <span title={summary?.notes.join("\n") || undefined}>{summary ? prepared(summary) : "Prepared"}</span> {again("Prepare again")}
+        </span>
+      );
+    default:
+      return <span className="queue-prep muted">Not prepared {again("Prepare")}</span>;
+  }
+}
+
+/** The switch for cover letters in prep: on, the AI reads each queued job's posting to write one. */
+function PrepLetters() {
+  const loaded = useLoad(api.preferences);
+  const [error, setError] = useState<string | null>(null);
+  if (!loaded.data) return null; // preferences unreadable: the switch is left out, prep still runs
+
+  const change = async (on: boolean) => {
+    const before = loaded.data;
+    if (!before) return;
+    loaded.setData({ ...before, prep_letters: on });
+    setError(null);
+    try {
+      loaded.setData(await api.savePreferences({ ...before, prep_letters: on }));
+    } catch (err) {
+      loaded.setData(before);
+      setError(errorMessage(err));
+    }
+  };
+
+  return (
+    <div className="queue-prep-letters">
+      <label className="check">
+        <input type="checkbox" checked={loaded.data.prep_letters} onChange={(e) => void change(e.target.checked)} /> Draft a
+        cover letter for each job as it's added (the AI reads its posting)
+      </label>
+      <ErrorNotice error={error} />
+    </div>
+  );
+}
+
 /** Jobs to apply to: add them as you find them, then tailor each in turn. */
 export function QueuePage() {
   const list = useLoad(() => api.queue());
@@ -114,6 +190,27 @@ export function QueuePage() {
   const items = list.data?.items ?? [];
   const waiting = items.filter((i) => i.application_id === null);
   const applied = items.filter((i) => i.application_id !== null);
+  const working = waiting.some((i) => i.prep_status === "waiting" || i.prep_status === "preparing");
+
+  // Look again every few seconds while the prep agent has work, so each job's line moves on by itself.
+  useEffect(() => {
+    if (!working) return;
+    const timer = window.setTimeout(() => void list.reload(), POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [working, list.data, list]);
+
+  const prepare = async (id: string) => {
+    setBusy(id);
+    setError(null);
+    try {
+      const updated = await api.prepareQueued(id);
+      list.setData({ items: items.map((i) => (i.id === id ? updated : i)) });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const remove = async (id: string) => {
     setBusy(id);
@@ -154,6 +251,7 @@ export function QueuePage() {
         )}
       </PageHeader>
       <AddJob onAdded={() => void list.reload()} />
+      <PrepLetters />
       <ErrorNotice error={list.error} />
       <ErrorNotice error={error} />
       {list.data && waiting.length === 0 && (
@@ -167,6 +265,7 @@ export function QueuePage() {
             <li key={item.id} className="queue-item">
               <span className="queue-name">
                 <JobName item={item} />
+                <PrepLine item={item} busy={busy === item.id} onPrepare={() => void prepare(item.id)} />
               </span>
               <span className="muted queue-when">Added {localDay(item.added_at)}</span>
               <span className="row row-actions">

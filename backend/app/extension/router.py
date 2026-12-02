@@ -156,7 +156,7 @@ def capture_posting(body: CaptureBody, request: Request) -> dict:
 def queue_posting(body: CaptureBody, request: Request) -> dict:
     """Put the posting on the current page in the "To apply" queue (409 when its link is already there)."""
     item = queue_job(
-        request.app.state.queue, posting=body.text,
+        request, posting=body.text,
         company=body.company.strip() or None, role=body.title.strip() or None, job_url=body.url,
     )  # fmt: skip
     return {"id": item.id, "company": item.company, "role": item.role}

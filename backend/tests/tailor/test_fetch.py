@@ -342,3 +342,33 @@ def test_ignores_proxy_settings_from_the_environment(monkeypatch: pytest.MonkeyP
     fetch, _ = fetcher({url: html_reply("page_plain.html")})
     fetch.fetch(url)
     assert made and all(kwargs.get("trust_env") is False for kwargs in made)
+
+
+GREENHOUSE_QUESTIONS = {
+    "title": "Backend Developer",
+    "questions": [
+        {"label": "First Name", "required": True, "fields": [{"name": "first_name", "type": "input_text"}]},
+        {"label": "Resume/CV", "required": True, "fields": [{"name": "resume", "type": "input_file"}, {"name": "resume_text", "type": "textarea"}]},
+        {"label": "LinkedIn Profile", "required": False, "fields": [{"name": "question_1", "type": "input_text"}]},
+        {"label": "Why are you interested in Initech?", "required": True, "fields": [{"name": "question_2", "type": "textarea"}]},
+        {"label": "What's a project you're proud of?", "required": False, "fields": [{"name": "question_3", "type": "input_text"}]},
+        {"label": "Will you require visa sponsorship?", "required": True, "fields": [{"name": "question_4", "type": "textarea"}]},
+        {"label": "Which office do you prefer?", "required": True, "fields": [{"name": "question_5", "type": "multi_value_single_select"}]},
+        {"label": "Preferred name", "required": False, "fields": [{"name": "question_6", "type": "input_text"}]},
+    ],
+}
+
+
+def test_greenhouse_questions_keeps_the_ones_to_write() -> None:
+    reply = httpx.Response(200, json=GREENHOUSE_QUESTIONS)
+    fetch, web = fetcher({f"{GREENHOUSE_API}?questions=true": reply})
+    asked = fetch.questions("https://job-boards.greenhouse.io/initech/jobs/4012345?gh_src=abc")
+    assert asked == ("Why are you interested in Initech?", "What's a project you're proud of?")
+    assert web.asked == [f"{GREENHOUSE_API}?questions=true"]
+
+
+def test_questions_are_empty_off_greenhouse() -> None:
+    fetch, web = fetcher({})
+    assert fetch.questions("https://jobs.lever.co/initech/1") == ()
+    assert fetch.questions(None) == ()
+    assert web.asked == []

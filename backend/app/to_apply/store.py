@@ -7,6 +7,8 @@ a job deletes its row: nothing else points at it.
 
 from __future__ import annotations
 
+import json
+import logging
 import re
 import secrets
 import sqlite3
@@ -18,7 +20,12 @@ from pydantic import BaseModel, ConfigDict
 
 from app.export.store import DB_FILE, connect, transaction
 
-__all__ = ["JobQueue", "QueueItem", "QueueNotFound", "AlreadyQueued", "same_link"]
+__all__ = ["JobQueue", "PREP_PENDING", "QueueItem", "QueueNotFound", "AlreadyQueued", "same_link", "summarize"]
+
+log = logging.getLogger(__name__)
+
+# Jobs in these states still have prep work to do (``preparing`` when the app stopped mid-way).
+PREP_PENDING = ("waiting", "preparing")
 
 _ID = re.compile(r"^q_[A-Za-z0-9_-]{8,40}$")
 
@@ -46,15 +53,32 @@ class QueueItem(BaseModel):
     posting: str
     application_id: str | None = None
     applied_at: str | None = None
+    prep_status: str | None = None
+    prep: dict | None = None
 
     @property
     def applied(self) -> bool:
         return self.application_id is not None
 
     def summary(self) -> dict:
-        """The item without its posting text, for lists."""
-        data = self.model_dump(exclude={"posting"})
-        return {**data, "posting_chars": len(self.posting)}
+        """The item without its posting text and prep, for lists: the prep only as counts."""
+        data = self.model_dump(exclude={"posting", "prep"})
+        return {**data, "posting_chars": len(self.posting), "prep_summary": summarize(self.prep)}
+
+
+def summarize(prep: dict | None) -> dict | None:
+    """What a prep holds, as counts for the queue list; None when there is none."""
+    if prep is None:
+        return None
+    checks = prep.get("letter_checks") or []
+    return {
+        "gaps": len(prep.get("gaps") or []),
+        "letter": prep.get("letter") is not None,
+        "letter_ok": all(c.get("ok") for c in checks),
+        "answers": len(prep.get("answers") or []),
+        "notes": list(prep.get("notes") or []),
+        "error": prep.get("error") or "",
+    }
 
 
 def same_link(a: str | None, b: str | None) -> bool:
@@ -72,8 +96,20 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _prep(text: str | None) -> dict | None:
+    if not text:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        log.warning("ignoring an unreadable prep")
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def _item(row: sqlite3.Row) -> QueueItem:
-    return QueueItem(**{key: row[key] for key in QueueItem.model_fields})
+    fields = {key: row[key] for key in QueueItem.model_fields if key != "prep"}
+    return QueueItem(**fields, prep=_prep(row["prep"]))
 
 
 class JobQueue:
@@ -140,6 +176,26 @@ class JobQueue:
                 (application_id, applied_at, item_id),
             )
         return current.model_copy(update={"application_id": application_id, "applied_at": applied_at})
+
+    def set_prep(self, item_id: str, status: str, prep: dict | None) -> None:
+        """Record where the job's prep stands; ``prep`` replaces what was there (None clears it)."""
+        text = None if prep is None else json.dumps(prep, ensure_ascii=False)
+        with self._lock, connect(self.db_path) as conn, transaction(conn):
+            cur = conn.execute("UPDATE queue SET prep_status = ?, prep = ? WHERE id = ?", (status, text, item_id))
+            if cur.rowcount == 0:
+                raise QueueNotFound(item_id)
+
+    def pending_prep(self) -> list[str]:
+        """Ids of waiting jobs whose prep was asked for and never finished, oldest first."""
+        if not self.db_path.exists():
+            return []
+        marks = ", ".join("?" for _ in PREP_PENDING)
+        with connect(self.db_path) as conn:
+            rows = conn.execute(
+                f"SELECT id FROM queue WHERE application_id IS NULL AND prep_status IN ({marks}) ORDER BY pk",
+                PREP_PENDING,
+            ).fetchall()
+        return [row["id"] for row in rows]
 
     def remove(self, item_id: str) -> None:
         self.get(item_id)

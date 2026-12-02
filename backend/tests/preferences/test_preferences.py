@@ -91,10 +91,10 @@ def test_expire_with_no_database_does_nothing(home) -> None:
 
 
 def test_get_and_put_preferences(client: TestClient, home) -> None:
-    assert client.get("/api/preferences").json() == {"auto_reject_days": None}
+    assert client.get("/api/preferences").json() == {"auto_reject_days": None, "prep_letters": True}
     response = client.put("/api/preferences", json={"auto_reject_days": 45}, headers=UI)
     assert response.status_code == 200
-    assert response.json() == {"auto_reject_days": 45}
+    assert response.json() == {"auto_reject_days": 45, "prep_letters": True}
     assert PreferencesStore(home).load().auto_reject_days == 45
 
 

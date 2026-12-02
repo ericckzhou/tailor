@@ -38,7 +38,7 @@ function AutoReject() {
     setSaving(true);
     setError(null);
     try {
-      const result = await api.savePreferences({ auto_reject_days: enabled ? days : null });
+      const result = await api.savePreferences({ ...(loaded.data ?? { prep_letters: true }), auto_reject_days: enabled ? days : null });
       loaded.setData(result);
       setSaved(true);
     } catch (err) {

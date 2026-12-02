@@ -516,6 +516,8 @@ export interface LetterDraft {
 export interface Preferences {
   /** Mark an application rejected this many days after its date, if its status was never changed. Null is off. */
   auto_reject_days: number | null;
+  /** Let the prep agent draft a cover letter for each queued job (the AI then reads its posting). */
+  prep_letters: boolean;
 }
 
 // ---- AI-assisted import (non-Jake .tex) ----
@@ -669,9 +671,27 @@ export interface QueueSummary {
   application_id: string | null;
   applied_at: string | null;
   posting_chars: number;
+  /** Where the prep agent stands on this job; null when it was never asked to prepare it. */
+  prep_status: PrepStatus | null;
+  prep_summary: PrepSummary | null;
 }
 
-export interface QueueItem extends Omit<QueueSummary, "posting_chars"> {
+export type PrepStatus = "waiting" | "preparing" | "ready" | "failed";
+
+/** What was prepared for a queued job, as counts. */
+export interface PrepSummary {
+  gaps: number;
+  letter: boolean;
+  /** Every paragraph of the letter passed its check. */
+  letter_ok: boolean;
+  answers: number;
+  /** Steps that failed, e.g. "Cover letter: the AI took too long to answer". */
+  notes: string[];
+  /** Why nothing could be prepared, when the job failed. */
+  error: string;
+}
+
+export interface QueueItem extends Omit<QueueSummary, "posting_chars" | "prep_summary"> {
   posting: string;
 }
 

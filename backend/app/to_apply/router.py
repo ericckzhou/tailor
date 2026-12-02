@@ -16,6 +16,7 @@ from app.export.archive import JobUrl
 from app.tailor.fetch import FetchError, PostingFetcher
 from app.tailor.job import guess_job
 from app.tailor.posting import MAX_POSTING_CHARS
+from app.to_apply.prep import PrepWorker
 from app.to_apply.store import AlreadyQueued, JobQueue, QueueItem, QueueNotFound
 
 __all__ = ["queue_job", "router"]
@@ -70,17 +71,24 @@ def _found(request: Request, item_id: str) -> QueueItem:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "that job is not in your queue") from exc
 
 
-def queue_job(queue: JobQueue, *, posting: str, company: str | None, role: str | None, job_url: str | None) -> QueueItem:
-    """Queue a job, guessing the company and role from the posting where they weren't given.
+def _prep(request: Request) -> PrepWorker:
+    return request.app.state.prep
 
-    Raises 409 when a job with the same link is already waiting."""
+
+def queue_job(
+    request: Request, *, posting: str, company: str | None, role: str | None, job_url: str | None
+) -> QueueItem:
+    """Queue a job, guessing the company and role from the posting where they weren't given, and
+    line it up for the prep agent. Raises 409 when a job with the same link is already waiting."""
     guess = guess_job(posting)
     try:
-        return queue.add(
+        item = _queue(request).add(
             posting=posting, company=company or guess.company, role=role or guess.role, job_url=job_url,
         )  # fmt: skip
     except AlreadyQueued as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    _prep(request).enqueue(item.id)
+    return _queue(request).get(item.id)
 
 
 @router.get("")
@@ -103,7 +111,7 @@ def add_to_queue(body: AddBody, request: Request) -> dict:
         company = company or fetched.company
         role = role or fetched.role
         job_url = fetched.url or job_url
-    item = queue_job(_queue(request), posting=posting, company=company, role=role, job_url=job_url)
+    item = queue_job(request, posting=posting, company=company, role=role, job_url=job_url)
     return item.model_dump()
 
 
@@ -119,7 +127,21 @@ def update_queued(item_id: Annotated[str, Field(max_length=60)], body: UpdateBod
     changes = body.model_dump(exclude_unset=True)
     if changes.get("posting", "") is None:
         del changes["posting"]  # a job always keeps a posting
-    return _queue(request).update(item_id, changes).model_dump()
+    item = _queue(request).update(item_id, changes)
+    if "posting" in changes and not item.applied:
+        _prep(request).enqueue(item_id)  # what was prepared was for the old posting
+        item = _queue(request).get(item_id)
+    return item.model_dump()
+
+
+@router.post("/{item_id}/prepare", status_code=status.HTTP_202_ACCEPTED)
+def prepare_queued(item_id: Annotated[str, Field(max_length=60)], request: Request) -> dict:
+    """Prepare the job again (after a failure, or with a newer resume or answers)."""
+    item = _found(request, item_id)
+    if item.applied:
+        raise HTTPException(status.HTTP_409_CONFLICT, "this job was already applied to")
+    _prep(request).enqueue(item_id)
+    return _queue(request).get(item_id).summary()
 
 
 @router.post("/{item_id}/remove")

@@ -187,7 +187,8 @@ _WORKABLE_SHORT = re.compile(r"^https?://apply\.workable\.com/j/[0-9A-Z]+", re.I
 _SLUG = re.compile(r"^[\w-]+$")
 
 
-def _greenhouse(web: _Web, url: str, link: str) -> FetchedPosting | None:
+def _greenhouse_job(url: str) -> str | None:
+    """The Greenhouse API address of the job at ``url``, or None when it isn't a Greenhouse job."""
     if m := _GREENHOUSE.match(url):
         board, job_id = m["board"], m["id"]
     elif _GREENHOUSE_EMBED.match(url):
@@ -197,7 +198,42 @@ def _greenhouse(web: _Web, url: str, link: str) -> FetchedPosting | None:
             return None
     else:
         return None
-    data = web.json(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{job_id}")
+    return f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{job_id}"
+
+
+# Application questions the candidate writes an answer to; personal ones (links, visas, pay, dates,
+# names, how they heard) are theirs to answer, as the extension's screening filter has it.
+_WRITTEN = ("textarea", "input_text")
+_PERSONAL = re.compile(
+    r"linked\s*in|git\s*hub|website|portfolio|\burl\b|sponsor|authori[sz]|visa|salary|compensation|pay\b|"
+    r"start\s*date|notice|relocat|\bname\b|pronoun|e-?mail|phone|address|hear about|referr|gender|race|veteran|disabilit",
+    re.I,
+)
+_STANDARD_FIELDS = {"first_name", "last_name", "email", "phone", "resume", "resume_text", "cover_letter", "cover_letter_text"}
+MAX_QUESTIONS = 12
+
+
+def _written_questions(data: dict[str, Any]) -> tuple[str, ...]:
+    found: list[str] = []
+    for question in data.get("questions") or []:
+        if not isinstance(question, dict):
+            continue
+        label = " ".join((_str(question.get("label")) or "").split())
+        fields = [f for f in question.get("fields") or [] if isinstance(f, dict)]
+        if not label or _PERSONAL.search(label) or any(f.get("name") in _STANDARD_FIELDS for f in fields):
+            continue
+        types = {f.get("type") for f in fields}
+        if "textarea" in types or ("input_text" in types and label.endswith("?")):
+            found.append(label[:300])
+    return tuple(dict.fromkeys(found))[:MAX_QUESTIONS]
+
+
+def _greenhouse(web: _Web, url: str, link: str) -> FetchedPosting | None:
+    api = _greenhouse_job(url)
+    if api is None:
+        return None
+    board = api.split("/boards/")[1].split("/")[0]
+    data = web.json(api)
     location = data.get("location")
     return _posting(
         role=_str(data.get("title")),
@@ -343,6 +379,18 @@ class PostingFetcher:
             web.check(link)
             posting = self._read(web, link)
         return replace(posting, text=posting.text[:MAX_POSTING_CHARS])
+
+    def questions(self, url: str | None) -> tuple[str, ...]:
+        """The application questions to write an answer to, for a job on a board that lists them
+        (Greenhouse); empty for any other link. Raises FetchError when the board can't be read."""
+        api = _greenhouse_job(url.strip()) if url else None
+        if api is None:
+            return ()
+        client = httpx.Client(transport=self._transport, timeout=TIMEOUT, headers=HEADERS, follow_redirects=False, trust_env=False)
+        with client:
+            web = _Web(client, self._resolve)
+            web.check(api)
+            return _written_questions(web.json(f"{api}?questions=true"))
 
     @staticmethod
     def _read(web: _Web, link: str) -> FetchedPosting:

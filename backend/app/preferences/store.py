@@ -30,6 +30,8 @@ class Preferences(BaseModel):
     # Mark an application rejected once this many days have passed since its date with no
     # status change. None leaves applications alone.
     auto_reject_days: int | None = Field(default=None, ge=1, le=MAX_AUTO_REJECT_DAYS)
+    # Let the prep agent draft a cover letter for each queued job: the AI then reads its posting.
+    prep_letters: bool = True
 
 
 class PreferencesStore:
