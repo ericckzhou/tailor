@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
@@ -22,10 +22,12 @@ __all__ = [
     "FIELDS",
     "FIELD_KEYS",
     "MAX_CUSTOM",
+    "MAX_WORK_RIGHTS",
     "AnswerBank",
     "AnswerField",
     "BankFull",
     "CustomAnswer",
+    "WorkRight",
     "keep_custom",
     "resume_defaults",
 ]
@@ -33,6 +35,7 @@ __all__ = [
 MAX_ANSWER_CHARS = 2000
 MAX_QUESTION_CHARS = 300
 MAX_CUSTOM = 200
+MAX_WORK_RIGHTS = 30
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")  # newlines and tabs are fine in a long answer
 
 
@@ -64,11 +67,13 @@ FIELDS: tuple[AnswerField, ...] = (
     AnswerField("years_experience", "Work", "Years of experience", "Total years of professional experience"),
     AnswerField(
         "work_authorization", "Work", "Authorized to work?",
-        "Whether the candidate is legally authorized to work in the job's country (yes/no)",
+        "Whether the candidate is legally authorized to work in the job's country (yes/no); "
+        "the saved answer depends on the job's country",
     ),
     AnswerField(
         "needs_sponsorship", "Work", "Needs visa sponsorship?",
-        "Whether the candidate will now or in the future require visa sponsorship (yes/no)",
+        "Whether the candidate will now or in the future require visa sponsorship (yes/no); "
+        "the saved answer depends on the job's country",
     ),
     AnswerField("willing_to_relocate", "Work", "Willing to relocate?", "Whether the candidate would relocate (yes/no)"),
     AnswerField("start_date", "Work", "Earliest start / notice", "Earliest start date or notice period"),
@@ -116,11 +121,44 @@ class CustomAnswer(BaseModel):
     answer: Answer
 
 
+YesNo = Literal["Yes", "No", ""]
+Country = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80), AfterValidator(_no_control_chars)
+]
+
+
+class WorkRight(BaseModel):
+    """Whether the user may work in ``country`` and needs a visa there. These answer the two work
+    questions for a job in that country; ``answers`` holds the ones for anywhere else."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    country: Country
+    authorized: YesNo = ""
+    sponsorship: YesNo = ""
+
+
+def _same_country(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", text.casefold()).split())
+
+
 class AnswerBank(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     answers: dict[str, Answer] = {}
     custom: tuple[CustomAnswer, ...] = Field(default=(), max_length=MAX_CUSTOM)
+    work_rights: tuple[WorkRight, ...] = Field(default=(), max_length=MAX_WORK_RIGHTS)
+
+    @field_validator("work_rights")
+    @classmethod
+    def _one_per_country(cls, rights: tuple[WorkRight, ...]) -> tuple[WorkRight, ...]:
+        seen: set[str] = set()
+        for right in rights:
+            key = _same_country(right.country)
+            if key in seen:
+                raise ValueError(f"{right.country} is listed twice")
+            seen.add(key)
+        return rights
 
     @field_validator("answers")
     @classmethod

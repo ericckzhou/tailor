@@ -647,6 +647,34 @@ button.danger:hover:not(:disabled) { background: var(--neg-soft); }
 
 /* ---------- answer bank ---------- */
 
+/* A dialog over the page; no transform on the panel, so fixed-position dropdown menus inside still place right. */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 35; display: grid; place-items: center; padding: 24px;
+  background: rgba(15, 20, 30, 0.45);
+}
+.modal {
+  display: flex; flex-direction: column; width: min(1080px, 100%); max-height: calc(100vh - 48px);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow-raised);
+}
+.modal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 16px 20px 0; }
+.modal-head h3 { margin: 0; }
+.modal-body { overflow-y: auto; padding: 8px 20px 16px; }
+.modal-body > .hint:first-child { margin-top: 0; }
+.modal-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+.modal-foot .hint { margin: 0 auto 0 0; }
+@media (max-width: 720px) { .modal-backdrop { padding: 8px; } .modal { max-height: calc(100vh - 16px); } }
+
+.answer-choice .dropdown { display: block; margin-top: 6px; }
+.answer-choice .dropdown > [role="combobox"] { width: 100%; }
+.work-rights { margin-top: 12px; }
+.work-rights-row {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 32px; align-items: center; gap: 12px;
+  padding: 6px 0;
+}
+.work-rights-row + .work-rights-row { border-top: 1px solid var(--line-faint); }
+.work-rights-headings { padding-top: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted); }
+.work-rights-row .dropdown, .work-rights-row .dropdown > [role="combobox"] { width: 100%; }
+.work-rights-else { font-size: 13px; color: var(--muted); }
 .answers-group { border: 1px solid var(--line); border-radius: 10px; padding: 4px 14px 14px; margin: 14px 0 0; min-width: 0; }
 .answers-group legend { padding: 0 6px; font-size: 13px; color: var(--muted); }
 .answers-group > .hint { margin: 6px 0 0; }

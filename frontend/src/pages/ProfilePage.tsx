@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ApiError, errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
 import type { ImportCheck, ProfileSummary } from "../api/types";
-import { AnswersCard } from "../components/AnswersCard";
+import { ApplicationAnswers } from "../components/ApplicationAnswers";
 import { AiImportOffer } from "../components/aiImport/AiImportOffer";
 import { AiImportReview } from "../components/aiImport/AiImportReview";
 import { loadSession, type ImportSession } from "../components/aiImport/state";
@@ -220,12 +220,12 @@ export function ProfilePage({ aiAvailable = false }: { aiAvailable?: boolean }) 
             <DownloadButton className="primary" path={links.profilePdf} filename={profile.pdf_filename}>
               Download PDF
             </DownloadButton>
+            <ApplicationAnswers key={`answers-${imports}`} />
           </ResumeUpload>
         </div>
       )}
       {profile?.exists && reviewCard}
       {profile?.exists && <EntryBank key={imports} aiAvailable={aiAvailable} onChanged={reload} />}
-      {profile?.exists && <AnswersCard key={`answers-${imports}`} />}
       {profile && !profile.exists && reviewCard}
       {profile && !profile.exists && !review && (
         <div className="card">

@@ -187,6 +187,42 @@ describe("worked here before", () => {
   });
 });
 
+describe("work authorization by job country", () => {
+  const QUESTION = `<label for="s">Will you now or in the future require visa sponsorship?</label>
+    <select id="s"><option value="">Select</option><option>Yes</option><option>No</option></select>`;
+  const saved: FillData = {
+    ...DATA,
+    answers: { needs_sponsorship: "Yes" },
+    work_rights: [{ country: "Canada", authorized: "Yes", sponsorship: "No" }],
+  };
+  const picked = () => (document.querySelector("#s") as HTMLSelectElement).value;
+
+  it("answers with the row for the job's country", async () => {
+    form(QUESTION);
+    await fillForm(document.body, "example.com", { ...saved, jobCountry: "Canada" });
+    expect(picked()).toBe("No");
+  });
+
+  it("answers with the anywhere-else answer for a job somewhere else", async () => {
+    form(QUESTION);
+    await fillForm(document.body, "example.com", { ...saved, jobCountry: "*" });
+    expect(picked()).toBe("Yes");
+  });
+
+  it("leaves it to the user when the job's country is unknown", async () => {
+    form(QUESTION);
+    const report = await fillForm(document.body, "example.com", { ...saved, jobCountry: "" });
+    expect(report.left.map((f) => f.reason)).toEqual(["job_country"]);
+    expect(picked()).toBe("");
+  });
+
+  it("uses the plain answers when nothing is kept per country", async () => {
+    form(QUESTION);
+    await fillForm(document.body, "example.com", { ...DATA, answers: { needs_sponsorship: "Yes" } });
+    expect(picked()).toBe("Yes");
+  });
+});
+
 describe("helpers", () => {
   it("turns a payload into a PDF file", async () => {
     const file = fileFrom({ name: "a.pdf", base64: btoa("%PDF") });

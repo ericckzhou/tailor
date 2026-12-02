@@ -158,6 +158,13 @@ def test_answers_fill_gaps_from_the_resume(client: TestClient, home) -> None:
     assert body["answers"]["first_name"] == "Alex"
     assert body["answers"]["needs_sponsorship"] == "No"
     assert any(f["key"] == "veteran" for f in body["fields"])
+    assert body["work_rights"] == []
+
+
+def test_answers_carry_work_rights(client: TestClient, home) -> None:
+    AnswerStore(home).save(AnswerBank(work_rights=[{"country": "Canada", "authorized": "Yes", "sponsorship": "No"}]))
+    body = client.get("/api/ext/answers", headers=pair(client)).json()
+    assert body["work_rights"] == [{"country": "Canada", "authorized": "Yes", "sponsorship": "No"}]
 
 
 def test_answers_list_the_resume_employers(client: TestClient) -> None:

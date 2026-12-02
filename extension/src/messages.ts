@@ -18,10 +18,17 @@ export interface PageContext {
   company: string;
   matches: Application[];
   recent: Application[];
+  /** The posting's location line; "" when the page doesn't say. */
+  place: string;
+  /** The countries the user keeps work answers for, and which of them the job is in ("" when unknown). */
+  countries: string[];
+  jobCountry: string;
 }
 
 export interface FillOptions {
   applicationId: string | null;
+  /** A work-rights country, ``ELSEWHERE``, or "" to leave the work questions for the user. */
+  jobCountry: string;
   attachResume: boolean;
   attachLetter: boolean;
 }
@@ -36,7 +43,7 @@ export type Request =
   | { type: "context"; tabId: number }
   | { type: "capture"; tabId: number }
   | { type: "fill"; tabId: number; options: FillOptions }
-  | { type: "match"; tabId: number; fields: TabReport["left"] }
+  | { type: "match"; tabId: number; fields: TabReport["left"]; jobCountry: string }
   | { type: "draft"; tabId: number; fields: TabReport["left"]; job: DraftJob }
   | { type: "drafts"; tabId: number }
   | { type: "checkDraft"; tabId: number; id: string; text: string }

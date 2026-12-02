@@ -133,7 +133,13 @@ def extension_answers(request: Request) -> dict:
     merged = {**payload["from_resume"], **payload["answers"]}
     resume = request.app.state.store.load()
     employers = sorted({job.company for job in resume.experience}) if resume is not None else []
-    return {"fields": payload["fields"], "answers": merged, "custom": payload["custom"], "employers": employers}
+    return {
+        "fields": payload["fields"],
+        "answers": merged,
+        "custom": payload["custom"],
+        "work_rights": payload["work_rights"],
+        "employers": employers,
+    }
 
 
 @ext_router.post("/postings", status_code=status.HTTP_201_CREATED)

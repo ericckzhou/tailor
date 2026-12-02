@@ -3,7 +3,7 @@
  * and never overwrites a field that already has something in it.
  */
 import { adapterKeys } from "./adapters";
-import { answerFor, type Answers } from "./answers";
+import { answerFor, type Answers, needsJobCountry } from "./answers";
 import { classify, normalize, type FileKey } from "./classify";
 import { emit, setValue, sleep, WAIT } from "./dom";
 import { collectFields, type FieldKind, type FormField } from "./fields";
@@ -23,7 +23,7 @@ export interface FillData extends Answers {
  * Why a field was left for the user: no rule knew it, no answer is saved, no option matched the answer,
  * or only the user can answer it (it names a company on their resume).
  */
-export type LeftReason = "unknown" | "no_answer" | "no_option" | "yours";
+export type LeftReason = "unknown" | "no_answer" | "no_option" | "yours" | "job_country";
 
 export interface LeftField {
   id: string;
@@ -195,6 +195,10 @@ async function fillKnown(
     }
     if (namesFormerEmployer(key, field, data)) {
       report.left.push(left(field, "yours"));
+      continue;
+    }
+    if (needsJobCountry(key, data)) {
+      report.left.push(left(field, "job_country"));
       continue;
     }
     const value = answerFor(key, data);

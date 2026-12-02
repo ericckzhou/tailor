@@ -110,6 +110,34 @@ def test_put_replaces_the_bank(client: TestClient, home) -> None:
     assert AnswerStore(home).load().answers == {"work_authorization": "Yes"}
 
 
+def test_work_rights_are_kept_per_country(client: TestClient, home) -> None:
+    rights = [
+        {"country": "Canada", "authorized": "Yes", "sponsorship": "No"},
+        {"country": " United States ", "authorized": "No", "sponsorship": "Yes"},
+    ]
+    body = client.put("/api/answers", json={"answers": {}, "custom": [], "work_rights": rights}, headers=UI).json()
+    assert body["work_rights"][1] == {"country": "United States", "authorized": "No", "sponsorship": "Yes"}
+    assert [r.country for r in AnswerStore(home).load().work_rights] == ["Canada", "United States"]
+
+
+def test_old_banks_without_work_rights_still_load(client: TestClient) -> None:
+    body = client.put("/api/answers", json={"answers": {}, "custom": []}, headers=UI).json()
+    assert body["work_rights"] == []
+
+
+@pytest.mark.parametrize(
+    "rights",
+    [
+        [{"country": "Canada"}, {"country": "canada."}],
+        [{"country": "Canada", "authorized": "Maybe"}],
+        [{"country": "  "}],
+    ],
+)
+def test_bad_work_rights_are_refused(rights: list[dict]) -> None:
+    with pytest.raises(ValidationError):
+        AnswerBank(work_rights=rights)
+
+
 def test_put_refuses_unknown_keys(client: TestClient) -> None:
     response = client.put("/api/answers", json={"answers": {"nope": "x"}}, headers=UI)
     assert response.status_code == 422

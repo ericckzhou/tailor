@@ -2,8 +2,9 @@
 import { ApiError, getBase64, getJson, loadSettings, postJson, type Settings } from "./api";
 import { checkDraft, clearDrafts, draft, fillDraft, keepDraft, loadDrafts, pageKey } from "./drafting";
 import type { Application, FillOptions, PageContext, Reply, Request, TabReport } from "./messages";
-import type { Answers } from "./page/answers";
+import { type Answers, ELSEWHERE } from "./page/answers";
 import type { FillData, FillReport, FilePayload } from "./page/fill";
+import { countryFor } from "./page/places";
 import type { Posting } from "./page/posting";
 
 const CONTENT = "content.js";
@@ -38,8 +39,25 @@ async function context(settings: Settings, tabId: number): Promise<PageContext> 
   if (tab.url && /^https?:/.test(tab.url)) query.set("url", tab.url);
   if (posting?.company) query.set("company", posting.company);
   if (posting?.title) query.set("role", posting.title);
-  const found = await getJson<{ matches: Application[]; recent: Application[] }>(settings, `/api/ext/applications?${query}`);
-  return { title: posting?.title ?? "", company: posting?.company ?? "", ...found };
+  const [found, saved, place] = await Promise.all([
+    getJson<{ matches: Application[]; recent: Application[] }>(settings, `/api/ext/applications?${query}`),
+    answers(settings),
+    jobPlace(tabId),
+  ]);
+  const countries = (saved.work_rights ?? []).map((r) => r.country);
+  // A place that names none of the user's countries is a job somewhere else; no place at all is unknown.
+  const jobCountry = countryFor(place, countries) || (place ? ELSEWHERE : "");
+  return { title: posting?.title ?? "", company: posting?.company ?? "", ...found, place, countries, jobCountry };
+}
+
+/** The posting's location line, from whichever frame shows one. */
+async function jobPlace(tabId: number): Promise<string> {
+  try {
+    const found = await inFrames(tabId, () => globalThis.__tailor?.place() ?? "", []);
+    return found.map((f) => f.value ?? "").find(Boolean) ?? "";
+  } catch {
+    return "";
+  }
 }
 
 async function sendPosting(settings: Settings, tabId: number): Promise<string> {
@@ -59,7 +77,7 @@ async function sendPosting(settings: Settings, tabId: number): Promise<string> {
 
 async function answers(settings: Settings): Promise<Answers> {
   const body = await getJson<Answers>(settings, "/api/ext/answers");
-  return { answers: body.answers, custom: body.custom, employers: body.employers ?? [] };
+  return { answers: body.answers, custom: body.custom, work_rights: body.work_rights ?? [], employers: body.employers ?? [] };
 }
 
 async function files(settings: Settings, options: FillOptions): Promise<FillData["files"]> {
@@ -86,13 +104,13 @@ function merge(reports: { frameId: number; value: FillReport | undefined }[]): T
 }
 
 async function fill(settings: Settings, tabId: number, options: FillOptions): Promise<TabReport> {
-  const data: FillData = { ...(await answers(settings)), files: await files(settings, options) };
+  const data: FillData = { ...(await answers(settings)), jobCountry: options.jobCountry, files: await files(settings, options) };
   await inject(tabId);
   return merge(await inFrames(tabId, (d: FillData) => globalThis.__tailor?.fill(d), [data]));
 }
 
 /** Ask the AI which saved answer each left field wants (it sees labels, never answers), then fill those. */
-async function match(settings: Settings, tabId: number, fields: TabReport["left"]): Promise<TabReport> {
+async function match(settings: Settings, tabId: number, fields: TabReport["left"], jobCountry: string): Promise<TabReport> {
   const asked = fields.filter((f) => f.reason === "unknown" && f.kind !== "file" && f.label);
   if (!asked.length) return { filled: [], attached: [], kept: 0, left: [] };
   // A script-drawn dropdown asks the same as a select; its options are unknown until it is opened.
@@ -106,7 +124,7 @@ async function match(settings: Settings, tabId: number, fields: TabReport["left"
   };
   const { matches } = await postJson<{ matches: Record<string, string> }>(settings, "/api/ext/match-fields", body);
   if (!Object.keys(matches).length) return { filled: [], attached: [], kept: 0, left: asked };
-  const data: FillData = { ...(await answers(settings)), files: {} };
+  const data: FillData = { ...(await answers(settings)), jobCountry, files: {} };
   const report = merge(
     await inFrames(tabId, (m: Record<string, string>, d: FillData) => globalThis.__tailor?.fillMatched(m, d), [matches, data]),
   );
@@ -144,7 +162,7 @@ async function handle(request: Request): Promise<unknown> {
     case "fill":
       return fill(settings, request.tabId, request.options);
     case "match":
-      return match(settings, request.tabId, request.fields);
+      return match(settings, request.tabId, request.fields, request.jobCountry);
     case "draft":
       return draft(settings, request.tabId, request.fields, request.job, () => capture(request.tabId));
     case "drafts":

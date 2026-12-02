@@ -619,9 +619,20 @@ export interface CustomAnswer {
   answer: string;
 }
 
+export type YesNo = "Yes" | "No" | "";
+
+/** Whether the user may work in a country and needs a visa there; answers forms for jobs in that country. */
+export interface WorkRight {
+  country: string;
+  authorized: YesNo;
+  sponsorship: YesNo;
+}
+
 export interface AnswerBank {
   answers: Record<string, string>;
   custom: CustomAnswer[];
+  /** Per-country work questions; ``answers`` holds the ones for anywhere else. */
+  work_rights: WorkRight[];
 }
 
 export interface AnswersResponse extends AnswerBank {

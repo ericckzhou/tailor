@@ -1,13 +1,14 @@
 /** The popup: send the posting to Tailor, or fill the form on this page. */
 import { draftOffer, restoreDrafts } from "./draftsView";
 import type { Application, DraftJob, FillOptions, PageContext, TabReport } from "./messages";
+import { ELSEWHERE } from "./page/answers";
 import { $, ask, busy, showError } from "./popupKit";
 
 function describe(app: Application): string {
   return `${app.company} · ${app.role} (${app.date})`;
 }
 
-let page: PageContext = { title: "", company: "", matches: [], recent: [] };
+let page: PageContext = { title: "", company: "", matches: [], recent: [], place: "", countries: [], jobCountry: "" };
 
 /** The job the form is for: the picked application, else the title and company read off the page. */
 function currentJob(): DraftJob {
@@ -45,6 +46,35 @@ function fillApplications(context: PageContext): void {
       : "Pick which application's files to attach.";
 }
 
+/** Where the job is decides the work authorization answers; shown only when the user keeps them per country. */
+function fillJobCountry(context: PageContext): void {
+  $("job-country-row").hidden = !context.countries.length;
+  if (!context.countries.length) return;
+  const select = $<HTMLSelectElement>("job-country");
+  const choices: [string, string][] = [
+    ["", "Not sure, leave work questions for me"],
+    ...context.countries.map((c): [string, string] => [c, c]),
+    [ELSEWHERE, "Somewhere else"],
+  ];
+  select.replaceChildren(
+    ...choices.map(([value, text]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      return option;
+    }),
+  );
+  select.value = context.jobCountry;
+  $("job-place").textContent = context.place
+    ? `The posting says ${context.place}. This picks your work authorization answers.`
+    : "Couldn't tell where the job is from this page. This picks your work authorization answers.";
+}
+
+/** The picked job country; with no per-country answers, the plain ones always apply. */
+function jobCountry(): string {
+  return page.countries.length ? $<HTMLSelectElement>("job-country").value : ELSEWHERE;
+}
+
 function list(title: string, items: string[], requiredAt: Set<number> = new Set()): HTMLElement[] {
   if (!items.length) return [];
   const heading = document.createElement("p");
@@ -63,6 +93,7 @@ const REASON: Record<string, string> = {
   no_answer: "no saved answer",
   no_option: "no option matches your answer",
   yours: "it names a company on your resume, so answer it yourself",
+  job_country: "pick where the job is, or answer it yourself",
 };
 
 function showReport(tabId: number, report: TabReport, aiTried = false): void {
@@ -90,7 +121,7 @@ function showReport(tabId: number, report: TabReport, aiTried = false): void {
     note.textContent = "The AI sees these questions and the names of your saved answers, never the answers themselves.";
     button.addEventListener("click", () =>
       busy(button, "Asking…", async () => {
-        const more = await ask<TabReport>({ type: "match", tabId, fields: unknown });
+        const more = await ask<TabReport>({ type: "match", tabId, fields: unknown, jobCountry: jobCountry() });
         const filledIds = new Set(unknown.map((f) => f.id));
         const stillLeft = [...left.filter((f) => !filledIds.has(f.id)), ...more.left];
         showReport(tabId, { ...report, filled: [...report.filled, ...more.filled], left: stillLeft }, true);
@@ -116,7 +147,10 @@ async function main(): Promise<void> {
   $("status").textContent = "Connected to Tailor.";
   $("tools").hidden = false;
 
-  ask<PageContext>({ type: "context", tabId }).then(fillApplications, showError);
+  ask<PageContext>({ type: "context", tabId }).then((context) => {
+    fillApplications(context);
+    fillJobCountry(context);
+  }, showError);
   restoreDrafts(tabId).catch(showError);
 
   const capture = $<HTMLButtonElement>("capture");
@@ -132,6 +166,7 @@ async function main(): Promise<void> {
     busy(fill, "Filling…", async () => {
       const options: FillOptions = {
         applicationId: $<HTMLSelectElement>("application").value || null,
+        jobCountry: jobCountry(),
         attachResume: $<HTMLInputElement>("attach-resume").checked,
         attachLetter: $<HTMLInputElement>("attach-letter").checked,
       };
