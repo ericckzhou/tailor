@@ -92,3 +92,27 @@ describe("TailorPage posting link", () => {
     expect(screen.getByLabelText("Job posting")).toHaveValue("Already pasted");
   });
 });
+
+describe("TailorPage already applied", () => {
+  it("warns when the fetched posting was applied to before", async () => {
+    const params = new URLSearchParams({ company: "Initech", role: "Backend Developer", url: FETCHED.url });
+    mockApi({
+      "POST /api/tailor/fetch-posting": { body: FETCHED },
+      [`GET /api/applications/earlier?${params}`]: {
+        body: {
+          applications: [
+            { id: "2026-11-20_initech_backend-developer", company: "Initech", role: "Backend Developer", date: "2026-11-20", status: "applied", reason: "url" },
+          ],
+        },
+      },
+    });
+    const user = userEvent.setup();
+    render(<TailorPage aiAvailable={false} />);
+    await fetchPosting(user);
+    expect(await screen.findByText(/You may have applied for this job already/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Backend Developer at Initech" })).toHaveAttribute(
+      "href",
+      "#applications/2026-11-20_initech_backend-developer",
+    );
+  });
+});

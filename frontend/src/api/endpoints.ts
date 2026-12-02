@@ -12,6 +12,7 @@ import type {
   BulletResult,
   BulletsResponse,
   CheckResult,
+  EarlierApplication,
   ExperienceHeading,
   FetchedPosting,
   GapsResponse,
@@ -49,6 +50,13 @@ export function withEdits<T extends object>(body: T, edits: Partial<ResumeEdits>
   const a = edits.arrangement;
   if (a && (a.projects.length || Object.keys(a.bullets).length || a.hidden.length || a.kept.length)) out.arrangement = a;
   return out;
+}
+
+/** Where to ask for applications already made for a job; blank fields are left out. */
+export function earlierPath(job: { company: string; role: string; url: string }): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(job)) if (value.trim()) params.set(key, value.trim());
+  return `/api/applications/earlier?${params}`;
 }
 
 export const api = {
@@ -154,6 +162,8 @@ export const api = {
   fillGaps: (posting: string, options: TailorOptions, edits: ResumeEdits = NO_EDITS) =>
     postJson<GapsResponse>("/api/rewrite/gaps", withEdits({ posting, options }, edits)),
 
+  earlierApplications: (job: { company: string; role: string; url: string }) =>
+    getJson<{ applications: EarlierApplication[] }>(earlierPath(job)),
   /** The posting at ``url`` as text; a link that can't be read fails with the reason. */
   fetchPosting: (url: string) => postJson<FetchedPosting>("/api/tailor/fetch-posting", { url }),
   tailorPreview: (posting: string, options: TailorOptions, edits: ResumeEdits = NO_EDITS) =>

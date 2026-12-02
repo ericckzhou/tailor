@@ -18,6 +18,7 @@ from app.export.archive import (
     export_document,
 )
 from app.export.events import ApplicationEvents, EventBody, EventNotFound
+from app.export.matching import find_earlier
 from app.export.fit import FitResult, tailor_to_fit
 from app.latex.compile import CompileError, Compiler
 from app.lexicon import default_lexicon
@@ -186,6 +187,24 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
 def list_applications(request: Request) -> dict:
     apply_auto_reject(request)
     return {"applications": [r.model_dump() for r in _archive(request).list()]}
+
+
+@router.get("/api/applications/earlier")
+def earlier_applications(
+    request: Request,
+    company: str | None = Query(default=None, max_length=200),
+    role: str | None = Query(default=None, max_length=200),
+    url: str | None = Query(default=None, max_length=2000),
+) -> dict:
+    """Applications already made for this job: the same posting link, or the same company and a similar role."""
+    found = find_earlier(_archive(request).list(), company=company, role=role, url=url)
+    return {
+        "applications": [
+            {"id": m.record.id, "company": m.record.company, "role": m.record.role, "date": m.record.date,
+             "status": m.record.status, "reason": m.reason}
+            for m in found
+        ]
+    }  # fmt: skip
 
 
 @router.put("/api/applications/{application_id}/status")

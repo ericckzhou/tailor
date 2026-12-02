@@ -406,3 +406,38 @@ def test_events_in_a_range(client: TestClient) -> None:
 )
 def test_events_range_validates(client: TestClient, params: dict) -> None:
     assert client.get("/api/events", params=params).status_code == 422
+
+
+def test_earlier_applications_for_the_same_job(client: TestClient) -> None:
+    client.post("/api/applications", json={**APPLICATION, "job_url": "https://jobs.lever.co/acme/1"}, headers=UI)
+    client.post("/api/applications", json={"company": "Acme", "role": "Sr. Software Engineer", "date": "2026-11-01"}, headers=UI)
+    client.post("/api/applications", json={"company": "Acme", "role": "Office Manager", "date": "2026-11-02"}, headers=UI)
+
+    body = client.get(
+        "/api/applications/earlier",
+        params={"company": "ACME Inc", "role": "Software Engineer", "url": "https://jobs.lever.co/acme/1/apply?utm_source=x"},
+    ).json()
+    assert [(a["id"], a["reason"]) for a in body["applications"]] == [
+        ("2026-11-30_acme-inc_software-engineer", "url"),
+        ("2026-11-01_acme_sr-software-engineer", "company_role"),
+    ]
+    first = body["applications"][0]
+    assert set(first) == {"id", "company", "role", "date", "status", "reason"}
+    assert first["status"] == "applied"
+
+
+def test_no_earlier_applications(client: TestClient) -> None:
+    assert client.get("/api/applications/earlier", params={"company": "Initech", "role": "Analyst"}).json() == {"applications": []}
+    assert client.get("/api/applications/earlier").json() == {"applications": []}
+
+
+def test_earlier_applications_ignore_removed_ones(client: TestClient) -> None:
+    created = client.post("/api/applications", json=APPLICATION, headers=UI).json()
+    client.post(f"/api/applications/{created['id']}/remove", json={}, headers=UI)
+    body = client.get("/api/applications/earlier", params={"company": "Acme", "role": "Software Engineer"}).json()
+    assert body == {"applications": []}
+
+
+@pytest.mark.parametrize("params", [{"company": "x" * 201}, {"role": "x" * 201}, {"url": "https://x.example/" + "a" * 2000}])
+def test_earlier_applications_validation(client: TestClient, params: dict) -> None:
+    assert client.get("/api/applications/earlier", params=params).status_code == 422

@@ -73,6 +73,8 @@ Paste a posting and click **Tailor**. tailor fills in the company and role, pick
 
 **From a link:** paste the posting's link and click **Fetch posting** instead of copying the text. Greenhouse, Lever, Ashby and Workable postings are read through each board's public API; any other job page is read as a web page. Sites that need a sign-in (LinkedIn, Indeed) can't be read, so paste those postings instead. The link is saved as the application's **Job link**. tailor only fetches public web addresses, never your local network, and sends nothing but the link itself.
 
+**Already applied?** If you've saved an application with the same posting link, or the same company and a similar role ("Sr. Backend Developer" counts as "Backend Developer"), the Tailor tab says so and links to it.
+
 Then you can fine-tune the page:
 
 - **Edit:** change bullets and skills for this resume only. Your profile stays as it is.

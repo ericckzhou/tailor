@@ -16,6 +16,7 @@ import type {
   WordingChoices,
 } from "../api/types";
 import { useAiName } from "../components/aiContext";
+import { AlreadyApplied } from "../components/AlreadyApplied";
 import { NO_ARRANGEMENT } from "../components/arrange";
 import { ExportForm } from "../components/ExportForm";
 import { MissingTerms } from "../components/MissingTerms";
@@ -436,6 +437,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
               </div>
             )}
             <ErrorNotice error={error} />
+            <AlreadyApplied company={company.value} role={role.value} url={jobUrl} />
           </div>
 
           {preview && (

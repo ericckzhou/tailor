@@ -331,6 +331,16 @@ export interface FetchedPosting {
   url: string;
 }
 
+/** An application already made for the job on the Tailor tab: the same posting link, or the same company and a similar role. */
+export interface EarlierApplication {
+  id: string;
+  company: string;
+  role: string;
+  date: string;
+  status: ApplicationStatus;
+  reason: "url" | "company_role";
+}
+
 export interface JobGuess {
   company: string | null;
   role: string | null;
