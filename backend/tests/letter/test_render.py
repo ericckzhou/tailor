@@ -31,7 +31,7 @@ def test_names() -> None:
 
 def test_letter_uses_the_resume_header_and_escapes_text(resume: Resume) -> None:
     doc = letter_document(resume.header, LETTER, company="Initech", on=date(2026, 12, 1))
-    assert doc.filename == "Alex-Example-Cover-Letter.pdf" and doc.title == "Alex Example – Cover Letter"
+    assert doc.filename == "Alex-Example-Cover-Letter-Initech.pdf" and doc.title == "Alex Example – Cover Letter"
     tex = doc.tex
     assert "\\scshape Alex Example" in tex and "mailto:alex@example.com" in tex  # same header as the resume
     assert "pdftitle={Alex Example – Cover Letter}" in tex

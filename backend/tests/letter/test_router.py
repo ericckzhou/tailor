@@ -102,16 +102,16 @@ def test_application_saves_a_checked_letter(client: TestClient, home) -> None:
     created = client.post("/api/applications", json={**APPLICATION, "cover_letter": GOOD}, headers=UI)
     assert created.status_code == 201, created.text
     record = created.json()
-    assert record["letter_filename"] == "Alex-Example-Cover-Letter.pdf"
+    assert record["letter_filename"] == "Alex-Example-Cover-Letter-Initech.pdf"
     letter_file = home / "applications" / f"{record['id']}.letter.pdf"
     assert letter_file.read_bytes() == b"%PDF-1.5 letter"
     assert (home / "applications" / f"{record['id']}.pdf").read_bytes() == b"%PDF-1.5 resume"
 
     download = client.get(f"/api/applications/{record['id']}/cover-letter.pdf")
     assert download.status_code == 200 and download.content == b"%PDF-1.5 letter"
-    assert download.headers["content-disposition"] == 'attachment; filename="Alex-Example-Cover-Letter.pdf"'
+    assert download.headers["content-disposition"] == 'attachment; filename="Alex-Example-Cover-Letter-Initech.pdf"'
     [listed] = client.get("/api/applications").json()["applications"]
-    assert listed["letter_filename"] == "Alex-Example-Cover-Letter.pdf"
+    assert listed["letter_filename"] == "Alex-Example-Cover-Letter-Initech.pdf"
 
 
 def test_application_refuses_a_letter_that_fails_its_check(client: TestClient, home) -> None:

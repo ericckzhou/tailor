@@ -44,7 +44,7 @@ def test_create_keeps_the_pdf_as_a_file_and_the_rest_in_the_database(home: Path,
     assert saved.role == "Software Engineer"
     assert saved.date == "2026-11-30"
     assert saved.job_url == "https://jobs.example.com/1"
-    assert saved.pdf_filename == "Alex-Example-Resume.pdf"
+    assert saved.pdf_filename == "Alex-Example-Resume-Acme-Inc.pdf"
     assert saved.pdf_title == "Alex Example – Resume"
     assert saved.profile_version == profile_version(resume)
     assert len(saved.pdf_sha256) == 64

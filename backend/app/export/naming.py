@@ -1,9 +1,9 @@
 """File and folder names for exported resumes.
 
-Agreed convention: the PDF a recruiter receives is ``Firstname-Lastname-Resume.pdf``
-with the PDF title "Firstname Lastname – Resume". The company and role never
-appear in either; they go only in the private archive folder name,
-``<date>_<company>_<role>``.
+Agreed convention: the PDF a recruiter receives is ``Firstname-Lastname-Resume-Company.pdf``
+(``Firstname-Lastname-Resume.pdf`` for the profile's own resume), with the PDF title
+"Firstname Lastname – Resume". The role never appears in either; it goes only in the
+private archive name, ``<date>_<company>_<role>``.
 """
 
 from __future__ import annotations
@@ -25,6 +25,8 @@ _APOSTROPHES = re.compile(r"['’]")
 _FILENAME_JUNK = re.compile(r"[^A-Za-z0-9-]+")
 _SLUG_JUNK = re.compile(r"[^a-z0-9]+")
 _HYPHENS = re.compile(r"-{2,}")
+# Long enough for most company names; keeps the whole filename comfortably short.
+_MAX_COMPANY = 40
 
 
 def ascii_fold(text: str) -> str:
@@ -38,24 +40,29 @@ def _clean_name(name: str) -> str:
     return " ".join(name.split())
 
 
-def _named(name: str, kind: str) -> str:
-    folded = _APOSTROPHES.sub("", ascii_fold(_clean_name(name)))
-    stem = _HYPHENS.sub("-", _FILENAME_JUNK.sub("-", folded)).strip("-")
-    return f"{stem}-{kind}.pdf" if stem else f"{kind}.pdf"
+def _filename_part(text: str) -> str:
+    folded = _APOSTROPHES.sub("", ascii_fold(_clean_name(text)))
+    return _HYPHENS.sub("-", _FILENAME_JUNK.sub("-", folded)).strip("-")
 
 
-def pdf_filename(name: str) -> str:
-    """``Firstname-Lastname-Resume.pdf``; just ``Resume.pdf`` if nothing ASCII survives."""
-    return _named(name, "Resume")
+def _named(name: str, kind: str, company: str | None) -> str:
+    suffix = _filename_part(company or "")[:_MAX_COMPANY].rstrip("-")
+    parts = [p for p in (_filename_part(name), kind, suffix) if p]
+    return "-".join(parts) + ".pdf"
+
+
+def pdf_filename(name: str, company: str | None = None) -> str:
+    """``Firstname-Lastname-Resume-Company.pdf``; parts with nothing ASCII left are dropped."""
+    return _named(name, "Resume", company)
 
 
 def pdf_title(name: str) -> str:
     return f"{_clean_name(name)} – Resume"
 
 
-def letter_filename(name: str) -> str:
-    """``Firstname-Lastname-Cover-Letter.pdf``; just ``Cover-Letter.pdf`` if nothing ASCII survives."""
-    return _named(name, "Cover-Letter")
+def letter_filename(name: str, company: str | None = None) -> str:
+    """``Firstname-Lastname-Cover-Letter-Company.pdf``; parts with nothing ASCII left are dropped."""
+    return _named(name, "Cover-Letter", company)
 
 
 def letter_title(name: str) -> str:

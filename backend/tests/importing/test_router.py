@@ -206,7 +206,7 @@ def test_an_approved_draft_tailors_and_exports(client: TestClient, home: Path, t
         "/api/applications", json={"company": "Initech", "role": "Platform Engineer", "posting": posting}, headers=UI
     )
     assert created.status_code == 201, created.text
-    assert created.json()["pdf_filename"] == "Jordan-Rivera-Resume.pdf"
+    assert created.json()["pdf_filename"] == "Jordan-Rivera-Resume-Initech.pdf"
 
 
 class PickableClaude(RecordedClaude):

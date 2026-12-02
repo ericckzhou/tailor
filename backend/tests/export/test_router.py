@@ -41,7 +41,7 @@ def test_create_application(client: TestClient, home) -> None:
     assert response.status_code == 201
     body = response.json()
     assert body["id"] == "2026-11-30_acme-inc_software-engineer"
-    assert body["pdf_filename"] == "Alex-Example-Resume.pdf"
+    assert body["pdf_filename"] == "Alex-Example-Resume-Acme-Inc.pdf"
     assert (home / "applications" / f"{body['id']}.pdf").read_bytes() == FAKE_PDF
     assert "path" not in body  # never expose absolute local paths
 
@@ -61,7 +61,7 @@ def test_list_and_download_application(client: TestClient) -> None:
     pdf = client.get(f"/api/applications/{created['id']}/resume.pdf")
     assert pdf.status_code == 200
     assert pdf.content == FAKE_PDF
-    assert pdf.headers["content-disposition"] == 'attachment; filename="Alex-Example-Resume.pdf"'
+    assert pdf.headers["content-disposition"] == 'attachment; filename="Alex-Example-Resume-Acme-Inc.pdf"'
 
 
 def test_download_unknown_application_is_404(client: TestClient) -> None:

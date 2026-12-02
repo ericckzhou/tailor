@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from app.export.naming import application_dir_name, ascii_slug, pdf_filename, pdf_title
+from app.export.naming import application_dir_name, ascii_slug, letter_filename, pdf_filename, pdf_title
 
 
 @pytest.mark.parametrize(
@@ -55,3 +55,30 @@ def test_application_dir_name() -> None:
 
 def test_application_dir_name_falls_back_when_slug_is_empty() -> None:
     assert application_dir_name(date(2026, 1, 2), "株式会社", "エンジニア") == "2026-01-02_company_role"
+
+
+@pytest.mark.parametrize(
+    ("company", "expected"),
+    [
+        ("Highspring", "Alex-Example-Resume-Highspring.pdf"),
+        ("Garmin's Chandler", "Alex-Example-Resume-Garmins-Chandler.pdf"),
+        ("Société Générale", "Alex-Example-Resume-Societe-Generale.pdf"),
+        ("Acme, Inc.", "Alex-Example-Resume-Acme-Inc.pdf"),
+        ("../../etc", "Alex-Example-Resume-etc.pdf"),
+        ("株式会社", "Alex-Example-Resume.pdf"),
+        ("   ", "Alex-Example-Resume.pdf"),
+        (None, "Alex-Example-Resume.pdf"),
+    ],
+)
+def test_pdf_filename_names_the_company(company: str | None, expected: str) -> None:
+    assert pdf_filename("Alex Example", company=company) == expected
+
+
+def test_company_in_filename_is_capped() -> None:
+    name = pdf_filename("Alex Example", company="A" * 30 + " " + "B" * 30)
+    assert name == "Alex-Example-Resume-" + "A" * 30 + "-" + "B" * 9 + ".pdf"
+
+
+def test_letter_filename_names_the_company() -> None:
+    assert letter_filename("Alex Example", company="Highspring") == "Alex-Example-Cover-Letter-Highspring.pdf"
+    assert letter_filename("王小明", company="Highspring") == "Cover-Letter-Highspring.pdf"

@@ -156,12 +156,12 @@ class ExportDocument:
     title: str
 
 
-def export_document(resume: Resume) -> ExportDocument:
-    """LaTeX with PDF title/author set, plus the agreed filename."""
+def export_document(resume: Resume, *, company: str | None = None) -> ExportDocument:
+    """LaTeX with PDF title/author set, plus the agreed filename (naming ``company`` when given)."""
     name = " ".join(resume.header.name.split())
     title = pdf_title(name)
     tex = render_resume(resume, pdf_meta=PdfMetadata(title=title, author=name))
-    return ExportDocument(tex=tex, filename=pdf_filename(name), title=title)
+    return ExportDocument(tex=tex, filename=pdf_filename(name, company), title=title)
 
 
 def _pages_or_none(pdf: bytes) -> int | None:
@@ -260,7 +260,7 @@ class ApplicationArchive:
 
         Raises whatever ``compiler`` raises, writing nothing.
         """
-        doc = export_document(resume)
+        doc = export_document(resume, company=request.company)
         pdf = compiler(doc.tex)
         letter_doc = (
             letter_document(resume.header, letter, company=request.company, on=request.on) if letter is not None else None

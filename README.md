@@ -100,9 +100,9 @@ Every application you saved, with its date, match score, status (applied, interv
 
   For example, `private/applications/2026-12-01_acme_software-developer.pdf`. If the same date, company and role come up again, a `-2`, `-3`, and so on is added.
 
-  The **Download** button on the Applications page names your copy `Firstname-Lastname-Resume.pdf`, so the company sees your name, not its own. If you attach the file straight from `private/applications/`, it keeps the job name, so rename it first.
+  The **Download** button on the Applications page names your copy `Firstname-Lastname-Resume-Company.pdf`, so the file says whose it is and where it went. If you attach the file straight from `private/applications/`, it keeps the job name, so rename it first.
 
-  A cover letter sent with the application sits next to it as `<date>_<company>_<role>.letter.pdf` and downloads as `Firstname-Lastname-Cover-Letter.pdf`.
+  A cover letter sent with the application sits next to it as `<date>_<company>_<role>.letter.pdf` and downloads as `Firstname-Lastname-Cover-Letter-Company.pdf`.
 - **Everything else**, in one database file, `private/tailor.db`: company, role, link, date, status, match score, the job posting, what was picked, dropped and matched, any bullet and skill edits and missing terms you confirmed for this resume, the cover letter's text, and the LaTeX and resume content the PDF was built from.
 
 To back up your applications, copy the whole `private/` folder. Copy it while tailor is stopped: the database also uses `tailor.db-wal` and `tailor.db-shm` files while it runs.

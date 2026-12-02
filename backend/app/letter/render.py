@@ -68,4 +68,4 @@ def letter_document(header: Header, letter: CoverLetter, *, company: str, on: da
         f"{tex(name)}\\par\n",
         "\n\\end{document}\n",
     ]
-    return LetterDocument(tex="".join(chunks), filename=letter_filename(name), title=title)
+    return LetterDocument(tex="".join(chunks), filename=letter_filename(name, company), title=title)
