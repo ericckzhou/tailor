@@ -92,3 +92,24 @@ def test_paragraph_text_is_normalized() -> None:
     with pytest.raises(ValidationError):
         CoverLetter(greeting="Dear\nTeam,", paragraphs=(p,))
     assert CoverLetter(paragraphs=(p,)).greeting == "Dear Hiring Manager,"
+
+
+def test_a_number_from_another_bullet_of_a_cited_entry_is_backed(resume: Resume) -> None:
+    # Small models cite the right job but the bullet next to the one holding the number.
+    [sibling] = checks(resume, ("At Acme Analytics I cut report generation time by 35%.", ("b.acme-analytics.2",)))
+    assert sibling.ok, sibling.violations
+    [project] = checks(resume, ("My Notebook search improved Recall@5 by +18%.", ("b.notebook.1",)))
+    assert project.ok, project.violations
+
+
+def test_a_number_from_an_uncited_entry_is_still_flagged(resume: Resume) -> None:
+    [check] = checks(resume, ("My Notebook search cut report time by 35%.", ("b.notebook.1",)))
+    assert [(v.kind, v.value) for v in check.violations] == [("metric", "35%")]
+
+
+def test_a_cited_project_bullet_brings_the_project_tech(resume: Resume) -> None:
+    bare = resume.model_copy(update={"skills": []})  # so SQLite is backed only by the Notebook tech list
+    [check] = checks(bare, ("My note search tool stores everything in SQLite.", ("b.notebook.1",)))
+    assert check.ok, check.violations
+    [other] = checks(bare, ("My export tool stores everything in SQLite.", (ACME,)))
+    assert [(v.kind, v.value) for v in other.violations] == [("tech", "SQLite")]
