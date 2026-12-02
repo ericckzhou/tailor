@@ -53,7 +53,7 @@ beforeEach(() => {
 });
 
 describe("collectFields", () => {
-  it("reads labels, required marks and radio groups, and skips hidden and button inputs", () => {
+  it("reads labels, required marks and radio groups, and skips hidden and button inputs", async () => {
     const fields = collectFields(form(GREENHOUSE));
     const byLabel = Object.fromEntries(fields.map((f) => [f.label, f]));
     expect(byLabel["First Name"]).toMatchObject({ kind: "text", required: true });
@@ -64,7 +64,7 @@ describe("collectFields", () => {
     expect(document.querySelector("#q1")!.getAttribute(FIELD_ATTR)).toMatch(/^f\d+$/);
   });
 
-  it("finds a radio group's question in the text before it, not in an option's label", () => {
+  it("finds a radio group's question in the text before it, not in an option's label", async () => {
     const fields = collectFields(
       form(`<div><div class="q">Are you open to relocation?</div><div>
         <input type="radio" id="r1" name="reloc" value="y"><label for="r1">Yes</label>
@@ -76,9 +76,9 @@ describe("collectFields", () => {
 });
 
 describe("fillForm", () => {
-  it("fills what it knows, attaches the resume, keeps typed answers and reports the rest", () => {
+  it("fills what it knows, attaches the resume, keeps typed answers and reports the rest", async () => {
     const setFiles = vi.fn();
-    const report = fillForm(form(GREENHOUSE), "boards.greenhouse.io", DATA, { setFiles });
+    const report = await fillForm(form(GREENHOUSE), "boards.greenhouse.io", DATA, { setFiles });
 
     const value = (sel: string) => (document.querySelector(sel) as HTMLInputElement).value;
     expect(value("#first_name")).toBe("Alex");
@@ -98,18 +98,18 @@ describe("fillForm", () => {
     expect(report.filled.map((f) => f.key)).toContain("needs_sponsorship");
   });
 
-  it("fires input and change so frameworks see the value", () => {
+  it("fires input and change so frameworks see the value", async () => {
     form(`<label for="e">Email</label><input id="e">`);
     const seen: string[] = [];
     const input = document.querySelector("#e")!;
     input.addEventListener("input", () => seen.push("input"));
     input.addEventListener("change", () => seen.push("change"));
-    fillForm(document.body, "example.com", DATA);
+    await fillForm(document.body, "example.com", DATA);
     expect(seen).toEqual(["input", "change"]);
   });
 
-  it("reports a missing answer and an answer no option matches", () => {
-    const report = fillForm(
+  it("reports a missing answer and an answer no option matches", async () => {
+    const report = await fillForm(
       form(`<label for="c">City</label><input id="c">
             <label for="w">Are you legally authorized to work here?</label>
             <select id="w"><option>Select</option><option>Authorized</option><option>Not authorized</option></select>`),
@@ -122,26 +122,26 @@ describe("fillForm", () => {
     ]);
   });
 
-  it("uses a tracking system's field names before labels", () => {
+  it("uses a tracking system's field names before labels", async () => {
     form(`<input name="name" placeholder="Your answer"><input name="urls[LinkedIn]">`);
-    fillForm(document.body, "jobs.lever.co", DATA);
+    await fillForm(document.body, "jobs.lever.co", DATA);
     expect((document.querySelector("input[name=name]") as HTMLInputElement).value).toBe("Alex Example");
   });
 
-  it("fills the fields the AI placed afterwards, by id", () => {
+  it("fills the fields the AI placed afterwards, by id", async () => {
     form(`<label for="x">Employment eligibility status</label><input id="x">`);
-    const report = fillForm(document.body, "example.com", DATA);
+    const report = await fillForm(document.body, "example.com", DATA);
     const [left] = report.left;
     expect(left?.reason).toBe("unknown");
-    const more = fillMatched({ [left!.id]: "work_authorization" }, DATA);
+    const more = await fillMatched({ [left!.id]: "work_authorization" }, DATA);
     expect((document.querySelector("#x") as HTMLInputElement).value).toBe("Yes");
     expect(more.filled).toEqual([{ label: "Employment eligibility status", key: "work_authorization" }]);
   });
 
-  it("puts a reviewed answer into an empty box or one it filled, never over the user's text", () => {
+  it("puts a reviewed answer into an empty box or one it filled, never over the user's text", async () => {
     form(`<label for="a">Why do you want to work here?</label><textarea id="a" maxlength="500"></textarea>
       <label for="b">Tell us about a project you're proud of</label><textarea id="b">My own words</textarea>`);
-    const report = fillForm(document.body, "example.com", { ...DATA, custom: [] });
+    const report = await fillForm(document.body, "example.com", { ...DATA, custom: [] });
     const [first] = report.left;
     expect(first).toMatchObject({ label: "Why do you want to work here?", maxLength: 500 });
     const a = document.querySelector("#a") as HTMLTextAreaElement;
@@ -155,14 +155,35 @@ describe("fillForm", () => {
     expect(fillText("nope", "x")).toBe("missing");
   });
 
-  it("leaves a box alone once the user has edited what Tailor put in", () => {
+  it("leaves a box alone once the user has edited what Tailor put in", async () => {
     form(`<label for="a">Why do you want to work here?</label><textarea id="a"></textarea>`);
-    const [first] = fillForm(document.body, "example.com", { ...DATA, custom: [] }).left;
+    const [first] = (await fillForm(document.body, "example.com", { ...DATA, custom: [] })).left;
     const a = document.querySelector("#a") as HTMLTextAreaElement;
     expect(fillText(first!.id, "Billing.")).toBe("filled");
     a.value = "Billing, in my words.";
     expect(fillText(first!.id, "Draft again")).toBe("not_empty");
     expect(a.value).toBe("Billing, in my words.");
+  });
+});
+
+describe("worked here before", () => {
+  const QUESTION = `<fieldset><legend>Have you ever been employed previously by TD Bank or any of its affiliates?</legend>
+    <label><input type="radio" name="prev" value="y"> Yes</label>
+    <label><input type="radio" name="prev" value="n"> No</label></fieldset>`;
+  const saved: FillData = { ...DATA, answers: { former_employee: "No" } };
+
+  it("answers with the saved answer for a company not on the resume", async () => {
+    form(QUESTION);
+    const report = await fillForm(document.body, "example.com", { ...saved, employers: ["Morningstar DBRS"] });
+    expect(report.filled.map((f) => f.key)).toEqual(["former_employee"]);
+    expect((document.querySelector("input[value=n]") as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("leaves it to the user when the company is on the resume", async () => {
+    form(QUESTION);
+    const report = await fillForm(document.body, "example.com", { ...saved, employers: ["TD Bank Group"] });
+    expect(report.left.map((f) => f.reason)).toEqual(["yours"]);
+    expect((document.querySelector("input[value=n]") as HTMLInputElement).checked).toBe(false);
   });
 });
 
@@ -174,7 +195,7 @@ describe("helpers", () => {
     expect(await file.text()).toBe("%PDF");
   });
 
-  it("only lets the token go to Tailor on this machine", () => {
+  it("only lets the token go to Tailor on this machine", async () => {
     expect(checkBase("http://127.0.0.1:8417/")).toBe("http://127.0.0.1:8417");
     expect(checkBase(" http://localhost:5417 ")).toBe("http://localhost:5417");
     expect(() => checkBase("https://evil.example")).toThrow(/must be/);

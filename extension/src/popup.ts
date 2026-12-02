@@ -59,7 +59,11 @@ function list(title: string, items: string[], requiredAt: Set<number> = new Set(
   return [heading, ul];
 }
 
-const REASON: Record<string, string> = { no_answer: "no saved answer", no_option: "no option matches your answer" };
+const REASON: Record<string, string> = {
+  no_answer: "no saved answer",
+  no_option: "no option matches your answer",
+  yours: "it names a company on your resume, so answer it yourself",
+};
 
 function showReport(tabId: number, report: TabReport, aiTried = false): void {
   const box = $("result");

@@ -36,6 +36,10 @@ const RULES: [RegExp, string][] = [
   [/\b(last|family)\s*name\b|\bsurname\b|\blname\b|^last$/, "last_name"],
   [/^(your\s+)?(full\s+|legal\s+)?name$|^full\s*name|^legal\s*name|^your\s*name/, "full_name"],
   [/e-?mail/, "email"],
+  // These say "phone", "employed" or "country" too, so they come before the broader rules.
+  [/(previously|ever)\s+(been\s+)?(employed|worked)\s+(previously\s+)?(by|for|at|with)\b|\b(employed|worked)\s+(by|for|at|with)\b.*\b(previously|before)\b|former\s*employee/, "former_employee"],
+  [/(phone|device)\s*(device\s*)?type/, "phone_type"],
+  [/phone\s*code|country\s*code|dialing\s*code/, "phone_code"],
   [/phone|mobile|\bcell\b|telephone/, "phone"],
   [/linked\s*in/, "linkedin"],
   [/git\s*hub/, "github"],

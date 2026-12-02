@@ -125,10 +125,15 @@ def hello() -> dict:
 
 @ext_router.get("/answers")
 def extension_answers(request: Request) -> dict:
-    """Every answer to fill: the saved ones, with the resume header filling the gaps."""
+    """Every answer to fill: the saved ones, with the resume header filling the gaps.
+
+    ``employers`` are the companies on the resume, so a saved "No" to "have you worked for X
+    before?" is never typed into a form whose X is one of them."""
     payload = answers_payload(request)
     merged = {**payload["from_resume"], **payload["answers"]}
-    return {"fields": payload["fields"], "answers": merged, "custom": payload["custom"]}
+    resume = request.app.state.store.load()
+    employers = sorted({job.company for job in resume.experience}) if resume is not None else []
+    return {"fields": payload["fields"], "answers": merged, "custom": payload["custom"], "employers": employers}
 
 
 @ext_router.post("/postings", status_code=status.HTTP_201_CREATED)

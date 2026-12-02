@@ -49,10 +49,16 @@ After `npm run build` again, click the reload icon on the extension's card.
    `autocomplete`. Your own questions match when they're asked in nearly the same words.
 3. **Options** (`src/page/options.ts`): selects and radio buttons get the option that says the same
    as your answer. "Yes"/"No" match options starting with them, any way of declining matches
-   "Decline to self-identify", and "Male" never picks "Female".
+   "Decline to self-identify", and "Male" never picks "Female". A place's short and long names
+   both count: "ON" picks "Ontario", "USA" picks "United States of America".
+4. **Custom dropdowns** (`src/page/widgets.ts`): Workday's list buttons and search prompts, and
+   type-to-search boxes like react-select. The extension opens one, types your answer if it
+   searches, presses the matching option and closes it again; if no option matches, it clears
+   what it typed and lists the field under "Left for you". Country is filled first, because
+   choosing it redraws the address fields under it.
 
-Embedded forms in frames on the tracking systems above are filled too. Custom dropdown widgets
-(type-to-search boxes) aren't filled yet; they're listed under "Left for you".
+"Have you worked for X before?" is never answered when X is a company on your resume; that one is
+yours. Embedded forms in frames on the tracking systems above are filled too.
 
 ## Develop
 

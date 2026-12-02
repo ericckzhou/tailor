@@ -50,6 +50,7 @@ FIELDS: tuple[AnswerField, ...] = (
     AnswerField("preferred_name", "Contact", "Preferred name", "Preferred first name or nickname"),
     AnswerField("email", "Contact", "Email", "Email address"),
     AnswerField("phone", "Contact", "Phone", "Phone or mobile number"),
+    AnswerField("phone_type", "Contact", "Phone type", "Phone device type: Mobile, Home or Work"),
     AnswerField("address", "Contact", "Street address", "Street address line"),
     AnswerField("city", "Contact", "City", "City of residence"),
     AnswerField("region", "Contact", "State / province", "State, province or region"),
@@ -73,6 +74,11 @@ FIELDS: tuple[AnswerField, ...] = (
     AnswerField("start_date", "Work", "Earliest start / notice", "Earliest start date or notice period"),
     AnswerField("salary_expectation", "Work", "Salary expectation", "Desired or expected salary / compensation"),
     AnswerField("how_heard", "Work", "How did you hear about us?", "How or where the candidate found the job"),
+    AnswerField(
+        "former_employee", "Work", "Worked for the company before?",
+        "Whether the candidate was previously employed by the hiring company or its affiliates (yes/no); "
+        "never filled when the question names an employer on the resume",
+    ),
     AnswerField("gender", "Voluntary self-identification", "Gender", "Gender identity (EEO, voluntary)"),
     AnswerField("pronouns", "Voluntary self-identification", "Pronouns", "Pronouns"),
     AnswerField(
@@ -171,6 +177,7 @@ def resume_defaults(header: Header) -> dict[str, str]:
         found["first_name"] = parts[0]
     if header.phone:
         found["phone"] = header.phone
+        found["phone_type"] = "Mobile"
     if header.location:
         place = [p.strip() for p in header.location.split(",") if p.strip()]
         if place:

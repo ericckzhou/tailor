@@ -1,7 +1,10 @@
 /** Find the fields of an application form and the question each one asks. */
+import { isShown } from "./dom";
 import { oneLine } from "./text";
+import { shownValue, widgetOf, WIDGET_SELECTOR, type Widget } from "./widgets";
 
-export type FieldKind = "text" | "textarea" | "select" | "radio" | "checkbox" | "file";
+/** ``choice`` and ``multi`` are script-drawn dropdowns (see widgets.ts); the rest are native controls. */
+export type FieldKind = "text" | "textarea" | "select" | "radio" | "checkbox" | "file" | "choice" | "multi";
 
 export interface FormField {
   /** Unique on the page; also written to the element as ``data-tailor-field`` so it can be found again. */
@@ -18,6 +21,8 @@ export interface FormField {
   autocomplete: string;
   /** A text box's ``maxlength``; null when it has none. */
   maxLength: number | null;
+  /** How to work a ``choice`` or ``multi`` dropdown; null for native controls. */
+  widget: Widget | null;
 }
 
 export const FIELD_ATTR = "data-tailor-field";
@@ -101,19 +106,52 @@ export function humanize(name: string): string {
 }
 
 function hidden(el: HTMLElement): boolean {
-  if (el.closest("[hidden], [aria-hidden='true']")) return true;
-  const view = el.ownerDocument.defaultView;
-  for (let node: HTMLElement | null = el; node; node = node.parentElement) {
-    const style = view?.getComputedStyle(node);
-    if (style && (style.display === "none" || style.visibility === "hidden")) return true;
-  }
-  return false;
+  return !isShown(el);
 }
 
 function isRequired(el: HTMLElement, label: string): boolean {
   return (
     (el as HTMLInputElement).required === true || el.getAttribute("aria-required") === "true" || /\*\s*$/.test(label)
   );
+}
+
+/**
+ * A dropdown's question. Its own text and aria-label usually include the current choice
+ * ("Country Canada Required"), so labels pointing at it come first and its aria-label last.
+ */
+function widgetLabel(el: HTMLElement, widget: Widget): string {
+  const doc = el.ownerDocument;
+  if (el.id) {
+    const forLabel = doc.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+    const text = forLabel ? ownText(forLabel) : "";
+    if (text) return text;
+  }
+  const others = (el.getAttribute("aria-labelledby") ?? "")
+    .split(/\s+/)
+    .filter((id) => id && id !== el.id && !el.contains(doc.getElementById(id)));
+  const labelled = oneLine(texts(doc, others.join(" ")), MAX_LABEL);
+  if (labelled) return labelled;
+  const before = textBefore(el);
+  if (before) return before;
+  const shown = shownValue(el, widget);
+  const aria = oneLine((el.getAttribute("aria-label") ?? "").replace(shown, " ").replace(/required/i, " "), MAX_LABEL);
+  if (aria) return aria;
+  return oneLine(el.getAttribute("placeholder"), MAX_LABEL) || humanize(el.getAttribute("name") || el.id || "");
+}
+
+function isDisabled(el: HTMLElement): boolean {
+  return (el as HTMLInputElement).disabled === true || el.getAttribute("aria-disabled") === "true";
+}
+
+/** Ids already given out per prefix, so a field keeps its id when the page is read again. */
+const issued = new Map<string, number>();
+
+function idFor(el: HTMLElement, prefix: string): string {
+  const existing = el.getAttribute(FIELD_ATTR);
+  if (existing && new RegExp(`^${prefix}\\d+$`).test(existing)) return existing;
+  const next = (issued.get(prefix) ?? 0) + 1;
+  issued.set(prefix, next);
+  return `${prefix}${next}`;
 }
 
 /** "Email *" / "Email (required)" -> "Email". */
@@ -133,18 +171,21 @@ function optionLabel(radio: HTMLInputElement): string {
 export function collectFields(root: Document | HTMLElement, prefix = "f"): FormField[] {
   const fields: FormField[] = [];
   const radios = new Map<string, HTMLInputElement[]>();
-  let count = 0;
-  const nextId = () => `${prefix}${(count += 1)}`;
+  let unnamed = 0;
 
-  const controls = Array.from(root.querySelectorAll<HTMLElement>("input, select, textarea"));
+  const controls = Array.from(root.querySelectorAll<HTMLElement>(`input, select, textarea, ${WIDGET_SELECTOR}`));
   for (const el of controls) {
-    if ((el as HTMLInputElement).disabled || (el as HTMLInputElement).readOnly) continue;
+    const widget = widgetOf(el);
+    if (isDisabled(el) || (!widget && (el as HTMLInputElement).readOnly)) continue;
+    // An ARIA 1.1 combobox wraps the input that does the work; that input is the field.
+    if (widget && el.querySelector(WIDGET_SELECTOR)) continue;
     const tag = el.tagName.toLowerCase();
     const type = tag === "input" ? ((el as HTMLInputElement).type || "text").toLowerCase() : tag;
     if (type !== "file" && hidden(el)) continue;
 
     let kind: FieldKind | null = null;
-    if (tag === "textarea") kind = "textarea";
+    if (widget) kind = widget.kind;
+    else if (tag === "textarea") kind = "textarea";
     else if (tag === "select") kind = "select";
     else if (type === "radio") kind = "radio";
     else if (type === "checkbox") kind = "checkbox";
@@ -153,7 +194,7 @@ export function collectFields(root: Document | HTMLElement, prefix = "f"): FormF
     if (kind === null) continue;
 
     if (kind === "radio") {
-      const name = (el as HTMLInputElement).name || nextId();
+      const name = (el as HTMLInputElement).name || `#unnamed${(unnamed += 1)}`;
       const group = radios.get(name);
       if (group) {
         group.push(el as HTMLInputElement);
@@ -163,9 +204,14 @@ export function collectFields(root: Document | HTMLElement, prefix = "f"): FormF
     }
 
     // A radio's own label is an option ("Yes"); the question is the group's. A checkbox usually is its own question.
-    const raw =
-      kind === "radio" ? groupQuestion(el) || labelOf(el) : kind === "checkbox" ? labelOf(el) || groupQuestion(el) : labelOf(el);
-    const id = nextId();
+    const raw = widget
+      ? widgetLabel(el, widget)
+      : kind === "radio"
+        ? groupQuestion(el) || labelOf(el)
+        : kind === "checkbox"
+          ? labelOf(el) || groupQuestion(el)
+          : labelOf(el);
+    const id = idFor(el, prefix);
     const field: FormField = {
       id,
       kind,
@@ -174,9 +220,10 @@ export function collectFields(root: Document | HTMLElement, prefix = "f"): FormF
       options:
         kind === "select" ? Array.from((el as HTMLSelectElement).options).map((o) => oneLine(o.textContent)) : [],
       elements: kind === "radio" ? (radios.get((el as HTMLInputElement).name || "") ?? [el]) : [el],
-      hints: humanize(`${el.getAttribute("name") ?? ""} ${el.id}`),
+      hints: humanize(`${el.getAttribute("name") ?? ""} ${el.id} ${el.getAttribute("data-automation-id") ?? ""}`),
       autocomplete: (el.getAttribute("autocomplete") ?? "").toLowerCase(),
       maxLength: kind === "text" || kind === "textarea" ? maxLengthOf(el as HTMLInputElement) : null,
+      widget,
     };
     el.setAttribute(FIELD_ATTR, id);
     fields.push(field);

@@ -37,12 +37,21 @@ describe("classify", () => {
     ["ZIP code", "postal_code"],
     ["Country", "country"],
     ["Current location", "location"],
+    [
+      "Have you ever been employed previously by TD Bank or any of its affiliates, or a company that was acquired by or merged with TD Bank?",
+      "former_employee",
+    ],
+    ["Have you worked for Acme before?", "former_employee"],
+    ["Are you a former employee?", "former_employee"],
+    ["Phone Device Type", "phone_type"],
+    ["Country Phone Code", "phone_code"],
   ])("%s -> %s", (label, key) => {
     expect(text(label)).toBe(key);
   });
 
   it("leaves what it doesn't know, and a second address line", () => {
     expect(text("Tell us about a project you're proud of")).toBeNull();
+    expect(text("Have you ever worked in a fast-paced environment?")).toBeNull();
     expect(text("Address line 2")).toBeNull();
   });
 
@@ -71,6 +80,13 @@ describe("pickOption", () => {
     expect(pickOption(["Select...", "Yes", "No"], "no")).toBe(2);
     expect(pickOption(["--", "Yes, I am authorized", "No, I am not"], "Yes")).toBe(1);
     expect(pickOption(["Maybe"], "Yes")).toBe(-1);
+  });
+
+  it("knows a place's short and long names", () => {
+    expect(pickOption(["Alberta", "Ontario", "Quebec"], "ON")).toBe(1);
+    expect(pickOption(["AB", "ON"], "Ontario")).toBe(1);
+    expect(pickOption(["Canada", "United Kingdom", "United States of America"], "USA")).toBe(2);
+    expect(pickOption(["Canada (+1)", "France (+33)"], "Canada")).toBe(0);
   });
 
   it("never picks Female for Male", () => {

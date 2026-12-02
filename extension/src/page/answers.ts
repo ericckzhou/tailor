@@ -8,6 +8,8 @@ export interface CustomAnswer {
 export interface Answers {
   answers: Record<string, string>;
   custom: CustomAnswer[];
+  /** Companies on the resume: "worked for X before?" is left to the user when X is one of them. */
+  employers?: string[];
 }
 
 function joined(parts: (string | undefined)[], separator: string): string {
@@ -23,5 +25,6 @@ export function answerFor(key: string, data: Answers): string {
   }
   if (key === "full_name") return joined([a.first_name, a.last_name], " ");
   if (key === "location") return joined([a.city, a.region, a.country], ", ");
+  if (key === "phone_code") return a.country?.trim() ?? ""; // "Canada" picks "Canada (+1)"
   return a[key]?.trim() ?? "";
 }

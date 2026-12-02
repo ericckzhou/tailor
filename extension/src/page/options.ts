@@ -1,5 +1,6 @@
 /** Pick the option of a select or radio group that says the same as a saved answer. */
 import { normalize } from "./classify";
+import { otherNames } from "./places";
 
 const PLACEHOLDER = /^(select|choose|please select|pick)\b|^-+$|^$/;
 // Ways forms say "I'd rather not answer".
@@ -20,8 +21,21 @@ export function isPlaceholder(option: string): boolean {
  * An exact match wins; "Yes"/"No" match options that start with them ("Yes, I am authorized");
  * "decline to answer" matches any way of declining; otherwise the option must contain every word
  * of the answer as whole words ("Male" never picks "Female"), and the shortest such option wins.
+ * A place's other names count too: "ON" picks "Ontario".
  */
 export function pickOption(options: string[], answer: string): number {
+  const others = otherNames(answer);
+  const exact = [answer, ...others].map((name) => normalize(name));
+  const exactIndex = options.findIndex((option) => !isPlaceholder(option) && exact.includes(normalize(option)));
+  if (exactIndex >= 0) return exactIndex;
+  for (const name of [answer, ...others]) {
+    const index = pickLoosely(options, name);
+    if (index >= 0) return index;
+  }
+  return -1;
+}
+
+function pickLoosely(options: string[], answer: string): number {
   const wanted = normalize(answer);
   if (!wanted) return -1;
   const usable = options.map((option, index) => ({ index, text: normalize(option) })).filter((o) => !isPlaceholder(o.text));

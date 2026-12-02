@@ -160,6 +160,12 @@ def test_answers_fill_gaps_from_the_resume(client: TestClient, home) -> None:
     assert any(f["key"] == "veteran" for f in body["fields"])
 
 
+def test_answers_list_the_resume_employers(client: TestClient) -> None:
+    body = client.get("/api/ext/answers", headers=pair(client)).json()
+    assert body["employers"]
+    assert all(isinstance(name, str) and name for name in body["employers"])
+
+
 def test_captured_posting_waits_for_the_tailor_tab(client: TestClient) -> None:
     sent = {"url": "https://jobs.example.com/1", "title": "Backend Developer", "company": "Initech", "text": "We need Go."}
     created = client.post("/api/ext/postings", json=sent, headers=pair(client))

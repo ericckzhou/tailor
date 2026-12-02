@@ -59,7 +59,7 @@ async function sendPosting(settings: Settings, tabId: number): Promise<string> {
 
 async function answers(settings: Settings): Promise<Answers> {
   const body = await getJson<Answers>(settings, "/api/ext/answers");
-  return { answers: body.answers, custom: body.custom };
+  return { answers: body.answers, custom: body.custom, employers: body.employers ?? [] };
 }
 
 async function files(settings: Settings, options: FillOptions): Promise<FillData["files"]> {
@@ -95,7 +95,15 @@ async function fill(settings: Settings, tabId: number, options: FillOptions): Pr
 async function match(settings: Settings, tabId: number, fields: TabReport["left"]): Promise<TabReport> {
   const asked = fields.filter((f) => f.reason === "unknown" && f.kind !== "file" && f.label);
   if (!asked.length) return { filled: [], attached: [], kept: 0, left: [] };
-  const body = { fields: asked.map(({ id, label, kind, options }) => ({ id, label, kind, options: options.slice(0, 50) })) };
+  // A script-drawn dropdown asks the same as a select; its options are unknown until it is opened.
+  const body = {
+    fields: asked.map(({ id, label, kind, options }) => ({
+      id,
+      label,
+      kind: kind === "choice" || kind === "multi" ? "select" : kind,
+      options: options.slice(0, 50),
+    })),
+  };
   const { matches } = await postJson<{ matches: Record<string, string> }>(settings, "/api/ext/match-fields", body);
   if (!Object.keys(matches).length) return { filled: [], attached: [], kept: 0, left: asked };
   const data: FillData = { ...(await answers(settings)), files: {} };

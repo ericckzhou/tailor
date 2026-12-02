@@ -66,6 +66,7 @@ def test_resume_header_fills_name_contact_place_and_links() -> None:
         "first_name": "Alex",
         "last_name": "Q Example",
         "phone": "555",
+        "phone_type": "Mobile",
         "city": "Springfield",
         "region": "ON",
         "country": "Canada",
