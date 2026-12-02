@@ -134,7 +134,21 @@ describe("pickOption", () => {
     expect(pickOption(gpa, "3.8/4.0")).toBe(3);
     expect(pickOption(gpa, "2.1")).toBe(0);
     expect(pickOption(["3.5+", "3.0-3.49", "Less than 3.0"], "3.7")).toBe(0);
-    expect(pickOption(["3.0", "3.1"], "3.05")).toBe(-1);
+    expect(pickOption(["3.0", "3.00"], "3.00")).toBe(1);
+    expect(pickOption(["2.9", "3.00", "3.1"], "3.0")).toBe(1);
+  });
+
+  it("picks the closest option when none holds the number, the lower one on a tie", () => {
+    expect(pickOption(["2.9", "3.0", "3.1", "3.2"], "3.05")).toBe(1);
+    expect(pickOption(["2.9", "3.0", "3.1", "3.2"], "3.08")).toBe(2);
+    expect(pickOption(["3.0/4.0", "3.3/4.0", "3.7/4.0"], "3.05/4")).toBe(0);
+    expect(pickOption(["Select One", "2.0", "2.5", "3.0", "3.5", "4.0", "Not applicable"], "3.05")).toBe(3);
+    expect(pickOption(["Under 3.0", "3.25 - 3.5", "3.5+"], "3.1")).toBe(0);
+  });
+
+  it("picks nothing for a number outside everything the options cover", () => {
+    expect(pickOption(["70 - 79%", "80 - 89%", "90 - 100%"], "3.05")).toBe(-1);
+    expect(pickOption(["3.0", "3.5", "4.0"], "2.5")).toBe(-1);
   });
 
   it("matches a date by month, then season, then year", () => {
@@ -154,8 +168,9 @@ describe("pickOption", () => {
     expect(pickOption(terms, "Aug 2030")).toBe(-1);
   });
 
-  it("leaves a number that falls between ranges", () => {
-    expect(pickOption(["3.6 - 4.0", "3.1 - 3.5", "3.0 or under"], "3.05")).toBe(-1);
+  it("takes the nearer range for a number that falls between ranges", () => {
+    expect(pickOption(["3.6 - 4.0", "3.1 - 3.5", "3.0 or under"], "3.05")).toBe(2);
+    expect(pickOption(["3.6 - 4.0", "3.1 - 3.5", "3.0 or under"], "3.08")).toBe(1);
     expect(pickOption(["3.6 - 4.0", "3.1 - 3.5", "3.0 or under"], "3.0")).toBe(2);
   });
 

@@ -16,24 +16,60 @@ function firstNumber(match: RegExpMatchArray): number {
   return Number(match.slice(1).find((group) => group !== undefined));
 }
 
+/** The numbers an option covers, low to high; ``open`` when "Below 3.0" leaves out 3.0 itself. */
+interface Span {
+  low: number;
+  high: number;
+  open?: boolean;
+}
+
+function spanOf(option: string): Span | null {
+  const range = option.match(RANGE);
+  if (range) return { low: Number(range[1]), high: Number(range[2]) };
+  const atLeast = option.match(AT_LEAST);
+  if (atLeast) return { low: firstNumber(atLeast), high: Infinity };
+  const atMost = option.match(AT_MOST);
+  if (atMost) return { low: -Infinity, high: firstNumber(atMost) };
+  const below = option.match(BELOW);
+  if (below) return { low: -Infinity, high: firstNumber(below), open: true };
+  // A lone number, maybe with its scale: "3.0", "3.0/4.0".
+  const single = option.match(ANSWER_NUMBER);
+  return single ? { low: Number(single[1]), high: Number(single[1]) } : null;
+}
+
+function holds(span: Span, value: number): boolean {
+  return span.low <= value && (span.open ? value < span.high : value <= span.high);
+}
+
+function distance(span: Span, value: number): number {
+  return value < span.low ? span.low - value : value > span.high ? value - span.high : 0;
+}
+
 /**
- * "3.05" in ["3.0 - 3.49", "3.5+", "Below 3.0"]: the option whose range holds the number, or -1; null when
- * the answer isn't a number or no option has one, so word matching can try instead.
+ * "3.05" in ["3.0 - 3.49", "3.5+", "Below 3.0"]: the option whose range holds the number; else the closest
+ * option (the lower one on a tie: "3.0" over "3.1" for 3.05), as long as the number lies within what the
+ * options cover together; else -1. null when the answer isn't a number or no option has one, so word
+ * matching can try instead.
  */
 export function pickNumber(options: string[], answer: string): number | null {
   const asked = answer.match(ANSWER_NUMBER);
   if (!asked || !options.some((option) => /\d/.test(option))) return null;
   const value = Number(asked[1]);
-  return options.findIndex((option) => {
-    const range = option.match(RANGE);
-    if (range) return Number(range[1]) <= value && value <= Number(range[2]);
-    const atLeast = option.match(AT_LEAST);
-    if (atLeast) return value >= firstNumber(atLeast);
-    const atMost = option.match(AT_MOST);
-    if (atMost) return value <= firstNumber(atMost);
-    const below = option.match(BELOW);
-    return below ? value < firstNumber(below) : false;
+  const spans = options.map((option, index) => ({ index, span: spanOf(option) }));
+  const known = spans.filter((s): s is { index: number; span: Span } => s.span !== null);
+  const holding = known.find((s) => holds(s.span, value));
+  if (holding) return holding.index;
+  // Beyond every option ("3.05" among percentages) is a different scale, not a near miss.
+  const low = Math.min(...known.map((s) => s.span.low));
+  const high = Math.max(...known.map((s) => s.span.high));
+  if (!known.length || value < low || value > high) return -1;
+  const EPSILON = 1e-9;
+  const best = known.reduce((a, b) => {
+    const [da, db] = [distance(a.span, value), distance(b.span, value)];
+    if (Math.abs(da - db) > EPSILON) return db < da ? b : a;
+    return b.span.high < a.span.high ? b : a;
   });
+  return best.index;
 }
 
 const MONTHS = [
