@@ -39,11 +39,11 @@ function dropOn(target: HTMLElement) {
   fireEvent.pointerUp(window, { clientX: 0, clientY: 20 });
 }
 
+/** Press with a mouse and move past the click slop, which picks the item up. */
 function hold(el: HTMLElement) {
-  fireEvent.pointerDown(el, { button: 0, clientX: 0, clientY: 0 });
-  act(() => {
-    vi.advanceTimersByTime(HOLD_MS);
-  });
+  fireEvent.pointerDown(el, { button: 0, pointerType: "mouse", clientX: 0, clientY: 0 });
+  pointAt(el);
+  fireEvent.pointerMove(window, { clientX: 0, clientY: 10 });
 }
 
 beforeEach(() => {
@@ -56,7 +56,24 @@ afterEach(() => {
 });
 
 describe("useDragReorder", () => {
-  it("moves an item held by its text", () => {
+  it("waits for a finger to hold before it drags, and lets an early swipe scroll", () => {
+    render(<Harness />);
+    const text = screen.getByTestId("a-text");
+    fireEvent.pointerDown(text, { button: 0, pointerType: "touch", clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(window, { clientX: 0, clientY: 30 });
+    expect(screen.getByTestId("a")).not.toHaveAttribute("data-dragging");
+    fireEvent.pointerUp(window);
+
+    fireEvent.pointerDown(text, { button: 0, pointerType: "touch", clientX: 0, clientY: 0 });
+    act(() => {
+      vi.advanceTimersByTime(HOLD_MS);
+    });
+    expect(screen.getByTestId("a")).toHaveAttribute("data-dragging");
+    dropOn(screen.getByTestId("b"));
+    expect(order()).toEqual(["b", "a", "c"]);
+  });
+
+  it("moves an item dragged by its text", () => {
     render(<Harness />);
     hold(screen.getByTestId("a-text"));
     expect(screen.getByTestId("a")).toHaveAttribute("data-dragging");
@@ -71,13 +88,13 @@ describe("useDragReorder", () => {
     expect(order()).toEqual(["a", "c", "b"]);
   });
 
-  it("treats a quick press as a click, and moving at once as text selection", () => {
+  it("treats a press without a move as a click, however long", () => {
     const onClick = vi.fn();
     render(<Harness onClick={onClick} />);
-    fireEvent.pointerDown(screen.getByTestId("a-text"), { button: 0, clientX: 0, clientY: 0 });
-    fireEvent.pointerMove(window, { clientX: 30, clientY: 0 });
+    fireEvent.pointerDown(screen.getByTestId("a-text"), { button: 0, pointerType: "mouse", clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(window, { clientX: 2, clientY: 2 });
     act(() => {
-      vi.advanceTimersByTime(HOLD_MS);
+      vi.advanceTimersByTime(1000);
     });
     expect(screen.getByTestId("a")).not.toHaveAttribute("data-dragging");
     fireEvent.pointerUp(window);

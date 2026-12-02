@@ -17,10 +17,10 @@ import { ContentSection } from "./TailoredEntries";
 
 type Move = (group: Group, from: number, to: number) => void;
 
-/** How long an item is held before it can be moved; letting go sooner is a plain click. */
+/** With a finger, how long an item is held before it can be moved; moving sooner scrolls the page. */
 export const HOLD_MS = 250;
-/** Moving farther than this before the hold is up selects text instead. */
-const SLOP_PX = 6;
+/** With a mouse, moving this far from the press starts a drag; less is a plain click. */
+const SLOP_PX = 4;
 /** Near the top or bottom of the window a drag scrolls the page. */
 const EDGE_PX = 48;
 const SCROLL_STEP_PX = 12;
@@ -72,9 +72,9 @@ function swallowNextClick() {
 }
 
 /**
- * Drag to reorder with pointer events: press and hold an item (or press its grip) and move it.
- * A quick click stays a click, and moving straight away still selects text. A drop is taken
- * only within the item's own list; Escape cancels.
+ * Drag to reorder with pointer events: press anywhere on an item (or its grip) and move it; a
+ * finger holds it first so a swipe still scrolls. A press without a move stays a click. A drop
+ * is taken only within the item's own list; Escape cancels.
  */
 export function useDragReorder(onMove: Move, disabled: boolean): DragReorder {
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -87,7 +87,9 @@ export function useDragReorder(onMove: Move, disabled: boolean): DragReorder {
   });
   useEffect(() => () => gesture.current?.(), []);
 
-  const start = (event: ReactPointerEvent, drag: Dragging, hold: boolean) => {
+  /** ``now`` for a grip; otherwise a mouse drags once it moves and a finger once it has held. */
+  const start = (event: ReactPointerEvent, drag: Dragging, now: boolean) => {
+    const hold = !now && event.pointerType !== "mouse";
     if (disabled || event.button !== 0 || gesture.current) return;
     event.stopPropagation(); // a bullet's drag isn't its project's
     const origin = { x: event.clientX, y: event.clientY };
@@ -139,8 +141,9 @@ export function useDragReorder(onMove: Move, disabled: boolean): DragReorder {
       pointer.x = e.clientX;
       pointer.y = e.clientY;
       if (!active) {
-        if (Math.hypot(pointer.x - origin.x, pointer.y - origin.y) > SLOP_PX) finish();
-        return;
+        if (Math.hypot(pointer.x - origin.x, pointer.y - origin.y) <= SLOP_PX) return;
+        if (hold) return finish(); // a finger that moves before the hold is up scrolls
+        begin();
       }
       e.preventDefault();
       window.getSelection()?.removeAllRanges();
@@ -172,8 +175,8 @@ export function useDragReorder(onMove: Move, disabled: boolean): DragReorder {
     window.addEventListener("contextmenu", block);
     window.addEventListener("keydown", escape);
     gesture.current = finish;
-    if (hold) timer = window.setTimeout(begin, HOLD_MS);
-    else begin();
+    if (now) begin();
+    else if (hold) timer = window.setTimeout(begin, HOLD_MS);
   };
 
   const item: DragReorder["item"] = (group, index, id) => {
@@ -186,13 +189,13 @@ export function useDragReorder(onMove: Move, disabled: boolean): DragReorder {
       "data-drop": target ? (target.after ? "after" : "before") : undefined,
       onPointerDown: (event: ReactPointerEvent) => {
         if ((event.target as Element).closest(OWN_CONTROLS)) return;
-        start(event, { key, id, from: index, group }, true);
+        start(event, { key, id, from: index, group }, false);
       },
     } as HTMLAttributes<HTMLElement>;
   };
 
   const handle: DragReorder["handle"] = (group, index, count, id) => ({
-    onPointerDown: (event) => start(event, { key: groupKey(group), id, from: index, group }, false),
+    onPointerDown: (event) => start(event, { key: groupKey(group), id, from: index, group }, true),
     onKeyDown: (event) => {
       const to = event.key === "ArrowUp" ? index - 1 : event.key === "ArrowDown" ? index + 1 : null;
       if (to === null) return;
