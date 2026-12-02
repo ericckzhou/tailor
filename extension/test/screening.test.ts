@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Settings } from "../src/api";
-import { checkDraft, clearDrafts, draft, fillDraft, keepDraft, loadDrafts, pageKey, STALE_MS, startState, withDrafts } from "../src/drafting";
+import { clearDrafts, draft, fillDraft, keepDraft, loadDrafts, pageKey, STALE_MS, startState, unstarDraft, withDrafts } from "../src/drafting";
 import type { TabReport } from "../src/messages";
 import type { LeftField } from "../src/page/fill";
 import { isScreeningQuestion, problems } from "../src/page/screening";
@@ -119,15 +119,6 @@ describe("drafting in the background", () => {
     expect(await loadDrafts(7)).toMatchObject({ status: "error", error: "the AI took too long to answer", applicationId: "app-1" });
   });
 
-  it("re-checks an edit against the draft's evidence and saves the text", async () => {
-    await drafted();
-    const failing = { ok: false, violations: [{ kind: "metric", value: "90%", message: "states '90%'" }], unknown_evidence: [] };
-    fetchMock.mockReturnValueOnce(reply({ check: failing }));
-    const state = await checkDraft(settings, 7, "a", "I cut costs by 90%.");
-    expect(sent(1)).toEqual({ application_id: null, company: "Initech", role: "Backend Developer", text: "I cut costs by 90%.", evidence: ["b.acme.1"] });
-    expect(state.items[0]).toMatchObject({ text: "I cut costs by 90%.", check: failing });
-  });
-
   it("keeps an answer in the bank and refuses an empty one", async () => {
     await drafted();
     fetchMock.mockReturnValueOnce(reply({ replaced: false, count: 1 }));
@@ -135,6 +126,79 @@ describe("drafting in the background", () => {
     expect(sent(1)).toEqual({ question: "Why do you want to work here?", answer: "Billing is fun." });
     expect(state.items[0]?.kept).toBe(true);
     await expect(keepDraft(settings, 7, "b", "   ")).rejects.toThrow("Write an answer");
+  });
+
+  const PASSED = { ok: true, violations: [], unknown_evidence: [] };
+
+  async function starred() {
+    fetchMock.mockReturnValueOnce(
+      reply({
+        used_posting: true,
+        drafts: [{ id: "a", text: "Billing is fun.", evidence: [], reason: "", saved_question: "Why us?", check: PASSED }],
+      }),
+    );
+    return draft(settings, 7, fields, { applicationId: null, company: "", role: "" }, async () => Promise.reject(new Error("none")));
+  }
+
+  it("puts drafts that pass straight into the form, and leaves the rest", async () => {
+    fetchMock.mockReturnValueOnce(
+      reply({
+        used_posting: true,
+        drafts: [
+          { id: "a", text: "I like billing.", evidence: [], reason: "", check: PASSED },
+          { id: "b", text: "I cut costs by 45%.", evidence: [], reason: "", check: { ok: false, violations: [{ kind: "metric", value: "45%", message: "states '45%'" }], unknown_evidence: [] } },
+          { id: "c", text: "x".repeat(20), evidence: [], reason: "", check: PASSED },
+          { id: "d", text: "Mine.", evidence: [], reason: "", check: PASSED },
+          { id: "e", text: "", evidence: [], reason: "Your call.", check: PASSED },
+        ],
+      }),
+    );
+    const many = [
+      field("Why do you want to work here?", { id: "a" }),
+      field("Tell us about a cost you cut", { id: "b" }),
+      field("Describe yourself in a few words", { id: "c", maxLength: 10 }),
+      field("Anything else we should know?", { id: "d" }),
+      field("Which team would you like to join?", { id: "e" }),
+    ];
+    const put = vi.fn(async (_frame: number, id: string) => (id === "d" ? "not_empty" : "filled"));
+    const state = await draft(settings, 7, many, { applicationId: null, company: "", role: "" }, async () => Promise.reject(new Error("none")), put);
+    expect(put.mock.calls.map((c) => c[1])).toEqual(["a", "d"]);
+    expect(state.items.map((i) => i.filled)).toEqual([true, false, false, false, false]);
+    expect(state.items[3]?.note).toContain("your own text");
+    expect(await loadDrafts(7)).toEqual(state);
+  });
+
+  it("shows a starred answer the AI matched as already starred", async () => {
+    const state = await starred();
+    expect(state.items[0]).toMatchObject({ text: "Billing is fun.", savedQuestion: "Why us?", kept: true });
+    expect(state.items[1]).toMatchObject({ savedQuestion: "", kept: false });
+  });
+
+  it("re-stars a starred answer under its saved question", async () => {
+    await starred();
+    fetchMock.mockReturnValueOnce(reply({ replaced: true, count: 1 }));
+    const kept = await keepDraft(settings, 7, "a", "Billing is great.");
+    expect(sent(1)).toEqual({ question: "Why us?", answer: "Billing is great." }); // replaces the starred one
+    expect(kept.items[0]).toMatchObject({ kept: true, text: "Billing is great." });
+  });
+
+  it("un-stars an answer by removing the saved question", async () => {
+    await starred();
+    fetchMock.mockReturnValueOnce(reply({ removed: true, count: 0 }));
+    const state = await unstarDraft(settings, 7, "a");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("http://127.0.0.1:8417/api/ext/answers/custom/remove");
+    expect(sent(1)).toEqual({ question: "Why us?" });
+    expect(state.items[0]).toMatchObject({ kept: false, savedQuestion: "" });
+  });
+
+  it("un-stars an answer starred from this form by its own question", async () => {
+    await drafted();
+    fetchMock.mockReturnValueOnce(reply({ replaced: false, count: 1 }));
+    const kept = await keepDraft(settings, 7, "a", "I like billing.");
+    expect(kept.items[0]).toMatchObject({ kept: true, savedQuestion: "Why do you want to work here?" });
+    fetchMock.mockReturnValueOnce(reply({ removed: true, count: 0 }));
+    await unstarDraft(settings, 7, "a");
+    expect(sent(2)).toEqual({ question: "Why do you want to work here?" });
   });
 
   it("fills a field in its frame and says when it can't", async () => {

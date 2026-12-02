@@ -3,7 +3,6 @@ import type { DraftJob, TabReport } from "./messages";
 import { isScreeningQuestion, problems, type DraftItem, type DraftState } from "./page/screening";
 import { $, ask, busy, showError } from "./popupKit";
 
-const BANK_LIMIT = 2000; // the longest answer the answer bank keeps
 const POLL_MS = 2000;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = ""): HTMLElementTagNameMap[K] {
@@ -27,7 +26,7 @@ export function draftOffer(tabId: number, left: TabReport["left"], job: () => Dr
   const note = el(
     "p",
     "hint",
-    "The AI sees these questions, the job's posting and your resume's experience, never your name, contact details or saved answers. Every claim is checked against your resume.",
+    "The AI sees these questions, the questions you starred (not your answers), the job's posting and your resume's experience, never your name or contact details. Every claim is checked against your resume.",
   );
   start.addEventListener("click", () =>
     busy(start, "Drafting…", async () => {
@@ -44,74 +43,61 @@ export function draftOffer(tabId: number, left: TabReport["left"], job: () => Dr
   return [start, note];
 }
 
-function checkLine(item: DraftItem): HTMLElement {
-  if (!item.text.trim()) {
-    return el("p", "hint", item.reason ? `Left for you: ${item.reason}` : "Write your own answer here.");
-  }
-  if (item.check.ok) return el("p", "ok check", "Every claim is backed by the experience it cites.");
-  const box = el("div", "check");
-  box.append(el("p", "error", "Not backed by your resume:"));
-  const list = el("ul", "error");
-  problems(item.check).forEach((text) => list.append(el("li", "", text)));
-  box.append(list);
-  return box;
-}
-
-function counter(text: string, maxLength: number | null): HTMLElement {
-  const limit = maxLength ?? BANK_LIMIT;
-  const node = el("span", text.length > limit ? "count over" : "count", `${text.length}/${limit}`);
-  if (text.length > limit) node.title = maxLength ? "Longer than this field allows" : "Too long to save to your answers";
-  return node;
-}
-
-function draftCard(tabId: number, item: DraftItem): HTMLElement {
-  const card = el("div", "draft");
-  const head = el("p", "question");
-  const label = el("span", "", item.question);
-  let count = counter(item.text, item.maxLength);
-  head.append(label, count);
-
-  const area = el("textarea");
-  area.rows = item.text.length > 280 ? 7 : 4;
-  area.value = item.text;
-  area.placeholder = "Your answer";
-  area.setAttribute("aria-label", item.question);
-
-  let check = checkLine(item);
-  const actions = el("div", "actions");
-  const fill = button(item.filled ? "Put in again" : item.check.ok ? "Put in form" : "Put in anyway");
-  const keep = button(item.kept ? "Saved to answers" : "Save to my answers");
-  actions.append(fill, keep);
-
-  const refresh = (next: DraftItem) => {
-    const line = checkLine(next);
-    check.replaceWith(line);
-    check = line;
-    fill.textContent = next.filled ? "Put in again" : next.check.ok || !next.text.trim() ? "Put in form" : "Put in anyway";
-    keep.textContent = next.kept ? "Saved to answers" : "Save to my answers";
+/** One line on where a draft stands: in the form, left for the user, or why it wasn't put in. */
+function status(item: DraftItem): HTMLElement {
+  const line = (className: string, text: string) => {
+    const node = el("p", `status ${className}`, text);
+    node.title = text;
+    return node;
   };
-  const find = (state: DraftState) => state.items.find((i) => i.id === item.id) ?? item;
+  if (!item.text.trim()) return line("hint", item.reason ? `Left for you: ${item.reason}` : "Left for you.");
+  if (item.filled) return line("ok", item.savedQuestion && item.kept ? "Your starred answer is in the form." : "In the form. Read it there before you send.");
+  if (item.note) return line("hint", item.note);
+  if (!item.check.ok) {
+    const [first, ...rest] = problems(item.check);
+    return line("error", `Not put in: ${first}${rest.length ? ` (and ${rest.length} more)` : ""}`);
+  }
+  if (item.maxLength && item.text.length > item.maxLength) {
+    return line("error", `Not put in: ${item.text.length} characters, and the box takes ${item.maxLength}.`);
+  }
+  return line("hint", "Not in the form yet.");
+}
 
-  area.addEventListener("input", () => {
-    const next = counter(area.value, item.maxLength);
-    count.replaceWith(next);
-    count = next;
-  });
-  area.addEventListener("change", () => {
-    ask<DraftState>({ type: "checkDraft", tabId, id: item.id, text: area.value }).then((s) => refresh(find(s)), showError);
-  });
-  fill.addEventListener("click", () =>
-    busy(fill, "Putting in…", async () => {
-      refresh(find(await ask<DraftState>({ type: "fillDraft", tabId, id: item.id, text: area.value })));
+/** A starred answer is the default for its question: forms asking it, in any words, get this text. */
+function starLabel(item: DraftItem): string {
+  return item.kept ? "★ Starred default" : "☆ Star as default";
+}
+
+function draftRow(tabId: number, item: DraftItem): HTMLElement {
+  const row = el("div", "draft-row");
+  const question = el("p", "question", item.question);
+  question.title = item.question;
+  row.append(question, status(item));
+  if (!item.text.trim()) return row;
+
+  const actions = el("div", "actions");
+  const tooLong = !!item.maxLength && item.text.length > item.maxLength;
+  if (!item.filled && !tooLong) {
+    const fill = button(item.check.ok ? "Put in form" : "Put in anyway", "link");
+    fill.addEventListener("click", () =>
+      busy(fill, "Putting in…", async () => {
+        showDrafts(tabId, await ask<DraftState>({ type: "fillDraft", tabId, id: item.id, text: item.text }));
+      }),
+    );
+    actions.append(fill);
+  }
+  const star = button(starLabel(item), "link");
+  star.setAttribute("aria-pressed", String(item.kept));
+  star.title = item.kept ? "Stop using this answer by default" : "Save this answer, as it reads in the form now, as the default for this question";
+  star.addEventListener("click", () =>
+    busy(star, item.kept ? "Un-starring…" : "Starring…", async () => {
+      const type = item.kept ? "unstarDraft" : "keepDraft";
+      showDrafts(tabId, await ask<DraftState>({ type, tabId, id: item.id }));
     }),
   );
-  keep.addEventListener("click", () =>
-    busy(keep, "Saving…", async () => {
-      refresh(find(await ask<DraftState>({ type: "keepDraft", tabId, id: item.id, text: area.value })));
-    }),
-  );
-  card.append(head, area, check, actions);
-  return card;
+  actions.append(star);
+  row.append(actions);
+  return row;
 }
 
 let polling: number | undefined;
@@ -148,8 +134,8 @@ export function showDrafts(tabId: number, state: DraftState | null, poll = true)
     body.push(el("p", "error", state.error || "Drafting failed."));
   } else {
     const about = state.usedPosting ? "Drafted from your resume and the job's posting." : "Drafted from your resume only: no posting was found for this job.";
-    body.push(el("p", "hint", `${about} Read each one before you send it.`));
-    body.push(...state.items.map((item) => draftCard(tabId, item)));
+    body.push(el("p", "hint", `${about} Answers that pass the check are in the form, outlined in blue.`));
+    body.push(...state.items.map((item) => draftRow(tabId, item)));
   }
   box.replaceChildren(heading, ...body);
   box.hidden = false;

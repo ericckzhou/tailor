@@ -3,7 +3,9 @@
 Sent: the questions, the company and role, the posting when one is known, and the
 profile's experience (live bullets with their job title and employer, projects with
 their tech, schools and degrees, skills). Not sent: the candidate's name, contact
-details, locations, or any saved answer.
+details, locations, or any saved answer. The questions the user starred (saved with an
+answer) are sent without their answers: the model says when a form question asks the same
+thing as one, and that saved answer is used word for word.
 
 The answer is never trusted as-is: unknown question ids and citations are dropped,
 and every draft is fact-checked like a cover-letter paragraph. A question the
@@ -20,6 +22,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from app.answers.model import CustomAnswer
 from app.letter.check import ParagraphCheck, check_passage
 from app.lexicon import Lexicon
 from app.models.resume import Resume
@@ -73,6 +76,7 @@ class Draft:
     evidence: tuple[str, ...]
     reason: str  # why it was left, when it was
     check: ParagraphCheck
+    saved_question: str = ""  # the starred question whose saved answer this is, word for word
 
 
 ANSWERS_TOOL: dict[str, Any] = {
@@ -99,6 +103,10 @@ ANSWERS_TOOL: dict[str, Any] = {
                         "reason": {
                             "type": "string",
                             "description": "When text is empty: what the candidate must decide or supply themselves.",
+                        },
+                        "same_as": {
+                            "type": "integer",
+                            "description": "The n of the saved question this one asks the same thing as; leave text empty.",
                         },
                     },
                     "required": ["id", "text", "evidence"],
@@ -127,6 +135,8 @@ Every claim about the candidate must come from the resume, and each answer lists
 Leave text empty and say why in reason when only the candidate can answer: availability, start dates, salary, location or relocation, work authorization or sponsorship, yes/no or consent questions, personal preferences, references, or anything the resume doesn't show (for example years with a tool the bullets don't state). Never guess these.
 Be specific and plain; avoid filler and exaggeration.
 
+saved_questions, when given, are questions the candidate has already answered. When a question asks the same thing as one of them, even in other words ("Why us?" and "Why do you want to work here?"), set same_as to that saved question's n and leave text empty: their own answer is used. Only when it truly asks the same thing; a narrower or different question gets its own answer.
+
 Answer through the {ANSWERS_TOOL["name"]} tool, one entry per question id."""
 
 
@@ -134,7 +144,12 @@ def _wording(bullet: Any) -> str:
     return next((v.text for v in bullet.variants if v.id == bullet.preferred), bullet.variants[0].text)
 
 
-def screening_user_prompt(questions: tuple[ScreeningQuestion, ...], resume: Resume, job: JobContext) -> str:
+def screening_user_prompt(
+    questions: tuple[ScreeningQuestion, ...],
+    resume: Resume,
+    job: JobContext,
+    saved: tuple[CustomAnswer, ...] = (),
+) -> str:
     bullets = [
         {"id": b.id, "entry": f"{entry.title} at {entry.company}", "text": _wording(b)}
         for entry in resume.experience
@@ -157,6 +172,8 @@ def screening_user_prompt(questions: tuple[ScreeningQuestion, ...], resume: Resu
         "education": [{"id": e.id, "school": e.school, "degree": e.degree} for e in resume.education],
         "skills": [{"label": c.label, "items": list(c.items)} for c in resume.skills],
     }
+    if saved:
+        payload["saved_questions"] = [{"n": n, "question": item.question} for n, item in enumerate(saved)]
     return json.dumps(payload, indent=2, ensure_ascii=False)
 
 
@@ -172,10 +189,19 @@ class _Raw:
     text: str
     evidence: tuple[str, ...]
     reason: str
+    same_as: int | None = None
 
 
-def review_answers(data: Any, questions: tuple[ScreeningQuestion, ...]) -> dict[str, _Raw]:
-    """The model's answers by question id: known ids only, text cleaned, evidence as given (checked later)."""
+def _saved_index(value: Any, count: int) -> int | None:
+    """``value`` when it numbers one of ``count`` saved questions (a bool is not a number here)."""
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < count:
+        return value
+    return None
+
+
+def review_answers(data: Any, questions: tuple[ScreeningQuestion, ...], saved_count: int = 0) -> dict[str, _Raw]:
+    """The model's answers by question id: known ids only, text cleaned, evidence as given (checked later),
+    and ``same_as`` kept only when it numbers a saved question."""
     raw = data.get("answers") if isinstance(data, dict) else None
     if not isinstance(raw, list):
         raise RewriterError("the AI service returned an unexpected response")
@@ -191,7 +217,8 @@ def review_answers(data: Any, questions: tuple[ScreeningQuestion, ...]) -> dict[
         cited = [i for i in evidence if isinstance(i, str)] if isinstance(evidence, list) else []
         reason = item.get("reason") if isinstance(item.get("reason"), str) else ""
         text = clean_answer(text)[: MAX_ANSWER_CHARS * 2]
-        found[qid] = _Raw(text, tuple(dict.fromkeys(cited))[:MAX_EVIDENCE], " ".join(reason.split())[:300])
+        same_as = _saved_index(item.get("same_as"), saved_count)
+        found[qid] = _Raw(text, tuple(dict.fromkeys(cited))[:MAX_EVIDENCE], " ".join(reason.split())[:300], same_as)
     return found
 
 
@@ -208,7 +235,11 @@ def check_draft(
     *,
     terms: dict[str, list[str]] | None = None,
     skills: dict[str, list[str]] | None = None,
+    saved: tuple[CustomAnswer, ...] = (),
 ) -> Draft:
+    if raw.same_as is not None:  # the user's own words: nothing to fact-check
+        item = saved[raw.same_as]
+        return Draft(question.id, item.answer, (), "", ParagraphCheck(ok=True), item.question)
     if not raw.text:
         return Draft(question.id, "", (), raw.reason or "Only you can answer this one.", ParagraphCheck(ok=True))
     check = check_passage(
@@ -227,14 +258,17 @@ def draft_answers(
     *,
     terms: dict[str, list[str]] | None = None,
     skills: dict[str, list[str]] | None = None,
+    saved: tuple[CustomAnswer, ...] = (),
 ) -> tuple[Draft, ...]:
-    """Ask ``rewriter`` once for every question; one checked draft per question, in order."""
-    data = rewriter.structured(screening_system_prompt(), screening_user_prompt(questions, resume, job), ANSWERS_TOOL)
-    answers = review_answers(data, questions)
-    if not any(a.text or a.reason for a in answers.values()):
+    """Ask ``rewriter`` once for every question; one checked draft per question, in order. A question
+    the model matches to one of the ``saved`` (starred) questions gets that saved answer."""
+    user = screening_user_prompt(questions, resume, job, saved)
+    data = rewriter.structured(screening_system_prompt(), user, ANSWERS_TOOL)
+    answers = review_answers(data, questions, len(saved))
+    if not any(a.text or a.reason or a.same_as is not None for a in answers.values()):
         raise RewriterError("the AI didn't draft any answers; try again")
     return tuple(
-        check_draft(q, answers[q.id], resume, lexicon, job, terms=terms, skills=skills)
+        check_draft(q, answers[q.id], resume, lexicon, job, terms=terms, skills=skills, saved=saved)
         if q.id in answers
         else _missing(q)
         for q in questions

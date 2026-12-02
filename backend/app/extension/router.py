@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app import __version__
-from app.answers.model import BankFull, CustomAnswer, keep_custom
+from app.answers.model import BankFull, CustomAnswer, keep_custom, remove_custom
 from app.answers.router import answers_payload
 from app.answers.store import AnswerStore
 from app.export.archive import ApplicationArchive, ApplicationNotFound, ApplicationRecord, JobUrl
@@ -300,6 +300,7 @@ def extension_draft_answers(body: DraftAnswersBody, request: Request) -> dict:
             default_lexicon(),
             terms=terms,
             skills=skills,
+            saved=_answer_store(request).load().custom,
         )
     except RewriterTimeout as exc:
         raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, "the AI took too long to answer") from exc
@@ -314,6 +315,7 @@ def extension_draft_answers(body: DraftAnswersBody, request: Request) -> dict:
                 "text": d.text,
                 "evidence": list(d.evidence),
                 "reason": d.reason,
+                "saved_question": d.saved_question,
                 "check": asdict(d.check),
             }
             for d in drafts
@@ -332,12 +334,36 @@ def extension_check_answer(body: CheckAnswerBody, request: Request) -> dict:
     return {"check": asdict(check)}
 
 
+def _answer_store(request: Request) -> AnswerStore:
+    return request.app.state.answers
+
+
+class RemoveAnswerBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question: str = Field(min_length=1, max_length=300)
+
+
+@ext_router.post("/answers/custom/remove")
+def extension_remove_answer(body: RemoveAnswerBody, request: Request) -> dict:
+    """Un-star a question: drop its saved answer (case and punctuation aside); a question not saved is left alone."""
+    removed = False
+
+    def drop(bank):  # noqa: ANN001, ANN202
+        nonlocal removed
+        bank, removed = remove_custom(bank, body.question)
+        return bank
+
+    bank = _answer_store(request).change(drop)
+    return {"removed": removed, "count": len(bank.custom)}
+
+
 @ext_router.post("/answers/custom")
 def extension_keep_answer(body: CustomAnswer, request: Request) -> dict:
     """Keep a question and its answer in the answer bank, replacing the answer to the same question."""
     if not body.answer:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "the answer is empty")
-    store: AnswerStore = request.app.state.answers
+    store = _answer_store(request)
     replaced = False
 
     def keep(bank):  # noqa: ANN001, ANN202

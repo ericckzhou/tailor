@@ -296,6 +296,13 @@ export function fillMatched(matches: Record<string, string>, data: FillData): Pr
   return fillKnown(fields, (field) => matches[field.id] ?? null, data, () => undefined);
 }
 
+/** The text in a box the last ``fillForm`` found, or null when it's gone. */
+export function readText(id: string): string | null {
+  const field = lastFields.find((f) => f.id === id && (f.kind === "text" || f.kind === "textarea"));
+  const el = field?.elements[0] as HTMLInputElement | HTMLTextAreaElement | undefined;
+  return el?.isConnected ? el.value : null;
+}
+
 /** What ``fillText`` did: filled the box, found it already holding the user's own text, or couldn't find it. */
 export type TextResult = "filled" | "not_empty" | "missing";
 

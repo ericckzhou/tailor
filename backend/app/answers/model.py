@@ -29,6 +29,7 @@ __all__ = [
     "CustomAnswer",
     "WorkRight",
     "keep_custom",
+    "remove_custom",
     "resume_defaults",
 ]
 
@@ -199,6 +200,13 @@ def keep_custom(bank: AnswerBank, item: CustomAnswer) -> tuple[AnswerBank, bool]
     if len(bank.custom) >= MAX_CUSTOM:
         raise BankFull(f"you already keep {MAX_CUSTOM} questions; delete some on the Profile tab first")
     return bank.model_copy(update={"custom": (*bank.custom, item)}), False
+
+
+def remove_custom(bank: AnswerBank, question: str) -> tuple[AnswerBank, bool]:
+    """``bank`` without the answer to ``question`` (case and punctuation aside), and whether there was one."""
+    key = _same_question(question)
+    custom = tuple(item for item in bank.custom if _same_question(item.question) != key)
+    return bank.model_copy(update={"custom": custom}), len(custom) != len(bank.custom)
 
 
 _LINK_HOSTS = (("linkedin", "linkedin.com"), ("github", "github.com"))

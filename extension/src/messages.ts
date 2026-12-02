@@ -49,9 +49,9 @@ export type Request =
   | { type: "match"; tabId: number; fields: TabReport["left"]; jobCountry: string }
   | { type: "draft"; tabId: number; fields: TabReport["left"]; job: DraftJob }
   | { type: "drafts"; tabId: number }
-  | { type: "checkDraft"; tabId: number; id: string; text: string }
   | { type: "fillDraft"; tabId: number; id: string; text: string }
-  | { type: "keepDraft"; tabId: number; id: string; text: string }
+  | { type: "keepDraft"; tabId: number; id: string }
+  | { type: "unstarDraft"; tabId: number; id: string }
   | { type: "clearDrafts"; tabId: number };
 
 /** What the page itself may ask: only to stop following the form, from the checklist's Stop. */

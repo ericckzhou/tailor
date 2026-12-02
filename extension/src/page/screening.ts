@@ -41,9 +41,13 @@ export interface DraftItem {
   /** Why the AI left it empty, when it did. */
   reason: string;
   check: Check;
-  /** "filled" once it's in the form; "kept" once it's saved to the answer bank. */
+  /** "filled" once it's in the form; "kept" (starred) while this text is saved to the answer bank. */
   filled: boolean;
   kept: boolean;
+  /** Why a draft that passed wasn't put in the form, when it wasn't. */
+  note: string;
+  /** The saved question this answer is starred under: the one the AI matched, or this question once starred. */
+  savedQuestion: string;
 }
 
 /** Drafts for one tab, kept while the popup is closed. */

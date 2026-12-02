@@ -83,7 +83,7 @@ function CustomQuestions({ custom, onChange }: { custom: CustomAnswer[]; onChang
   return (
     <fieldset className="answers-group">
       <legend>Your own questions</legend>
-      <p className="hint">Questions you've answered before, e.g. "Why do you want to work here?"</p>
+      <p className="hint">Your starred answers, e.g. "Why do you want to work here?" Autofill uses one when a form words the question about the same way; Draft answers also uses it when the question is worded differently. Star a drafted answer in the extension to add it here.</p>
       {custom.map((item, index) => (
         <div className="answers-custom" key={index}>
           <label>

@@ -1,12 +1,13 @@
 /** The background worker: the only part that talks to Tailor, and the only part that touches pages. */
 import { ApiError, getBase64, getJson, loadSettings, postJson, type Settings } from "./api";
-import { checkDraft, clearDrafts, draft, fillDraft, keepDraft, loadDrafts, pageKey } from "./drafting";
+import { clearDrafts, draft, fillDraft, keepDraft, loadDrafts, pageKey, unstarDraft } from "./drafting";
 import type { Application, FillOptions, PageContext, PageRequest, Reply, Request, TabReport } from "./messages";
 import { type Answers, ELSEWHERE } from "./page/answers";
 import type { FillData, FillReport, FilePayload } from "./page/fill";
 import type { History } from "./page/history";
 import { countryFor } from "./page/places";
 import type { Posting } from "./page/posting";
+import type { DraftState } from "./page/screening";
 
 const CONTENT = "content.js";
 
@@ -215,6 +216,23 @@ async function putText(tabId: number, frameId: number, fieldId: string, text: st
   return result?.result as string | undefined;
 }
 
+/** The text in one field now, in the frame it is in; undefined when the field is gone. */
+async function readText(tabId: number, frameId: number, fieldId: string): Promise<string | undefined> {
+  const [result] = await chrome.scripting.executeScript({
+    target: { tabId, frameIds: [frameId] },
+    func: (id: string) => globalThis.__tailor?.readText(id),
+    args: [fieldId],
+  });
+  return (result?.result as string | null | undefined) ?? undefined;
+}
+
+/** Star a draft as it reads in the form now, edits included; the draft itself when the box is gone or empty. */
+async function starDraft(settings: Settings, tabId: number, id: string): Promise<DraftState> {
+  const item = (await loadDrafts(tabId))?.items.find((i) => i.id === id);
+  const onPage = item ? await readText(tabId, item.frameId, id).catch(() => undefined) : undefined;
+  return keepDraft(settings, tabId, id, onPage?.trim() ? onPage : (item?.text ?? ""));
+}
+
 /** This tab's drafts, unless the tab has moved to another page since. */
 async function draftsFor(tabId: number) {
   const state = await loadDrafts(tabId);
@@ -239,17 +257,19 @@ async function handle(request: Request): Promise<unknown> {
     case "match":
       return match(settings, request.tabId, request.fields, request.jobCountry);
     case "draft":
-      return draft(settings, request.tabId, request.fields, request.job, () => capture(request.tabId));
+      return draft(settings, request.tabId, request.fields, request.job, () => capture(request.tabId), (frameId, id, text) =>
+        putText(request.tabId, frameId, id, text),
+      );
     case "drafts":
       return draftsFor(request.tabId);
-    case "checkDraft":
-      return checkDraft(settings, request.tabId, request.id, request.text);
     case "fillDraft":
       return fillDraft(request.tabId, request.id, request.text, (frameId, id, text) =>
         putText(request.tabId, frameId, id, text),
       );
     case "keepDraft":
-      return keepDraft(settings, request.tabId, request.id, request.text);
+      return starDraft(settings, request.tabId, request.id);
+    case "unstarDraft":
+      return unstarDraft(settings, request.tabId, request.id);
     case "clearDrafts":
       return clearDrafts(request.tabId);
   }

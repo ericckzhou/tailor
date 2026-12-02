@@ -20,6 +20,8 @@ interface ServerDraft {
   text: string;
   evidence: string[];
   reason: string;
+  /** Set when this is the user's starred answer to that saved question, word for word. */
+  saved_question?: string;
   check: Check;
 }
 
@@ -44,6 +46,8 @@ export function startState(url: string, fields: TabReport["left"], job: DraftJob
       check: PASSED,
       filled: false,
       kept: false,
+      savedQuestion: "",
+      note: "",
     }));
   return { url: pageKey(url), started: now, status: "drafting", error: "", ...job, usedPosting: false, items };
 }
@@ -53,7 +57,9 @@ export function withDrafts(state: DraftState, drafts: ServerDraft[], usedPosting
   const byId = new Map(drafts.map((d) => [d.id, d]));
   const items = state.items.map((item) => {
     const d = byId.get(item.id);
-    return d ? { ...item, text: d.text, evidence: d.evidence, reason: d.reason, check: d.check } : item;
+    if (!d) return item;
+    const savedQuestion = d.saved_question ?? "";
+    return { ...item, text: d.text, evidence: d.evidence, reason: d.reason, check: d.check, savedQuestion, kept: !!savedQuestion };
   });
   return { ...state, status: "done", usedPosting, items };
 }
@@ -107,13 +113,40 @@ function job(state: DraftState) {
   return { application_id: state.applicationId, company: state.company, role: state.role };
 }
 
-/** Draft every screening question in ``fields``; the page's posting is sent when no saved one is known. */
+/** Puts ``text`` into a field, in the frame it is in, and says what happened. */
+export type Put = (frameId: number, fieldId: string, text: string) => Promise<string | undefined>;
+
+/** A draft that may go into the form as it is: written, backed by the resume, and within the box's limit. */
+export function readyToPut(item: DraftItem): boolean {
+  return !!item.text.trim() && item.check.ok && !item.filled && !(item.maxLength && item.text.length > item.maxLength);
+}
+
+const NOT_PUT: Record<string, string> = {
+  not_empty: "The box holds your own text, so it was left as it is.",
+};
+
+/** Put every draft that's ready into its box; a box the user typed in is left alone. */
+async function putReady(state: DraftState, put: Put): Promise<DraftState> {
+  let next = state;
+  for (const item of state.items.filter(readyToPut)) {
+    const result = await put(item.frameId, item.id, item.text);
+    const change = result === "filled" ? { filled: true } : { note: NOT_PUT[result ?? ""] ?? "Couldn't find the box. Fill the form again." };
+    next = withItem(next, item.id, change);
+  }
+  return next;
+}
+
+/**
+ * Draft every screening question in ``fields``; the page's posting is sent when no saved one is known.
+ * With ``put``, each draft that passes its check goes straight into its box.
+ */
 export async function draft(
   settings: Settings,
   tabId: number,
   fields: TabReport["left"],
   wanted: DraftJob,
   readPosting: () => Promise<Posting>,
+  put?: Put,
 ): Promise<DraftState> {
   const tab = await chrome.tabs.get(tabId);
   const start = startState(tab.url ?? "", fields, wanted);
@@ -144,7 +177,8 @@ export async function draft(
       })),
     };
     const result = await postJson<{ drafts: ServerDraft[]; used_posting: boolean }>(settings, "/api/ext/draft-answers", body);
-    return await saveIfCurrent(tabId, withDrafts(state, result.drafts, result.used_posting));
+    const drafted = withDrafts(state, result.drafts, result.used_posting);
+    return await saveIfCurrent(tabId, put ? await putReady(drafted, put) : drafted);
   } catch (error) {
     await saveIfCurrent(tabId, { ...state, status: "error", error: error instanceof Error ? error.message : String(error) });
     throw error;
@@ -160,34 +194,31 @@ async function current(tabId: number, id: string): Promise<{ state: DraftState; 
   return { state, item };
 }
 
-/** Fact-check an edited answer against the experience its draft cited, and keep the edit. */
-export function checkDraft(settings: Settings, tabId: number, id: string, text: string): Promise<DraftState> {
-  return serial(tabId, async () => {
-    const { state, item } = await current(tabId, id);
-    if (!text.trim()) return saveDrafts(tabId, withItem(state, id, { text, check: PASSED }));
-    const body = { ...job(state), text, evidence: item.evidence };
-    const { check } = await postJson<{ check: Check }>(settings, "/api/ext/check-answer", body);
-    return saveDrafts(tabId, withItem(state, id, { text, check }));
-  });
-}
-
-/** Keep the question and this answer in the answer bank, so later forms fill it without the AI. */
+/**
+ * Star this answer: keep it in the answer bank as the default for its question (the saved question it
+ * was matched to, when it was), so later forms use it without the AI writing a new one.
+ */
 export function keepDraft(settings: Settings, tabId: number, id: string, text: string): Promise<DraftState> {
   return serial(tabId, async () => {
     const { state, item } = await current(tabId, id);
     if (!text.trim()) throw new Error("Write an answer before saving it.");
-    await postJson(settings, "/api/ext/answers/custom", { question: item.question, answer: text.trim() });
-    return saveDrafts(tabId, withItem(state, id, { text, kept: true }));
+    const question = item.savedQuestion || item.question;
+    await postJson(settings, "/api/ext/answers/custom", { question, answer: text.trim() });
+    return saveDrafts(tabId, withItem(state, id, { text, kept: true, savedQuestion: question }));
+  });
+}
+
+/** Un-star this answer: drop its saved question and answer from the answer bank. */
+export function unstarDraft(settings: Settings, tabId: number, id: string): Promise<DraftState> {
+  return serial(tabId, async () => {
+    const { state, item } = await current(tabId, id);
+    await postJson(settings, "/api/ext/answers/custom/remove", { question: item.savedQuestion || item.question });
+    return saveDrafts(tabId, withItem(state, id, { kept: false, savedQuestion: "" }));
   });
 }
 
 /** Put the answer into its field. ``put`` runs in the field's frame and reports what happened. */
-export function fillDraft(
-  tabId: number,
-  id: string,
-  text: string,
-  put: (frameId: number, fieldId: string, text: string) => Promise<string | undefined>,
-): Promise<DraftState> {
+export function fillDraft(tabId: number, id: string, text: string, put: Put): Promise<DraftState> {
   return serial(tabId, async () => {
     const { state, item } = await current(tabId, id);
     if (item.maxLength && text.length > item.maxLength) {
@@ -196,6 +227,6 @@ export function fillDraft(
     const result = await put(item.frameId, id, text);
     if (result === "not_empty") throw new Error("That field holds text you typed; it was left as it is.");
     if (result !== "filled") throw new Error("Couldn't find that field any more. Fill the form again, then draft again.");
-    return saveDrafts(tabId, withItem(state, id, { text, filled: true }));
+    return saveDrafts(tabId, withItem(state, id, { text, filled: true, note: "" }));
   });
 }

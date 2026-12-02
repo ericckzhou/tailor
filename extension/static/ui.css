@@ -74,11 +74,8 @@ textarea { height: auto; padding: 6px 10px; line-height: 1.4; resize: vertical; 
 #drafts { margin-top: 12px; }
 .drafts-head { display: flex; align-items: baseline; justify-content: space-between; border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
 .drafts-head h2 { margin: 0; padding: 0; border: 0; }
-.draft { margin: 10px 0 14px; }
-.draft .question { display: flex; gap: 8px; justify-content: space-between; align-items: baseline; margin: 0 0 4px; font-weight: 550; }
-.draft .count { color: var(--faint); font-size: 12px; font-weight: 400; white-space: nowrap; }
-.draft .count.over { color: var(--neg); }
-.draft .check p, .draft p.check { margin: 4px 0; font-size: 12.5px; }
-.draft ul.error { margin: 2px 0 4px; padding-left: 18px; }
-.draft .actions { display: flex; gap: 8px; margin-top: 6px; }
-.draft .actions button { flex: 1; }
+.draft-row { margin: 8px 0; }
+.draft-row .question, .draft-row .status { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.draft-row .question { font-weight: 550; }
+.draft-row .status { font-size: 12.5px; }
+.draft-row .actions { display: flex; gap: 14px; margin-top: 2px; }

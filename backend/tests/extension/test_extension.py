@@ -339,7 +339,7 @@ def test_draft_answers_uses_the_saved_posting(client: TestClient, rewriter: Fake
     assert result["used_posting"] is True
     first, second = result["drafts"]
     assert first["check"]["ok"] and first["evidence"] == [ACME]
-    assert second == {"id": "f2", "text": "", "evidence": [], "reason": "Your start date.", "check": {"ok": True, "violations": [], "unknown_evidence": []}}
+    assert second == {"id": "f2", "text": "", "evidence": [], "reason": "Your start date.", "saved_question": "", "check": {"ok": True, "violations": [], "unknown_evidence": []}}
     _, prompt, _ = rewriter.calls[-1]
     assert "We need billing APIs." in prompt and "page text" not in prompt
     assert '"company": "Initech"' in prompt
@@ -352,6 +352,17 @@ def test_draft_answers_falls_back_to_the_page(client: TestClient, rewriter: Fake
     assert result["used_posting"] is True
     _, prompt, _ = rewriter.calls[-1]
     assert "Posting from the page." in prompt and "Hooli" in prompt
+
+
+def test_draft_answers_fills_a_starred_answer_the_ai_matches(client: TestClient, rewriter: FakeRewriter) -> None:
+    headers = pair(client)
+    client.post("/api/ext/answers/custom", json={"question": "Why do you want to work here?", "answer": "Billing."}, headers=headers)
+    _drafted(rewriter, {"id": "f1", "text": "", "evidence": [], "same_as": 0})
+    body = {"questions": [{"id": "f1", "question": "Why us?"}]}
+    [draft] = client.post("/api/ext/draft-answers", json=body, headers=headers).json()["drafts"]
+    assert draft["text"] == "Billing." and draft["saved_question"] == "Why do you want to work here?"
+    _, prompt, _ = rewriter.calls[-1]
+    assert "Why do you want to work here?" in prompt and "Billing." not in prompt
 
 
 def test_draft_answers_refuses_unknown_applications_and_needs_the_token(client: TestClient) -> None:
@@ -388,3 +399,14 @@ def test_kept_answers_go_into_the_bank(client: TestClient, home) -> None:
     assert AnswerStore(home).load().custom == (CustomAnswer(question="why initech", answer="APIs."),)
     empty = client.post("/api/ext/answers/custom", json={"question": "Why?", "answer": "  "}, headers=headers)
     assert empty.status_code == 422
+
+
+def test_unstarring_removes_the_saved_answer(client: TestClient, home) -> None:
+    headers = pair(client)
+    client.post("/api/ext/answers/custom", json={"question": "Why Initech?", "answer": "Billing."}, headers=headers)
+    gone = client.post("/api/ext/answers/custom/remove", json={"question": "why initech"}, headers=headers)
+    assert gone.json() == {"removed": True, "count": 0}
+    assert AnswerStore(home).load().custom == ()
+    again = client.post("/api/ext/answers/custom/remove", json={"question": "Why Initech?"}, headers=headers)
+    assert again.json() == {"removed": False, "count": 0}
+    assert client.post("/api/ext/answers/custom/remove", json={"question": "Why?"}, headers=UI).status_code in (401, 403)

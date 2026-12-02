@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from app.answers.model import CustomAnswer
 from app.latex.importer import import_resume
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
@@ -130,3 +131,35 @@ def test_confirmed_terms_widen_what_a_draft_may_name(resume: Resume) -> None:
     assert not plain.check.ok
     [widened] = draft_answers(questions("K8s?"), resume, JOB, rewriter, default_lexicon(), terms={ACME: ["Kubernetes"]})
     assert widened.check.ok, widened.check.violations
+
+
+SAVED = (CustomAnswer(question="Why do you want to work here?", answer="I like building billing systems."),)
+
+
+def test_prompt_lists_saved_questions_but_never_their_answers(resume: Resume) -> None:
+    payload = json.loads(screening_user_prompt(questions("Why us?"), resume, JOB, SAVED))
+    assert payload["saved_questions"] == [{"n": 0, "question": "Why do you want to work here?"}]
+    assert "billing systems" not in json.dumps(payload)
+
+
+def test_prompt_leaves_out_saved_questions_when_there_are_none(resume: Resume) -> None:
+    assert "saved_questions" not in json.loads(screening_user_prompt(questions("Why us?"), resume, JOB))
+
+
+def test_a_question_the_ai_matches_gets_the_saved_answer_word_for_word(resume: Resume) -> None:
+    rewriter = FakeRewriter({"answers": [{"id": "q1", "text": "", "evidence": [], "same_as": 0}]})
+    [draft] = draft_answers(questions("Why us?"), resume, JOB, rewriter, default_lexicon(), saved=SAVED)
+    assert draft.text == "I like building billing systems."
+    assert draft.saved_question == "Why do you want to work here?"
+    assert draft.check.ok and draft.evidence == () and draft.reason == ""
+    system, _, tool = rewriter.calls[0]
+    assert "same_as" in system and "same_as" in json.dumps(tool)
+
+
+def test_a_match_to_no_saved_question_is_ignored(resume: Resume) -> None:
+    rewriter = FakeRewriter(
+        {"answers": [{"id": "q1", "text": "I like backend work.", "evidence": [], "same_as": 7}, {"id": "q2", "text": "", "evidence": [], "same_as": True}]}
+    )
+    first, second = draft_answers(questions("Why us?", "Why?"), resume, JOB, rewriter, default_lexicon(), saved=SAVED)
+    assert first.text == "I like backend work." and first.saved_question == ""
+    assert second.text == "" and second.saved_question == ""

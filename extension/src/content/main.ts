@@ -3,7 +3,7 @@
  * nothing on its own; the background worker calls them. After a fill the user asked to follow the
  * form, it watches the page for the form's next step until the user stops it.
  */
-import { fillMatched, fillText, type FillData, type FillReport } from "../page/fill";
+import { fillMatched, fillText, readText, type FillData, type FillReport } from "../page/fill";
 import { readJobPlace } from "../page/jobPlace";
 import { readPosting } from "../page/posting";
 import { startSession, stopSession } from "../page/session";
@@ -16,6 +16,7 @@ interface TailorPage {
   stop: () => void;
   fillMatched: (matches: Record<string, string>, data: FillData) => ReturnType<typeof fillMatched>;
   fillText: (id: string, text: string) => ReturnType<typeof fillText>;
+  readText: (id: string) => ReturnType<typeof readText>;
 }
 
 declare global {
@@ -39,5 +40,6 @@ if (!globalThis.__tailor) {
     stop: () => stopSession(),
     fillMatched: (matches, data) => fillMatched(matches, data),
     fillText: (id, text) => fillText(id, text),
+    readText: (id) => readText(id),
   };
 }
