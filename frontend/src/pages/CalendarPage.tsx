@@ -263,7 +263,7 @@ export function CalendarPage() {
 
   return (
     <section>
-      <PageHeader step="Step 4 · Plan" title="Calendar" />
+      <PageHeader step="Step 5 · Plan" title="Calendar" />
       {upcoming.error && <ErrorNotice error={`Could not load upcoming dates: ${upcoming.error}`} />}
       {monthEvents.error && <ErrorNotice error={`Could not load key dates: ${monthEvents.error}`} />}
       <div className="filters">

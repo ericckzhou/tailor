@@ -18,7 +18,7 @@ from pathlib import Path
 __all__ = ["COLUMNS", "DB_FILE", "SCHEMA_VERSION", "connect", "transaction"]
 
 DB_FILE = "tailor.db"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 COLUMNS = (
     "id",
@@ -120,6 +120,25 @@ _V4 = (
 )
 
 
+# Version 5: jobs the user means to apply to (the "To apply" queue). ``application_id`` is set
+# once the job's application is saved; ``posting`` is the posting text, read from its link or
+# pasted, and never more than MAX_POSTING_CHARS.
+_V5 = (
+    """CREATE TABLE queue (
+        pk              INTEGER PRIMARY KEY,
+        id              TEXT NOT NULL UNIQUE,
+        added_at        TEXT NOT NULL,
+        company         TEXT,
+        role            TEXT,
+        job_url         TEXT,
+        posting         TEXT NOT NULL,
+        application_id  TEXT,
+        applied_at      TEXT
+    )""",
+    "CREATE INDEX queue_by_added ON queue(added_at)",
+)
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
@@ -138,6 +157,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 conn.execute(statement)
         if version < 4:
             for statement in _V4:
+                conn.execute(statement)
+        if version < 5:
+            for statement in _V5:
                 conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

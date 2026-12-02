@@ -39,6 +39,8 @@ export interface TailorDraft {
   jobUrl?: string;
   /** The cover letter written for this job; missing from drafts saved before it existed. */
   letter?: LetterState | null;
+  /** The "To apply" queue job this posting came from, marked applied when the application is saved. */
+  queueId?: string | null;
 }
 
 type Check = (value: unknown) => boolean;
@@ -114,6 +116,7 @@ const FIELDS: Record<keyof TailorDraft, Check> = {
   arrangement: optional(isArrangement),
   jobUrl: optional(isString),
   letter: optional(isLetter),
+  queueId: optional((v) => v === null || isString(v)),
 };
 
 export function parseDraft(value: unknown): TailorDraft | null {

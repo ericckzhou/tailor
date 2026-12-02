@@ -76,6 +76,14 @@ async function sendPosting(settings: Settings, tabId: number): Promise<string> {
   return posting.title || "the posting";
 }
 
+/** Keep this page's posting on the To apply list; answers what was queued, e.g. "Backend Developer at Initech". */
+async function queuePosting(settings: Settings, tabId: number): Promise<string> {
+  const posting = await capture(tabId);
+  const queued = await postJson<{ id: string; company: string | null; role: string | null }>(settings, "/api/ext/queue", posting);
+  const what = queued.role ?? "the job";
+  return queued.company ? `${what} at ${queued.company}` : what;
+}
+
 async function answers(settings: Settings): Promise<Answers> {
   const body = await getJson<Answers>(settings, "/api/ext/answers");
   return { answers: body.answers, custom: body.custom, work_rights: body.work_rights ?? [], employers: body.employers ?? [] };
@@ -224,6 +232,8 @@ async function handle(request: Request): Promise<unknown> {
       return context(settings, request.tabId);
     case "capture":
       return sendPosting(settings, request.tabId);
+    case "queue":
+      return queuePosting(settings, request.tabId);
     case "fill":
       return fill(settings, request.tabId, request.options);
     case "match":

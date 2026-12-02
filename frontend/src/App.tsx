@@ -7,11 +7,13 @@ import { ThemeToggle } from "./components/ThemeToggle";
 import { ApplicationsPage } from "./pages/ApplicationsPage";
 import { CalendarPage } from "./pages/CalendarPage";
 import { ProfilePage } from "./pages/ProfilePage";
+import { QueuePage } from "./pages/QueuePage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TailorPage } from "./pages/TailorPage";
 
 export const TABS = [
   { id: "profile", label: "Profile" },
+  { id: "queue", label: "To apply" },
   { id: "tailor", label: "Tailor" },
   { id: "applications", label: "Applications" },
   { id: "calendar", label: "Calendar" },
@@ -80,6 +82,7 @@ export function App() {
       <AiContext.Provider value={rewrite}>
       <main className="page">
         {tab === "profile" && <ProfilePage aiAvailable={rewrite.available} />}
+        {tab === "queue" && <QueuePage />}
         {/* Kept mounted so a posting and its results survive switching tabs. */}
         <div className="tab-fill" hidden={tab !== "tailor"}>
           <TailorPage aiAvailable={rewrite.available} />

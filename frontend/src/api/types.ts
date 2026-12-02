@@ -482,6 +482,8 @@ export interface NewApplication {
   arrangement?: Arrangement;
   /** Sent with the resume; the server refuses it unless every paragraph passes its fact-check. */
   cover_letter?: CoverLetter | null;
+  /** The queued job this application is for; saving marks it applied. */
+  queue_id?: string | null;
 }
 
 /** One paragraph of a cover letter, with the ids of the bullets, projects or education it draws on. */
@@ -654,4 +656,29 @@ export interface CapturedPosting {
   title: string;
   company: string;
   text: string;
+}
+
+/** A job in the "To apply" queue, as listed (without its posting text). */
+export interface QueueSummary {
+  id: string;
+  added_at: string;
+  company: string | null;
+  role: string | null;
+  job_url: string | null;
+  /** Set once the job's application is saved. */
+  application_id: string | null;
+  applied_at: string | null;
+  posting_chars: number;
+}
+
+export interface QueueItem extends Omit<QueueSummary, "posting_chars"> {
+  posting: string;
+}
+
+/** A job to queue: its link, its posting, or both. A link alone is read for its posting. */
+export interface QueueInput {
+  job_url?: string | null;
+  posting?: string | null;
+  company?: string | null;
+  role?: string | null;
 }

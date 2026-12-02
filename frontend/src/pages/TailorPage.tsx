@@ -153,6 +153,8 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   const [jobUrl, setJobUrl] = useState(draft?.jobUrl ?? "");
   // The cover letter written for this job, if any; kept so a reload doesn't ask the AI again.
   const [letter, setLetter] = useState<LetterState | null>(draft?.letter ?? null);
+  // The queued job this posting was opened from; saving the application marks it applied.
+  const [queueId, setQueueId] = useState<string | null>(draft?.queueId ?? null);
   const fetched = useRef<FetchedPosting | null>(null);
   // The application just saved, shown with its downloads after the page clears for the next job.
   const [saved, setSaved] = useState<{ record: ApplicationRecord; opened: boolean } | null>(null);
@@ -178,9 +180,10 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
       arrangement,
       jobUrl,
       letter,
+      queueId,
     };
     saveDraft(saved);
-  }, [posting, maxBullets, maxProjects, fitOnePage, company, role, pay, tailored, gaps, ticked, baseSkills, bulletEdits, skillEdits, wordings, skillLabels, places, arrangement, jobUrl, letter]);
+  }, [posting, maxBullets, maxProjects, fitOnePage, company, role, pay, tailored, gaps, ticked, baseSkills, bulletEdits, skillEdits, wordings, skillLabels, places, arrangement, jobUrl, letter, queueId]);
   // Results from a run that was superseded (posting edited, Tailor clicked again) are dropped.
   const run = useRef(0);
   // The rebuild waiting for the user to stop moving things.
@@ -382,10 +385,11 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setBusy(null);
   };
 
-  /** Use the posting read from its link, and keep the link for the application. */
-  const takeFetched = (found: FetchedPosting) => {
+  /** Use the posting read from its link, and keep the link for the application; ``fromQueue`` is the queued job's id. */
+  const takeFetched = (found: FetchedPosting, fromQueue: string | null = null) => {
     fetched.current = found;
     onPostingChange(found.text);
+    setQueueId(fromQueue);
     setPostingOpen(true);
     setJobUrl(found.url);
     setCompany((field) => applyGuess(field, found.company));
@@ -401,6 +405,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setRole(EMPTY);
     setPay(EMPTY);
     setJobUrl("");
+    setQueueId(null);
     setError(null);
     setPostingOpen(true);
     setSaved({ record, opened });
@@ -417,13 +422,13 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
 
   return (
     <section className="tailor-page">
-      <PageHeader step="Step 2 · Tailor" title="Tailor to a job" />
+      <PageHeader step="Step 3 · Tailor" title="Tailor to a job" />
       <div className="tailor-layout">
         <div className="tailor-main">
           {saved && <SavedApplication record={saved.record} opened={saved.opened} onDismiss={() => setSaved(null)} />}
           <div className="card">
             {(postingOpen || !posting.trim()) && (
-              <PostingLink url={jobUrl} onUrlChange={setJobUrl} onFetched={takeFetched} disabled={busy !== null} />
+              <PostingLink url={jobUrl} onUrlChange={setJobUrl} onFetched={(found) => takeFetched(found)} disabled={busy !== null} />
             )}
             {postingOpen || !posting.trim() ? (
               <>
@@ -484,6 +489,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 guessed={guessed}
                 coverLetter={letter?.include ? letter.letter : null}
                 letterProblem={letterProblem(letter)}
+                queueId={queueId}
                 onCreated={startNext}
               />
               <CoverLetterCard

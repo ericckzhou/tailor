@@ -59,6 +59,7 @@ button {
 button.primary { width: 100%; margin-top: 8px; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 body.options button.primary { width: auto; }
 button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+button.wide { width: 100%; margin-top: 6px; }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
 .row { margin-top: 12px; }
 .error { color: var(--neg); font-size: 12.5px; }

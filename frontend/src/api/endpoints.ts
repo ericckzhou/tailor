@@ -31,6 +31,9 @@ import type {
   NewProject,
   ParagraphCheck,
   PdfPreview,
+  QueueInput,
+  QueueItem,
+  QueueSummary,
   Preferences,
   ProjectHeading,
   ProfileStatus,
@@ -243,6 +246,13 @@ export const api = {
   pairExtension: () => postJson<ExtensionStatus>("/api/extension/pair", {}),
   unpairExtension: () => postJson<ExtensionStatus>("/api/extension/unpair", {}),
   capture: (id: string) => getJson<CapturedPosting>(`/api/captures/${encodeURIComponent(id)}`),
+
+  queue: () => getJson<{ items: QueueSummary[] }>("/api/queue"),
+  queued: (id: string) => getJson<QueueItem>(`/api/queue/${encodeURIComponent(id)}`),
+  /** Queue a job; a link alone is read for its posting (422 with the reason when it can't be). */
+  addToQueue: (job: QueueInput) => postJson<QueueItem>("/api/queue", job),
+  updateQueued: (id: string, changes: QueueInput) => putJson<QueueItem>(`/api/queue/${encodeURIComponent(id)}`, changes),
+  removeQueued: (id: string) => postJson<{ removed: string }>(`/api/queue/${encodeURIComponent(id)}/remove`, {}),
 };
 
 export const links = {

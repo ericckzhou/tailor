@@ -35,6 +35,8 @@ from app.rewrite.provider import Rewriter, find_rewriter
 from app.rewrite.router import router as rewrite_router
 from app.tailor.fetch import PostingFetcher
 from app.tailor.router import router as tailor_router
+from app.to_apply.router import router as queue_router
+from app.to_apply.store import JobQueue
 
 __all__ = ["create_app", "main"]
 
@@ -77,6 +79,7 @@ def create_app(
     app.state.applications = ApplicationArchive(settings.home)
     app.state.preferences = PreferencesStore(settings.home)
     app.state.answers = AnswerStore(settings.home)
+    app.state.queue = JobQueue(settings.home)
     app.state.pairing = PairingStore(settings.home)
     app.state.captures = CaptureBox()
     app.state.compiler = find_compiler() if compiler is _DEFAULT else compiler
@@ -110,6 +113,7 @@ def create_app(
     app.include_router(letter_router)
     app.include_router(preferences_router)
     app.include_router(answers_router)
+    app.include_router(queue_router)
     app.include_router(extension_router)
     app.include_router(ext_router)
     if settings.ui_dir is not None and (settings.ui_dir / "index.html").is_file():

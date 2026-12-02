@@ -63,6 +63,12 @@ Your resume's experience, projects, skills and bullets. Each bullet can have sev
 - Under **Other wordings**, set a bullet's **Default wording** to use it whenever it fits, instead of the best match.
 - Upload a new `.tex` file any time to replace your profile.
 
+### To apply
+
+A list of jobs you mean to apply to. Paste a job's link and click **Add to queue**; the posting is read from it. If the link can't be read (LinkedIn and Indeed need a login), paste the posting instead. With the browser extension, **Add to To apply** queues the posting on the page you're on.
+
+When you're ready for a job, click **Tailor**: the Tailor tab opens with its posting. Saving the application moves the job to **Applied**, with a link to the application.
+
 ### Tailor
 
 Paste a posting and click **Tailor**. tailor fills in the company and role, picks the most relevant entries and wordings, and shows:

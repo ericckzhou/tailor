@@ -36,6 +36,8 @@ interface Props {
   letterProblem?: string | null;
   /** Called once saved; ``opened`` when the job link was opened in a new tab to apply there. */
   onCreated?: (record: ApplicationRecord, opened: boolean) => void;
+  /** The "To apply" queue job this is for; saving marks it applied. */
+  queueId?: string | null;
 }
 
 type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value"> & {
@@ -61,7 +63,7 @@ function Field({ label, area, value, onChange, optional, ...input }: FieldProps)
 /** Archive this tailored resume as an application and offer the PDF to send. */
 export function ExportForm(props: Props) {
   const { posting, options, fitOnePage, edits, company, role, onCompanyChange, onRoleChange, pay, onPayChange, jobUrl, onJobUrlChange } = props;
-  const { guessed, coverLetter, letterProblem, onCreated } = props;
+  const { guessed, coverLetter, letterProblem, onCreated, queueId } = props;
   const [date, setDate] = useState(today());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +92,7 @@ export function ExportForm(props: Props) {
         terms: edits?.terms,
         arrangement: edits?.arrangement,
         ...(coverLetter ? { cover_letter: coverLetter } : {}),
+        ...(queueId ? { queue_id: queueId } : {}),
       });
       if (tab) {
         tab.opener = null;

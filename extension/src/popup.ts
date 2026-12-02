@@ -164,6 +164,14 @@ async function main(): Promise<void> {
     }),
   );
 
+  const queue = $<HTMLButtonElement>("queue");
+  queue.addEventListener("click", () =>
+    busy(queue, "Adding…", async () => {
+      const what = await ask<string>({ type: "queue", tabId });
+      $("status").textContent = `Added ${what} to your To apply list.`;
+    }),
+  );
+
   const fill = $<HTMLButtonElement>("fill");
   fill.addEventListener("click", () =>
     busy(fill, "Filling…", async () => {

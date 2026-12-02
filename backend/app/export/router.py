@@ -33,6 +33,7 @@ from app.tailor.posting import MAX_POSTING_CHARS
 from app.tailor.arrangement import Arrangement
 from app.tailor.rewordings import AddedTerms, Rewordings, WordingChoices
 from app.tailor.skill_edits import SkillEdits
+from app.to_apply.store import QueueNotFound
 
 __all__ = ["router"]
 
@@ -53,6 +54,8 @@ class CreateApplicationBody(ApplicationRequest):
     arrangement: Arrangement = Arrangement()
     # Sent along with the resume; every paragraph must pass its fact-check.
     cover_letter: CoverLetter | None = None
+    # The queued job this application is for; it is marked applied once the application is saved.
+    queue_id: str | None = Field(default=None, max_length=60)
 
     @model_validator(mode="after")
     def _options_need_posting(self) -> "CreateApplicationBody":
@@ -194,6 +197,11 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
         )  # fmt: skip
     except CompileError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
+    if body.queue_id is not None:
+        try:
+            request.app.state.queue.mark_applied(body.queue_id, record.id)
+        except QueueNotFound:
+            pass  # removed from the queue meanwhile; the application stands on its own
     return record.model_dump()
 
 

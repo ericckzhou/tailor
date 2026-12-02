@@ -44,6 +44,7 @@ export type Request =
   | { type: "hello" }
   | { type: "context"; tabId: number }
   | { type: "capture"; tabId: number }
+  | { type: "queue"; tabId: number }
   | { type: "fill"; tabId: number; options: FillOptions }
   | { type: "match"; tabId: number; fields: TabReport["left"]; jobCountry: string }
   | { type: "draft"; tabId: number; fields: TabReport["left"]; job: DraftJob }

@@ -8,7 +8,7 @@ import { ExportForm } from "./ExportForm";
 const RECORD = { id: "2026-12-01_initech_dev", pages: 1, pdf_filename: "A-Resume.pdf", letter_filename: null } as ApplicationRecord;
 const LINK = "https://boards.greenhouse.io/initech/jobs/1";
 
-function form(jobUrl: string) {
+function form(jobUrl: string, queueId: string | null = null) {
   const noop = () => {};
   return (
     <ExportForm
@@ -23,6 +23,7 @@ function form(jobUrl: string) {
       onPayChange={noop}
       jobUrl={jobUrl}
       onJobUrlChange={noop}
+      queueId={queueId}
     />
   );
 }
@@ -61,5 +62,19 @@ describe("ExportForm Save and apply", () => {
     expect(await screen.findByText("role: too long")).toBeInTheDocument();
     expect(tab.close).toHaveBeenCalled();
     expect(tab.location.href).toBe("");
+  });
+
+  it("names the queued job it was opened from, and only then", async () => {
+    const calls = mockApi({ "POST /api/applications": { status: 201, body: RECORD } });
+    const { unmount } = render(form("", "q_abcdefgh12"));
+    await userEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await screen.findByText(/A-Resume.pdf/);
+    expect((calls[0]?.body as { queue_id?: string }).queue_id).toBe("q_abcdefgh12");
+    unmount();
+
+    render(form(""));
+    await userEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await screen.findByText(/A-Resume.pdf/);
+    expect(calls[1]?.body).not.toHaveProperty("queue_id");
   });
 });
