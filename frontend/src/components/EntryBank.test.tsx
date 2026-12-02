@@ -82,6 +82,28 @@ describe("EntryBank", () => {
     expect(add?.body).toEqual({ text: NEW_TEXT, profile_version: VERSION });
   });
 
+  it("says how to fix a wording that fails the fact-check", async () => {
+    mockApi({
+      "GET /api/profile/bullets": { body: bank },
+      "POST /api/profile/bullets/b.acme.1/variants/check": {
+        body: {
+          ok: false,
+          text: NEW_TEXT,
+          error: null,
+          violations: [{ kind: "tech", value: "Kubernetes", message: "mentions Kubernetes, which this bullet does not claim" }],
+        },
+      },
+    });
+    const user = userEvent.setup();
+    render(<EntryBank aiAvailable={false} />);
+    await user.click(await screen.findByRole("button", { name: "Edit Engineer" }));
+    await user.click(screen.getByRole("button", { name: "Other wordings" }));
+    await user.type(screen.getByLabelText("New wording for b.acme.1"), NEW_TEXT);
+    expect(await screen.findByText(/mentions Kubernetes/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add wording" })).toBeDisabled();
+    expect(screen.getByText(/Add wording stays off until then/)).toBeInTheDocument();
+  });
+
   it("sets and clears a bullet's default wording", async () => {
     const withDefault = (preferred: string | null): BulletResult => ({
       profile_version: NEXT_VERSION,

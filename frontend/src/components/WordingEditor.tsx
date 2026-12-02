@@ -73,6 +73,11 @@ export function WordingEditor({ bulletId, onAdd }: Props) {
         {check?.error && <span className="hint">{check.error}</span>}
       </div>
       {check && <Violations violations={check.violations} />}
+      {check?.ok === false && check.violations.length > 0 && (
+        <p className="hint">
+          Reword to drop what is flagged, or edit the bullet above so it says it. Add wording stays off until then.
+        </p>
+      )}
       <ErrorNotice error={error} />
       {refused.length > 0 && <Violations violations={refused} />}
     </div>
