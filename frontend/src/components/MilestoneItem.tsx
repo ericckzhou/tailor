@@ -52,7 +52,7 @@ export function MilestoneItem({ event, application, today, onSaved, onRemoved }:
           <button type="button" className="small" onClick={() => setEditing(true)}>
             Edit
           </button>
-          <ConfirmDelete label="Delete" question="Delete this milestone?" onConfirm={() => onRemoved(event.id)} />
+          <ConfirmDelete label="Delete" question="Delete this date?" onConfirm={() => onRemoved(event.id)} />
         </>
       }
     >

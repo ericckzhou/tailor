@@ -79,7 +79,7 @@ describe("CalendarPage", () => {
     ]);
     render(<CalendarPage />);
     expect(await within(grid()).findByText("Deadline Co")).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByLabelText("Filter by milestone type"), "offer_deadline");
+    await userEvent.selectOptions(screen.getByLabelText("Filter by type"), "offer_deadline");
     expect(within(grid()).queryByText("Interview Co")).not.toBeInTheDocument();
     expect(within(grid()).getByText("Deadline Co")).toBeInTheDocument();
   });
@@ -90,7 +90,7 @@ describe("CalendarPage", () => {
     const next = shiftMonth(thisMonth, 1);
     await userEvent.click(screen.getByRole("button", { name: "Next month" }));
     expect(screen.getByRole("heading", { name: monthLabel(next) })).toBeInTheDocument();
-    expect(await screen.findByText(`No milestones in ${monthLabel(next)}.`)).toBeInTheDocument();
+    expect(await screen.findByText(`No key dates in ${monthLabel(next)}.`)).toBeInTheDocument();
     expect(asked.some((range) => range.includes(firstOfMonth(next)))).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Today" }));
     expect(screen.getByRole("heading", { name: monthLabel(thisMonth) })).toBeInTheDocument();
@@ -102,19 +102,19 @@ describe("CalendarPage", () => {
     const earlier = shiftMonth(thisMonth, -4);
     serve([event(`${later}-15`, { company: "Later Co" }), event(`${earlier}-02`, { company: "Earlier Co" })]);
     render(<CalendarPage />);
-    await userEvent.click(await screen.findByRole("button", { name: `Later milestones: ${monthLabel(later)}` }));
+    await userEvent.click(await screen.findByRole("button", { name: `Later dates: ${monthLabel(later)}` }));
     expect(screen.getByRole("heading", { name: monthLabel(later) })).toBeInTheDocument();
     expect(await screen.findByText("Later Co")).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: `Earlier milestones: ${monthLabel(earlier)}` }));
+    await userEvent.click(await screen.findByRole("button", { name: `Earlier dates: ${monthLabel(earlier)}` }));
     expect(await screen.findByText("Earlier Co")).toBeInTheDocument();
   });
 
   it("disables the jumps when nothing is within a year", async () => {
     serve([]);
     render(<CalendarPage />);
-    expect(await screen.findByText(`No milestones in ${monthLabel(thisMonth)}.`)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "No earlier milestones" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "No later milestones" })).toBeDisabled();
+    expect(await screen.findByText(`No key dates in ${monthLabel(thisMonth)}.`)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "No earlier dates" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "No later dates" })).toBeDisabled();
   });
 
   it("lists the next 14 days with a Google Calendar link each", async () => {
@@ -143,6 +143,6 @@ describe("CalendarPage", () => {
   it("shows an error when milestones cannot be loaded", async () => {
     serve([], true);
     render(<CalendarPage />);
-    expect(await screen.findByText(/Could not load milestones: .*database is locked/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load key dates: .*database is locked/)).toBeInTheDocument();
   });
 });

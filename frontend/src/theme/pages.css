@@ -308,3 +308,22 @@ tr.is-linked > td { animation: linked-row 2.4s var(--ease-out); }
   color: var(--faint); font-size: 14px; line-height: 18px; vertical-align: baseline;
 }
 .status-hint-dismiss:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+
+/* The Next cell opens the row's key dates: the chip itself is the button. */
+.next-toggle {
+  min-height: 0; height: auto; display: inline-flex; align-items: center; gap: 6px;
+  font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; white-space: nowrap; box-shadow: none;
+}
+.next-toggle.tag { padding: 2px 8px; }
+.next-toggle::after {
+  content: ""; width: 5px; height: 5px; margin-top: -3px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg);
+  opacity: 0.7; transition: transform var(--dur-fast) var(--ease-out);
+}
+.next-toggle[aria-expanded="true"]::after { margin-top: 3px; transform: rotate(-135deg); }
+.next-toggle.tag:hover { filter: brightness(0.96); }
+.next-empty {
+  padding: 2px 8px; border: 1px dashed var(--line-strong); border-radius: 999px; background: none; color: var(--faint);
+}
+.next-empty:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .next-toggle::after { transition: none; } }

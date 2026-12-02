@@ -33,7 +33,7 @@ import {
 import { MilestoneSummary } from "../components/MilestoneSummary";
 
 const KIND_FILTERS: readonly KindFilter[] = ["all", ...EVENT_KINDS];
-const KIND_FILTER_LABELS: Record<KindFilter, string> = { all: "All milestones", ...EVENT_KIND_LABELS };
+const KIND_FILTER_LABELS: Record<KindFilter, string> = { all: "All types", ...EVENT_KIND_LABELS };
 const STATUS_SCOPES: readonly StatusScope[] = ["open", "all", ...APPLICATION_STATUSES];
 const STATUS_SCOPE_LABELS: Record<StatusScope, string> = {
   open: "Open applications",
@@ -164,8 +164,8 @@ function MonthNav({ month, thisMonth, earlier, later, onMonth }: MonthNavProps) 
           type="button"
           className="small"
           disabled={!earlier}
-          title={earlier ? `Jump to ${monthLabel(earlier)}` : "No earlier milestones within a year"}
-          aria-label={earlier ? `Earlier milestones: ${monthLabel(earlier)}` : "No earlier milestones"}
+          title={earlier ? `Jump to ${monthLabel(earlier)}` : "No earlier dates within a year"}
+          aria-label={earlier ? `Earlier dates: ${monthLabel(earlier)}` : "No earlier dates"}
           onClick={() => earlier && onMonth(earlier)}
         >
           «
@@ -183,8 +183,8 @@ function MonthNav({ month, thisMonth, earlier, later, onMonth }: MonthNavProps) 
           type="button"
           className="small"
           disabled={!later}
-          title={later ? `Jump to ${monthLabel(later)}` : "No later milestones within a year"}
-          aria-label={later ? `Later milestones: ${monthLabel(later)}` : "No later milestones"}
+          title={later ? `Jump to ${monthLabel(later)}` : "No later dates within a year"}
+          aria-label={later ? `Later dates: ${monthLabel(later)}` : "No later dates"}
           onClick={() => later && onMonth(later)}
         >
           »
@@ -264,10 +264,10 @@ export function CalendarPage() {
   return (
     <section>
       <PageHeader step="Step 3 · Track" title="Calendar" />
-      {upcoming.error && <ErrorNotice error={`Could not load upcoming milestones: ${upcoming.error}`} />}
-      {monthEvents.error && <ErrorNotice error={`Could not load milestones: ${monthEvents.error}`} />}
+      {upcoming.error && <ErrorNotice error={`Could not load upcoming dates: ${upcoming.error}`} />}
+      {monthEvents.error && <ErrorNotice error={`Could not load key dates: ${monthEvents.error}`} />}
       <div className="filters">
-        <FilterSelect label="Filter by milestone type" value={kind} options={KIND_FILTERS} labels={KIND_FILTER_LABELS} onChange={setKind} />
+        <FilterSelect label="Filter by type" value={kind} options={KIND_FILTERS} labels={KIND_FILTER_LABELS} onChange={setKind} />
         <FilterSelect
           label="Filter by application status"
           value={scope}
@@ -280,7 +280,7 @@ export function CalendarPage() {
       <div className="card cal-card">
         <MonthNav month={month} thisMonth={thisMonth} earlier={earlier} later={later} onMonth={setMonth} />
         <MonthGrid month={month} today={today} byDay={byDay} loading={loading} />
-        {!loading && inMonth === 0 && <p className="cal-empty muted">No milestones in {monthLabel(month)}.</p>}
+        {!loading && inMonth === 0 && <p className="cal-empty muted">No key dates in {monthLabel(month)}.</p>}
       </div>
     </section>
   );

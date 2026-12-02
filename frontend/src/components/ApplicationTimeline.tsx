@@ -45,13 +45,13 @@ export function ApplicationTimeline({ application, today, onApplicationChange, o
     <section className="timeline" aria-labelledby={headingId}>
       <div className="timeline-head">
         <h4 id={headingId} className="timeline-label">
-          Milestones{list.length > 0 && <span className="timeline-count">{list.length}</span>}
+          Key dates{list.length > 0 && <span className="timeline-count">{list.length}</span>}
         </h4>
         <div className="timeline-tools">
           {!editingLink && <TrackingLinkView url={application.tracking_url} onEdit={() => setEditingLink(true)} />}
           {events.data && !adding && (
             <button type="button" className="small" onClick={() => setAdding(true)}>
-              <span aria-hidden="true">+ </span>Add milestone
+              <span aria-hidden="true">+ </span>Add date
             </button>
           )}
         </div>
@@ -66,7 +66,7 @@ export function ApplicationTimeline({ application, today, onApplicationChange, o
           <MilestoneForm
             defaultDate={today}
             busy={add.busy}
-            submitLabel="Add milestone"
+            submitLabel="Add date"
             onCancel={() => setAdding(false)}
             onSubmit={(input) => void create(input)}
           />
@@ -74,7 +74,7 @@ export function ApplicationTimeline({ application, today, onApplicationChange, o
         </div>
       )}
       {events.data && list.length === 0 && !adding && (
-        <p className="timeline-empty">No milestones yet. Add an online assessment, interview or offer deadline.</p>
+        <p className="timeline-empty">No dates yet. Add an online assessment, interview or offer deadline.</p>
       )}
       {list.length > 0 && (
         <ul className="milestones">

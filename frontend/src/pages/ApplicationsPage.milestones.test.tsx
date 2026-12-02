@@ -86,7 +86,7 @@ describe("ApplicationsPage milestones", () => {
     window.history.replaceState(null, "", applicationLink(ID));
     try {
       render(<ApplicationsPage />);
-      expect(await screen.findByRole("button", { name: "Milestones for Dev at Acme" })).toHaveAttribute(
+      expect(await screen.findByRole("button", { name: "Key dates for Dev at Acme" })).toHaveAttribute(
         "aria-expanded",
         "true",
       );
@@ -133,13 +133,13 @@ describe("ApplicationsPage milestones", () => {
   it("opens the add form from the panel header, leaving one Add milestone button", async () => {
     mock({}, { [`GET ${BASE}/events`]: { body: { events: [] } } });
     render(<ApplicationsPage />);
-    await userEvent.click(await screen.findByRole("button", { name: "Milestones for Dev at Acme" }));
-    const panel = await screen.findByRole("region", { name: "Milestones" });
-    expect(within(panel).getByText(/No milestones yet/)).toBeInTheDocument();
-    await userEvent.click(within(panel).getByRole("button", { name: "Add milestone" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Key dates for Dev at Acme" }));
+    const panel = await screen.findByRole("region", { name: "Key dates" });
+    expect(within(panel).getByText(/No dates yet/)).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Add date" }));
     expect(within(panel).getByLabelText("Type")).toBeInTheDocument();
-    expect(within(panel).queryByText(/No milestones yet/)).not.toBeInTheDocument();
-    expect(within(panel).getAllByRole("button", { name: "Add milestone" })).toHaveLength(1); // the form's submit
+    expect(within(panel).queryByText(/No dates yet/)).not.toBeInTheDocument();
+    expect(within(panel).getAllByRole("button", { name: "Add date" })).toHaveLength(1); // the form's submit
   });
 
   it("links to the tracking page from the row", async () => {
@@ -154,7 +154,7 @@ describe("ApplicationsPage milestones", () => {
   it("says when milestones could not be loaded and still lists applications", async () => {
     mockApi({ "GET /api/applications": { body: { applications: [record] } } });
     render(<ApplicationsPage />);
-    expect(await screen.findByText(/Could not load milestones/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load key dates/)).toBeInTheDocument();
     expect(screen.getByText("Acme")).toBeInTheDocument();
   });
 
@@ -172,16 +172,16 @@ describe("ApplicationsPage milestones", () => {
     });
     const user = userEvent.setup();
     render(<ApplicationsPage />);
-    const toggle = await screen.findByRole("button", { name: "Milestones for Dev at Acme" });
+    const toggle = await screen.findByRole("button", { name: "Key dates for Dev at Acme" });
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await user.click(await screen.findByRole("button", { name: "Add milestone" }));
+    await user.click(await screen.findByRole("button", { name: "Add date" }));
     await user.selectOptions(screen.getByLabelText("Type"), "offer_deadline");
     const date = screen.getByLabelText("Date");
     await user.clear(date);
     await user.type(date, added.date);
     await user.type(screen.getByLabelText(/^Title/), "Decide");
-    await user.click(screen.getByRole("button", { name: "Add milestone" }));
+    await user.click(screen.getByRole("button", { name: "Add date" }));
 
     expect(await screen.findByText("Decide")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({
@@ -208,7 +208,7 @@ describe("ApplicationsPage milestones", () => {
     );
     const user = userEvent.setup();
     render(<ApplicationsPage />);
-    await user.click(await screen.findByRole("button", { name: "Milestones for Dev at Acme" }));
+    await user.click(await screen.findByRole("button", { name: "Key dates for Dev at Acme" }));
     await screen.findByText("Phone screen");
 
     await user.click(screen.getByRole("button", { name: "Edit" }));
@@ -222,7 +222,7 @@ describe("ApplicationsPage milestones", () => {
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByText("Technical screen")).not.toBeInTheDocument());
-    expect(screen.getByText(/No milestones yet/)).toBeInTheDocument();
+    expect(screen.getByText(/No dates yet/)).toBeInTheDocument();
   });
 
   it("saves a tracking link, refusing anything but http(s)", async () => {
@@ -235,7 +235,7 @@ describe("ApplicationsPage milestones", () => {
     );
     const user = userEvent.setup();
     render(<ApplicationsPage />);
-    await user.click(await screen.findByRole("button", { name: "Milestones for Dev at Acme" }));
+    await user.click(await screen.findByRole("button", { name: "Key dates for Dev at Acme" }));
     await user.click(await screen.findByRole("button", { name: "Add tracking link" }));
     const input = screen.getByLabelText("Tracking link");
     await user.type(input, "javascript:alert(1)");

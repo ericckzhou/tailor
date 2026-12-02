@@ -66,17 +66,21 @@ function StatusPicker({ application, saving, onChange }: StatusPickerProps) {
   );
 }
 
-interface MilestoneChipsProps {
+interface NextDateProps {
   application: ApplicationRecord;
   events: readonly CalendarEvent[];
   today: string;
+  expanded: boolean;
+  onToggle: () => void;
 }
 
-/** The next milestone, and a separate warning when an open offer's deadline has passed. */
-function MilestoneChips({ application, events, today }: MilestoneChipsProps) {
+/**
+ * The application's next key date, as the button that opens its key dates; a faint "+ Add" when it has none.
+ * A passed offer deadline on an open offer shows as a separate warning beside it.
+ */
+function NextDate({ application, events, today, expanded, onToggle }: NextDateProps) {
   const next = nextMilestone(events, application.id, today);
   const overdue = overdueDeadline(events, application.id, application.status, today);
-  if (!next && !overdue) return null;
   return (
     <span className="milestone-chips">
       {overdue && (
@@ -84,11 +88,17 @@ function MilestoneChips({ application, events, today }: MilestoneChipsProps) {
           Deadline passed {describeWhen({ date: overdue.date, time: null }, today)}
         </span>
       )}
-      {next && (
-        <span className={kindTagClass(next.kind)}>
-          {EVENT_KIND_LABELS[next.kind]} · {describeWhen(next, today)}
-        </span>
-      )}
+      <button
+        type="button"
+        className={next ? `next-toggle ${kindTagClass(next.kind)}` : "next-toggle next-empty"}
+        aria-expanded={expanded}
+        aria-controls={expanded ? `timeline-${application.id}` : undefined}
+        aria-label={`Key dates for ${application.role} at ${application.company}`}
+        title={expanded ? "Hide key dates" : "Show key dates"}
+        onClick={onToggle}
+      >
+        {next ? `${EVENT_KIND_LABELS[next.kind]} · ${describeWhen(next, today)}` : "+ Add"}
+      </button>
     </span>
   );
 }
@@ -310,7 +320,7 @@ export function ApplicationsPage() {
       </PageHeader>
       <ErrorNotice error={list.error} />
       <ErrorNotice error={saveError} />
-      {milestones.error && <ErrorNotice error={`Could not load milestones: ${milestones.error}`} />}
+      {milestones.error && <ErrorNotice error={`Could not load key dates: ${milestones.error}`} />}
       {deleted && (
         <UndoNotice
           deleted={deleted}
@@ -423,7 +433,13 @@ export function ApplicationsPage() {
                       )}
                     </td>
                     <td>
-                      <MilestoneChips application={a} events={events} today={today} />
+                      <NextDate
+                        application={a}
+                        events={events}
+                        today={today}
+                        expanded={expanded === a.id}
+                        onToggle={() => setExpanded(expanded === a.id ? null : a.id)}
+                      />
                     </td>
                     <td>
                       <Score coverage={a.coverage} />
@@ -448,16 +464,6 @@ export function ApplicationsPage() {
                     </td>
                     <td className="actions">
                       <span className="row row-actions">
-                        <button
-                          type="button"
-                          className="small"
-                          aria-expanded={expanded === a.id}
-                          aria-controls={expanded === a.id ? `timeline-${a.id}` : undefined}
-                          aria-label={`Milestones for ${a.role} at ${a.company}`}
-                          onClick={() => setExpanded(expanded === a.id ? null : a.id)}
-                        >
-                          {expanded === a.id ? "Hide" : "Milestones"}
-                        </button>
                         <DeleteControl application={a} busy={saving === a.id} onDelete={() => void remove(a.id)} />
                       </span>
                     </td>
