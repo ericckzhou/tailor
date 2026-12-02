@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { checkBase } from "../src/api";
 import { collectFields, FIELD_ATTR } from "../src/page/fields";
-import { fileFrom, fillForm, fillMatched, type FillData } from "../src/page/fill";
+import { fileFrom, fillForm, fillMatched, fillText, type FillData } from "../src/page/fill";
 
 const DATA: FillData = {
   answers: {
@@ -136,6 +136,33 @@ describe("fillForm", () => {
     const more = fillMatched({ [left!.id]: "work_authorization" }, DATA);
     expect((document.querySelector("#x") as HTMLInputElement).value).toBe("Yes");
     expect(more.filled).toEqual([{ label: "Employment eligibility status", key: "work_authorization" }]);
+  });
+
+  it("puts a reviewed answer into an empty box or one it filled, never over the user's text", () => {
+    form(`<label for="a">Why do you want to work here?</label><textarea id="a" maxlength="500"></textarea>
+      <label for="b">Tell us about a project you're proud of</label><textarea id="b">My own words</textarea>`);
+    const report = fillForm(document.body, "example.com", { ...DATA, custom: [] });
+    const [first] = report.left;
+    expect(first).toMatchObject({ label: "Why do you want to work here?", maxLength: 500 });
+    const a = document.querySelector("#a") as HTMLTextAreaElement;
+    expect(fillText(first!.id, "Billing.")).toBe("filled");
+    expect(a.value).toBe("Billing.");
+    expect(fillText(first!.id, "Billing, edited.")).toBe("filled");
+    expect(a.value).toBe("Billing, edited.");
+    const b = document.querySelector("#b") as HTMLTextAreaElement;
+    expect(fillText(b.getAttribute(FIELD_ATTR)!, "Draft")).toBe("not_empty");
+    expect(b.value).toBe("My own words");
+    expect(fillText("nope", "x")).toBe("missing");
+  });
+
+  it("leaves a box alone once the user has edited what Tailor put in", () => {
+    form(`<label for="a">Why do you want to work here?</label><textarea id="a"></textarea>`);
+    const [first] = fillForm(document.body, "example.com", { ...DATA, custom: [] }).left;
+    const a = document.querySelector("#a") as HTMLTextAreaElement;
+    expect(fillText(first!.id, "Billing.")).toBe("filled");
+    a.value = "Billing, in my words.";
+    expect(fillText(first!.id, "Draft again")).toBe("not_empty");
+    expect(a.value).toBe("Billing, in my words.");
   });
 });
 

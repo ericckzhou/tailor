@@ -118,3 +118,17 @@ def test_works_without_a_profile(home) -> None:
     app = create_app(Settings(home=home, port=PORT), compiler=None, rewriter=None)
     client = TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
     assert client.get("/api/answers").json()["from_resume"] == {}
+
+
+def test_keep_custom_replaces_the_same_question_and_stops_when_full() -> None:
+    from app.answers.model import MAX_CUSTOM, BankFull, keep_custom
+
+    bank = AnswerBank(custom=(CustomAnswer(question="Why us?", answer="Old."),))
+    replaced, was = keep_custom(bank, CustomAnswer(question="WHY  us", answer="New."))
+    assert was and replaced.custom == (CustomAnswer(question="WHY  us", answer="New."),)
+    added, was = keep_custom(bank, CustomAnswer(question="Why now?", answer="Timing."))
+    assert not was and len(added.custom) == 2
+    full = AnswerBank(custom=tuple(CustomAnswer(question=f"Q{i}?", answer="A") for i in range(MAX_CUSTOM)))
+    with pytest.raises(BankFull):
+        keep_custom(full, CustomAnswer(question="One more?", answer="A"))
+    assert keep_custom(full, CustomAnswer(question="q0", answer="B"))[1] is True

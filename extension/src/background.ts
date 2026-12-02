@@ -1,5 +1,6 @@
 /** The background worker: the only part that talks to Tailor, and the only part that touches pages. */
 import { ApiError, getBase64, getJson, loadSettings, postJson, type Settings } from "./api";
+import { checkDraft, clearDrafts, draft, fillDraft, keepDraft, loadDrafts, pageKey } from "./drafting";
 import type { Application, FillOptions, PageContext, Reply, Request, TabReport } from "./messages";
 import type { Answers } from "./page/answers";
 import type { FillData, FillReport, FilePayload } from "./page/fill";
@@ -105,6 +106,24 @@ async function match(settings: Settings, tabId: number, fields: TabReport["left"
   return { ...report, left: [...report.left, ...asked.filter((f) => !(f.id in matches))] };
 }
 
+/** Put a reviewed answer into one field, in the frame it is in. */
+async function putText(tabId: number, frameId: number, fieldId: string, text: string): Promise<string | undefined> {
+  const [result] = await chrome.scripting.executeScript({
+    target: { tabId, frameIds: [frameId] },
+    func: (id: string, value: string) => globalThis.__tailor?.fillText(id, value),
+    args: [fieldId, text],
+  });
+  return result?.result as string | undefined;
+}
+
+/** This tab's drafts, unless the tab has moved to another page since. */
+async function draftsFor(tabId: number) {
+  const state = await loadDrafts(tabId);
+  if (!state) return null;
+  const tab = await chrome.tabs.get(tabId);
+  return state.url === pageKey(tab.url) ? state : null;
+}
+
 async function handle(request: Request): Promise<unknown> {
   const settings = await loadSettings();
   switch (request.type) {
@@ -118,6 +137,20 @@ async function handle(request: Request): Promise<unknown> {
       return fill(settings, request.tabId, request.options);
     case "match":
       return match(settings, request.tabId, request.fields);
+    case "draft":
+      return draft(settings, request.tabId, request.fields, request.job, () => capture(request.tabId));
+    case "drafts":
+      return draftsFor(request.tabId);
+    case "checkDraft":
+      return checkDraft(settings, request.tabId, request.id, request.text);
+    case "fillDraft":
+      return fillDraft(request.tabId, request.id, request.text, (frameId, id, text) =>
+        putText(request.tabId, frameId, id, text),
+      );
+    case "keepDraft":
+      return keepDraft(settings, request.tabId, request.id, request.text);
+    case "clearDrafts":
+      return clearDrafts(request.tabId);
   }
 }
 
@@ -137,3 +170,5 @@ chrome.runtime.onMessage.addListener((request: Request, sender, respond: (reply:
   );
   return true; // answering asynchronously
 });
+
+chrome.tabs.onRemoved.addListener((tabId) => void clearDrafts(tabId));

@@ -1,47 +1,21 @@
 /** The popup: send the posting to Tailor, or fill the form on this page. */
-import type { Application, FillOptions, PageContext, Reply, Request, TabReport } from "./messages";
-
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-
-async function ask<T>(request: Request): Promise<T> {
-  const reply = (await chrome.runtime.sendMessage(request)) as Reply<T> | undefined;
-  if (!reply) throw new Error("The extension's background worker didn't answer; try again.");
-  if (!reply.ok) throw new Error(reply.error);
-  return reply.value;
-}
-
-function showError(error: unknown): void {
-  const box = $("error");
-  box.textContent = error instanceof Error ? error.message : String(error);
-  box.hidden = false;
-}
-
-function clearError(): void {
-  $("error").hidden = true;
-}
-
-/** Run ``work`` with ``button`` showing ``busy`` and every button disabled. */
-async function busy(button: HTMLButtonElement, label: string, work: () => Promise<void>): Promise<void> {
-  const idle = button.textContent;
-  const buttons = Array.from(document.querySelectorAll("button"));
-  buttons.forEach((b) => (b.disabled = true));
-  button.textContent = label;
-  clearError();
-  try {
-    await work();
-  } catch (error) {
-    showError(error);
-  } finally {
-    button.textContent = idle;
-    buttons.forEach((b) => (b.disabled = false));
-  }
-}
+import { draftOffer, restoreDrafts } from "./draftsView";
+import type { Application, DraftJob, FillOptions, PageContext, TabReport } from "./messages";
+import { $, ask, busy, showError } from "./popupKit";
 
 function describe(app: Application): string {
   return `${app.company} · ${app.role} (${app.date})`;
 }
 
+let page: PageContext = { title: "", company: "", matches: [], recent: [] };
+
+/** The job the form is for: the picked application, else the title and company read off the page. */
+function currentJob(): DraftJob {
+  return { applicationId: $<HTMLSelectElement>("application").value || null, company: page.company, role: page.title };
+}
+
 function fillApplications(context: PageContext): void {
+  page = context;
   const select = $<HTMLSelectElement>("application");
   select.replaceChildren();
   const add = (parent: HTMLElement, value: string, text: string) => {
@@ -120,6 +94,7 @@ function showReport(tabId: number, report: TabReport, aiTried = false): void {
     );
     box.append(button, note);
   }
+  box.append(...draftOffer(tabId, left, currentJob));
   box.hidden = false;
 }
 
@@ -138,6 +113,7 @@ async function main(): Promise<void> {
   $("tools").hidden = false;
 
   ask<PageContext>({ type: "context", tabId }).then(fillApplications, showError);
+  restoreDrafts(tabId).catch(showError);
 
   const capture = $<HTMLButtonElement>("capture");
   capture.addEventListener("click", () =>

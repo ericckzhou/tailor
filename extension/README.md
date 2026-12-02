@@ -13,6 +13,15 @@ A Chrome/Edge extension (Manifest V3) that works alongside Tailor on your machin
 - **Ask AI about N fields**: for questions its own rules didn't recognise, Tailor's AI says which
   saved answer each one asks for. The AI sees the questions and the *names* of your saved answers,
   never the answers themselves.
+- **Draft answers to N questions**: for the written questions still left ("Why do you want to work
+  here?", "Tell us about a project"), Tailor's AI drafts an answer from your resume and the job's
+  posting. Each draft is fact-checked like a cover letter: numbers, technologies and how much you
+  owned must match the experience it cites, and a draft that doesn't is flagged. Questions only you
+  can answer (start date, salary, a yes/no) come back empty, with the reason. Edit a draft and it is
+  checked again; **Put in form** fills that one field (never over text you typed), and **Save to my
+  answers** keeps it on the Profile tab so the next form with that question fills without the AI.
+  Drafting takes a while, so you can close the popup: the drafts are there when you open it again on
+  the same page.
 
 It runs only when you click it (`activeTab`), and it only ever talks to Tailor on `127.0.0.1` or
 `localhost`.

@@ -274,3 +274,85 @@ def test_match_fields_needs_ai(home) -> None:
 def test_match_fields_limits_the_request(client: TestClient) -> None:
     many = {"fields": [{"id": f"f{i}", "label": "x"} for i in range(61)]}
     assert client.post("/api/ext/match-fields", json=many, headers=pair(client)).status_code == 422
+
+
+# -- screening questions -----------------------------------------------------------------
+
+ACME = "b.acme-analytics.1"
+
+
+def _drafted(rewriter: FakeRewriter, *answers: dict) -> None:
+    rewriter.answer = {"answers": list(answers)}
+
+
+def test_draft_answers_uses_the_saved_posting(client: TestClient, rewriter: FakeRewriter) -> None:
+    made = client.post(
+        "/api/applications",
+        json={"company": "Initech", "role": "Backend Developer", "date": "2026-12-01", "posting": "We need billing APIs."},
+        headers=UI,
+    ).json()
+    _drafted(
+        rewriter,
+        {"id": "f1", "text": "At Acme Analytics I cut report generation time by 35%.", "evidence": [ACME]},
+        {"id": "f2", "text": "", "evidence": [], "reason": "Your start date."},
+    )
+    body = {
+        "application_id": made["id"],
+        "posting": "page text, not used when the application has one",
+        "questions": [{"id": "f1", "question": "A performance win?"}, {"id": "f2", "question": "Start date?", "kind": "text"}],
+    }
+    response = client.post("/api/ext/draft-answers", json=body, headers=pair(client))
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["used_posting"] is True
+    first, second = result["drafts"]
+    assert first["check"]["ok"] and first["evidence"] == [ACME]
+    assert second == {"id": "f2", "text": "", "evidence": [], "reason": "Your start date.", "check": {"ok": True, "violations": [], "unknown_evidence": []}}
+    _, prompt, _ = rewriter.calls[-1]
+    assert "We need billing APIs." in prompt and "page text" not in prompt
+    assert '"company": "Initech"' in prompt
+
+
+def test_draft_answers_falls_back_to_the_page(client: TestClient, rewriter: FakeRewriter) -> None:
+    _drafted(rewriter, {"id": "f1", "text": "I enjoy backend work.", "evidence": []})
+    body = {"company": "Hooli", "role": "SRE", "posting": "Posting from the page.", "questions": [{"id": "f1", "question": "Why?"}]}
+    result = client.post("/api/ext/draft-answers", json=body, headers=pair(client)).json()
+    assert result["used_posting"] is True
+    _, prompt, _ = rewriter.calls[-1]
+    assert "Posting from the page." in prompt and "Hooli" in prompt
+
+
+def test_draft_answers_refuses_unknown_applications_and_needs_the_token(client: TestClient) -> None:
+    body = {"application_id": "2026-01-01_nope_nope", "questions": [{"id": "f1", "question": "Why?"}]}
+    assert client.post("/api/ext/draft-answers", json=body, headers=pair(client)).status_code == 404
+    assert client.post("/api/ext/draft-answers", json=body, headers=UI).status_code in (401, 403)
+
+
+def test_draft_answers_reports_a_bad_ai_answer(client: TestClient, rewriter: FakeRewriter) -> None:
+    rewriter.answer = {"nope": 1}
+    body = {"questions": [{"id": "f1", "question": "Why?"}]}
+    assert client.post("/api/ext/draft-answers", json=body, headers=pair(client)).status_code == 502
+
+
+def test_draft_answers_limits_the_request(client: TestClient) -> None:
+    many = {"questions": [{"id": f"f{i}", "question": "Why?"} for i in range(13)]}
+    assert client.post("/api/ext/draft-answers", json=many, headers=pair(client)).status_code == 422
+
+
+def test_check_answer_rechecks_an_edit(client: TestClient) -> None:
+    headers = pair(client)
+    ok = client.post("/api/ext/check-answer", json={"text": "I cut report generation time by 35%.", "evidence": [ACME]}, headers=headers)
+    assert ok.json()["check"]["ok"] is True
+    bad = client.post("/api/ext/check-answer", json={"text": "I cut report generation time by 90%.", "evidence": [ACME]}, headers=headers)
+    assert [v["value"] for v in bad.json()["check"]["violations"]] == ["90%"]
+
+
+def test_kept_answers_go_into_the_bank(client: TestClient, home) -> None:
+    headers = pair(client)
+    first = client.post("/api/ext/answers/custom", json={"question": "Why Initech?", "answer": "Billing."}, headers=headers)
+    assert first.json() == {"replaced": False, "count": 1}
+    again = client.post("/api/ext/answers/custom", json={"question": "why initech", "answer": "APIs."}, headers=headers)
+    assert again.json() == {"replaced": True, "count": 1}
+    assert AnswerStore(home).load().custom == (CustomAnswer(question="why initech", answer="APIs."),)
+    empty = client.post("/api/ext/answers/custom", json={"question": "Why?", "answer": "  "}, headers=headers)
+    assert empty.status_code == 422

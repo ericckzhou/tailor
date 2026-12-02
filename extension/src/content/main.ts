@@ -2,13 +2,14 @@
  * Injected into a tab only when the user clicks the extension. It defines functions and does
  * nothing on its own; the background worker calls them.
  */
-import { fillForm, fillMatched, type FillData } from "../page/fill";
+import { fillForm, fillMatched, fillText, type FillData } from "../page/fill";
 import { readPosting } from "../page/posting";
 
 interface TailorPage {
   capture: () => ReturnType<typeof readPosting>;
   fill: (data: FillData) => ReturnType<typeof fillForm>;
   fillMatched: (matches: Record<string, string>, data: FillData) => ReturnType<typeof fillMatched>;
+  fillText: (id: string, text: string) => ReturnType<typeof fillText>;
 }
 
 declare global {
@@ -23,5 +24,6 @@ if (!globalThis.__tailor) {
     capture: () => readPosting(document, location.href, String(window.getSelection() ?? "")),
     fill: (data) => fillForm(document, location.hostname, data, { prefix }),
     fillMatched: (matches, data) => fillMatched(matches, data),
+    fillText: (id, text) => fillText(id, text),
   };
 }

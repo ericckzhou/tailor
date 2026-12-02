@@ -36,6 +36,19 @@ export type Request =
   | { type: "context"; tabId: number }
   | { type: "capture"; tabId: number }
   | { type: "fill"; tabId: number; options: FillOptions }
-  | { type: "match"; tabId: number; fields: TabReport["left"] };
+  | { type: "match"; tabId: number; fields: TabReport["left"] }
+  | { type: "draft"; tabId: number; fields: TabReport["left"]; job: DraftJob }
+  | { type: "drafts"; tabId: number }
+  | { type: "checkDraft"; tabId: number; id: string; text: string }
+  | { type: "fillDraft"; tabId: number; id: string; text: string }
+  | { type: "keepDraft"; tabId: number; id: string; text: string }
+  | { type: "clearDrafts"; tabId: number };
+
+/** The job the form is for: the picked application, else what the page shows. */
+export interface DraftJob {
+  applicationId: string | null;
+  company: string;
+  role: string;
+}
 
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string };

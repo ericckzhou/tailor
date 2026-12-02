@@ -16,6 +16,8 @@ export interface FormField {
   /** Attributes the classifier also reads: name, id and autocomplete. */
   hints: string;
   autocomplete: string;
+  /** A text box's ``maxlength``; null when it has none. */
+  maxLength: number | null;
 }
 
 export const FIELD_ATTR = "data-tailor-field";
@@ -119,6 +121,10 @@ export function cleanLabel(label: string): string {
   return oneLine(label.replace(/\(required\)|\*+/gi, " "), MAX_LABEL);
 }
 
+function maxLengthOf(el: HTMLInputElement | HTMLTextAreaElement): number | null {
+  return el.maxLength > 0 ? el.maxLength : null;
+}
+
 function optionLabel(radio: HTMLInputElement): string {
   return labelOf(radio) || radio.value;
 }
@@ -170,6 +176,7 @@ export function collectFields(root: Document | HTMLElement, prefix = "f"): FormF
       elements: kind === "radio" ? (radios.get((el as HTMLInputElement).name || "") ?? [el]) : [el],
       hints: humanize(`${el.getAttribute("name") ?? ""} ${el.id}`),
       autocomplete: (el.getAttribute("autocomplete") ?? "").toLowerCase(),
+      maxLength: kind === "text" || kind === "textarea" ? maxLengthOf(el as HTMLInputElement) : null,
     };
     el.setAttribute(FIELD_ATTR, id);
     fields.push(field);

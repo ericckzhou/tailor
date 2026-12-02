@@ -24,7 +24,9 @@ __all__ = [
     "MAX_CUSTOM",
     "AnswerBank",
     "AnswerField",
+    "BankFull",
     "CustomAnswer",
+    "keep_custom",
     "resume_defaults",
 ]
 
@@ -121,6 +123,27 @@ class AnswerBank(BaseModel):
         if unknown:
             raise ValueError(f"unknown answers: {', '.join(unknown)}")
         return {key: value for key, value in answers.items() if value}  # an empty answer is "not set"
+
+
+class BankFull(ValueError):
+    """The bank already holds ``MAX_CUSTOM`` questions."""
+
+
+def _same_question(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", text.casefold()).split())
+
+
+def keep_custom(bank: AnswerBank, item: CustomAnswer) -> tuple[AnswerBank, bool]:
+    """``bank`` with ``item`` kept: it replaces the answer to the same question (case and punctuation aside),
+    else it is added at the end. Returns the new bank and whether an answer was replaced."""
+    key = _same_question(item.question)
+    for index, existing in enumerate(bank.custom):
+        if _same_question(existing.question) == key:
+            custom = (*bank.custom[:index], item, *bank.custom[index + 1 :])
+            return bank.model_copy(update={"custom": custom}), True
+    if len(bank.custom) >= MAX_CUSTOM:
+        raise BankFull(f"you already keep {MAX_CUSTOM} questions; delete some on the Profile tab first")
+    return bank.model_copy(update={"custom": (*bank.custom, item)}), False
 
 
 _LINK_HOSTS = (("linkedin", "linkedin.com"), ("github", "github.com"))

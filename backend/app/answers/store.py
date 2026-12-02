@@ -7,6 +7,7 @@ import logging
 import os
 import tempfile
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -23,7 +24,7 @@ ANSWERS_FILE = "answers.json"
 class AnswerStore:
     def __init__(self, home: Path) -> None:
         self.path = Path(home) / ANSWERS_FILE
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # change() holds it across load and save
 
     def load(self) -> AnswerBank:
         try:
@@ -53,3 +54,8 @@ class AnswerStore:
                 Path(name).unlink(missing_ok=True)
                 raise
         return bank
+
+    def change(self, edit: Callable[[AnswerBank], AnswerBank]) -> AnswerBank:
+        """Load, apply ``edit`` and save, with no other save in between."""
+        with self._lock:
+            return self.save(edit(self.load()))

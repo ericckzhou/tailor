@@ -27,6 +27,7 @@ export interface LeftField {
   options: string[];
   required: boolean;
   reason: LeftReason;
+  maxLength: number | null;
 }
 
 export interface FillReport {
@@ -59,6 +60,9 @@ function setValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
   else el.value = value;
   emit(el, "input", "change");
 }
+
+/** The text Tailor last put in each box, so a later fill replaces only that and never the user's own edits. */
+const written = new WeakMap<HTMLElement, string>();
 
 function mark(el: HTMLElement): void {
   el.style.outline = FILLED_STYLE;
@@ -108,6 +112,7 @@ function put(field: FormField, value: string): boolean {
       const text = el.type === "number" ? (value.match(/\d+(\.\d+)?/)?.[0] ?? "") : value;
       if (!text) return false;
       setValue(el, text);
+      written.set(el, el.value);
       mark(el);
       return true;
     }
@@ -142,8 +147,8 @@ function put(field: FormField, value: string): boolean {
 }
 
 function left(field: FormField, reason: LeftReason): LeftField {
-  const { id, label, kind, options, required } = field;
-  return { id, label, kind, options, required, reason };
+  const { id, label, kind, options, required, maxLength } = field;
+  return { id, label, kind, options, required, reason, maxLength };
 }
 
 /** Fields found by the last ``fillForm`` in this frame, so the AI's answers can be applied by id. */
@@ -203,4 +208,22 @@ export function fillForm(
 export function fillMatched(matches: Record<string, string>, data: FillData): FillReport {
   const fields = lastFields.filter((f) => f.id in matches && f.kind !== "file");
   return fillKnown(fields, (field) => matches[field.id] ?? null, data, () => undefined);
+}
+
+/** What ``fillText`` did: filled the box, found it already holding the user's own text, or couldn't find it. */
+export type TextResult = "filled" | "not_empty" | "missing";
+
+/**
+ * Put a reviewed answer into one text box the last ``fillForm`` found. It replaces only an empty box or
+ * text Tailor put there itself and the user hasn't changed since, never what the user typed.
+ */
+export function fillText(id: string, text: string): TextResult {
+  const field = lastFields.find((f) => f.id === id && (f.kind === "text" || f.kind === "textarea"));
+  const el = field?.elements[0] as HTMLInputElement | HTMLTextAreaElement | undefined;
+  if (!el || !el.isConnected) return "missing";
+  if (el.value.trim() && el.value !== written.get(el)) return "not_empty";
+  setValue(el, text);
+  written.set(el, el.value);
+  mark(el);
+  return "filled";
 }

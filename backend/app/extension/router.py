@@ -8,6 +8,7 @@ and never with the UI's own header alone.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
@@ -15,6 +16,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app import __version__
+from app.answers.model import BankFull, CustomAnswer, keep_custom
 from app.answers.router import answers_payload
 from app.answers.store import AnswerStore
 from app.export.archive import ApplicationArchive, ApplicationNotFound, ApplicationRecord, JobUrl
@@ -23,8 +25,20 @@ from app.export.router import application_letter_pdf, application_pdf
 from app.extension.captures import Capture, CaptureBox
 from app.extension.match import MatchRequest, match_fields
 from app.extension.pairing import PairingStore
+from app.letter.check import check_passage
+from app.lexicon import default_lexicon
+from app.models.resume import Resume
+from app.profile.store import ProfileStore
 from app.rewrite.provider import RewriterError, RewriterTimeout
 from app.rewrite.router import _required_rewriter
+from app.screening.draft import (
+    ANSWER_SUBJECT,
+    MAX_EVIDENCE,
+    MAX_QUESTIONS,
+    JobContext,
+    ScreeningQuestion,
+    draft_answers,
+)
 from app.tailor.posting import MAX_POSTING_CHARS
 
 __all__ = ["EXTENSION_PREFIX", "ext_router", "ui_router"]
@@ -173,3 +187,125 @@ def extension_match_fields(body: MatchRequest, request: Request) -> dict:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
     return {"matches": matches}
 
+
+# -- screening questions -------------------------------------------------------------
+
+ApplicationId = Annotated[str, StringConstraints(min_length=1, max_length=200)]
+EvidenceId = Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+class JobBody(BaseModel):
+    """The job a form belongs to: a saved application (its company, role, posting and edits), or what the page shows."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    application_id: ApplicationId | None = None
+    company: str = Field(default="", max_length=200)
+    role: str = Field(default="", max_length=200)
+
+
+class DraftAnswersBody(JobBody):
+    questions: tuple[ScreeningQuestion, ...] = Field(min_length=1, max_length=MAX_QUESTIONS)
+    posting: str = Field(default="", max_length=MAX_POSTING_CHARS)
+
+
+class CheckAnswerBody(JobBody):
+    text: str = Field(min_length=1, max_length=10_000)
+    evidence: tuple[EvidenceId, ...] = Field(default=(), max_length=MAX_EVIDENCE)
+
+
+def _profile(request: Request) -> Resume:
+    store: ProfileStore = request.app.state.store
+    resume = store.load()
+    if resume is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no profile has been imported")
+    return resume
+
+
+def _edits(value: object) -> dict[str, list[str]]:
+    """A saved ``terms`` or ``skills`` edit (id -> strings); anything else is ignored."""
+    if not isinstance(value, dict):
+        return {}
+    return {
+        k: [i for i in v if isinstance(i, str)] for k, v in value.items() if isinstance(k, str) and isinstance(v, list)
+    }
+
+
+def _job(body: JobBody, request: Request, posting: str = "") -> tuple[JobContext, dict, dict]:
+    """The job and this application's own term and skill edits, which widen what an answer may name."""
+    if body.application_id is None:
+        return JobContext(body.company.strip(), body.role.strip(), posting), {}, {}
+    try:
+        record = _archive(request).get(body.application_id)
+        details = _archive(request).details(body.application_id)
+    except (ApplicationNotFound, ValueError) as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such application") from exc
+    job = JobContext(record.company, record.role, details.posting or posting)
+    return job, _edits(details.edits.get("terms")), _edits(details.edits.get("skills"))
+
+
+@ext_router.post("/draft-answers")
+def extension_draft_answers(body: DraftAnswersBody, request: Request) -> dict:
+    """A fact-checked draft for each screening question; the AI sees the questions, the job and the experience."""
+    rewriter = _required_rewriter(request)
+    resume = _profile(request)
+    job, terms, skills = _job(body, request, body.posting)
+    try:
+        drafts = draft_answers(
+            body.questions,
+            resume,
+            job,
+            rewriter,
+            default_lexicon(),
+            terms=terms,
+            skills=skills,
+        )
+    except RewriterTimeout as exc:
+        raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, "the AI took too long to answer") from exc
+    except RewriterError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    return {
+        "model": rewriter.model,
+        "used_posting": bool(job.posting),
+        "drafts": [
+            {
+                "id": d.id,
+                "text": d.text,
+                "evidence": list(d.evidence),
+                "reason": d.reason,
+                "check": asdict(d.check),
+            }
+            for d in drafts
+        ],
+    }
+
+
+@ext_router.post("/check-answer")
+def extension_check_answer(body: CheckAnswerBody, request: Request) -> dict:
+    """Fact-check an answer the user edited, against the experience its draft cited."""
+    job, terms, skills = _job(body, request)
+    check = check_passage(
+        body.text, body.evidence, _profile(request), default_lexicon(),
+        terms=terms, skills=skills, company=job.company, role=job.role, subject=ANSWER_SUBJECT,
+    )  # fmt: skip
+    return {"check": asdict(check)}
+
+
+@ext_router.post("/answers/custom")
+def extension_keep_answer(body: CustomAnswer, request: Request) -> dict:
+    """Keep a question and its answer in the answer bank, replacing the answer to the same question."""
+    if not body.answer:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "the answer is empty")
+    store: AnswerStore = request.app.state.answers
+    replaced = False
+
+    def keep(bank):  # noqa: ANN001, ANN202
+        nonlocal replaced
+        bank, replaced = keep_custom(bank, body)
+        return bank
+
+    try:
+        bank = store.change(keep)
+    except BankFull as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    return {"replaced": replaced, "count": len(bank.custom)}

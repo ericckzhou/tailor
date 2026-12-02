@@ -128,7 +128,8 @@ What the AI sees:
 
 - **Suggest wordings** sends only that one bullet.
 - **Fill missing terms** sends the missing terms, the bullets on the page and their technologies, your projects' tech lists and your skill categories. It never sends the posting text or your contact details.
-- **Write cover letter** is the only feature that sends the posting text, and only after you tick the box that allows it. It also sends the company and role, the bullets on the page with their job titles and employers, your projects, schools and degrees, your skills, and what you typed under *Anything to add*. It never sends your name, contact details or locations; the header, greeting and sign-off are added on your computer.
+- **Write cover letter** sends the posting text, but only after you tick the box that allows it. It also sends the company and role, the bullets on the page with their job titles and employers, your projects, schools and degrees, your skills, and what you typed under *Anything to add*. It never sends your name, contact details or locations; the header, greeting and sign-off are added on your computer.
+- **Draft answers** (in the browser extension) runs only when you click it on an application form. It sends the form's open questions, the company and role, the job's posting (the one saved with the application, or the one on the page), and your experience: bullets with their job titles and employers, projects, schools and degrees, and skills. It never sends your name, contact details, locations or saved answers. Each draft is fact-checked like a cover letter.
 
 Claude Code runs headless, with no tools, settings, hooks or MCP servers.
 
