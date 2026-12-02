@@ -270,7 +270,7 @@ export function QueuePage() {
               <span className="muted queue-when">Added {localDay(item.added_at)}</span>
               <span className="row row-actions">
                 <a className="button primary" href={`#tailor/queue/${item.id}`}>
-                  Tailor
+                  {item.prep_status === "ready" ? "Review" : "Tailor"}
                 </a>
                 {removeButton(item)}
               </span>

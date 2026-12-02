@@ -20,6 +20,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 
 from app.answers.model import CustomAnswer
+from app.export.naming import letter_filename
 from app.letter.draft import draft_letter
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
@@ -78,6 +79,7 @@ def prepare(item: QueueItem, deps: PrepDeps) -> dict:
             letter, checks = draft_letter(result, resume, item.posting, company, role, rewriter, lexicon)
             prep["letter"] = letter.model_dump(mode="json")
             prep["letter_checks"] = [asdict(c) for c in checks]
+            prep["letter_filename"] = letter_filename(resume.header.name, item.company)
         except RewriterError as exc:
             notes.append(f"Cover letter: {exc}")
 

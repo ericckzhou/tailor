@@ -133,6 +133,8 @@ describe("QueuePage", () => {
     expect(screen.getByText("Preparing…")).toBeInTheDocument();
     expect(screen.getByText("Couldn't prepare: AI is off.")).toBeInTheDocument();
     expect(screen.getByText("Prepared: 2 gap fills · 1 step failed")).toHaveAttribute("title", "Cover letter: too slow");
+    expect(screen.getAllByRole("link", { name: "Review" })).toHaveLength(2); // the ready jobs
+    expect(screen.getAllByRole("link", { name: "Tailor" })).toHaveLength(2);
   });
 
   it("prepares a job again", async () => {

@@ -40,7 +40,7 @@ describe("captured postings", () => {
     render(<Probe onPosting={onPosting} onError={vi.fn()} />);
 
     await waitFor(() =>
-      expect(onPosting).toHaveBeenCalledWith({ text: "We need Go.", company: "Initech", role: "Dev", url: "https://jobs.example.com/1" }, null),
+      expect(onPosting).toHaveBeenCalledWith({ text: "We need Go.", company: "Initech", role: "Dev", url: "https://jobs.example.com/1" }, null, null),
     );
     expect(window.location.hash).toBe("#tailor");
     expect(calls).toHaveLength(1);
@@ -54,7 +54,7 @@ describe("captured postings", () => {
 
     window.history.replaceState(null, "", "#tailor/capture/k2");
     window.dispatchEvent(new HashChangeEvent("hashchange"));
-    await waitFor(() => expect(onPosting).toHaveBeenCalledWith(expect.objectContaining({ text: "Later." }), null));
+    await waitFor(() => expect(onPosting).toHaveBeenCalledWith(expect.objectContaining({ text: "Later." }), null, null));
   });
 
   it("reports a capture that is gone", async () => {
@@ -83,7 +83,7 @@ describe("captured postings", () => {
     const onPosting = vi.fn();
     render(<Probe onPosting={onPosting} onError={vi.fn()} />);
     await waitFor(() =>
-      expect(onPosting).toHaveBeenCalledWith({ text: "We need Go.", company: "Initech", role: null, url: "" }, "q_abcdefgh12"),
+      expect(onPosting).toHaveBeenCalledWith({ text: "We need Go.", company: "Initech", role: null, url: "" }, "q_abcdefgh12", null),
     );
     expect(window.location.hash).toBe("#tailor");
   });

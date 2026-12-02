@@ -339,7 +339,7 @@ def test_draft_answers_uses_the_saved_posting(client: TestClient, rewriter: Fake
     assert result["used_posting"] is True
     first, second = result["drafts"]
     assert first["check"]["ok"] and first["evidence"] == [ACME]
-    assert second == {"id": "f2", "text": "", "evidence": [], "reason": "Your start date.", "saved_question": "", "check": {"ok": True, "violations": [], "unknown_evidence": []}}
+    assert second == {"id": "f2", "text": "", "evidence": [], "reason": "Your start date.", "saved_question": "", "prepared": False, "check": {"ok": True, "violations": [], "unknown_evidence": []}}
     _, prompt, _ = rewriter.calls[-1]
     assert "We need billing APIs." in prompt and "page text" not in prompt
     assert '"company": "Initech"' in prompt

@@ -169,6 +169,8 @@ export async function draft(
     const body = {
       ...job(state),
       posting: posting?.text.slice(0, 50_000) ?? "",
+      // The form's address, so answers prepared for a queued job with this link are used.
+      page_url: state.url.slice(0, 2000) || null,
       questions: state.items.map((item) => ({
         id: item.id,
         question: item.question,

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
 import type { CapturedPosting, FetchedPosting, QueueItem } from "../api/types";
+import { preparedWork, type PreparedWork } from "./preparedWork";
 
 const CAPTURE_HASH = /^#tailor\/capture\/([A-Za-z0-9_-]{1,40})$/;
 
@@ -34,10 +35,11 @@ export function asFetched(capture: CapturedPosting): FetchedPosting {
 
 /**
  * Hand each posting the extension captures, or each queued job opened from the "To apply" tab, to
- * ``onPosting``, once, whenever the page is opened on its link. ``queueId`` is the queued job's id.
+ * ``onPosting``, once, whenever the page is opened on its link. ``queueId`` is the queued job's id, and
+ * ``prepared`` what the prep agent made for it, when it is ready.
  */
 export function useCapturedPosting(
-  onPosting: (posting: FetchedPosting, queueId: string | null) => void,
+  onPosting: (posting: FetchedPosting, queueId: string | null, prepared: PreparedWork | null) => void,
   onError: (message: string) => void,
 ) {
   const handlers = useRef({ onPosting, onError });
@@ -53,9 +55,9 @@ export function useCapturedPosting(
       window.history.replaceState(null, "", "#tailor");
       const failed = (err: unknown) => handlers.current.onError(errorMessage(err));
       if (id) {
-        api.capture(id).then((capture) => handlers.current.onPosting(asFetched(capture), null), failed);
+        api.capture(id).then((capture) => handlers.current.onPosting(asFetched(capture), null, null), failed);
       } else if (queued) {
-        api.queued(queued).then((item) => handlers.current.onPosting(queuedAsFetched(item), item.id), failed);
+        api.queued(queued).then((item) => handlers.current.onPosting(queuedAsFetched(item), item.id, preparedWork(item)), failed);
       }
     };
     take();

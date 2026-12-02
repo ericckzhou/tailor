@@ -23,7 +23,9 @@ from app.export.archive import ApplicationArchive, ApplicationNotFound, Applicat
 from app.export.matching import find_earlier, normalize_url
 from app.export.router import application_letter_pdf, application_pdf
 from app.extension.captures import Capture, CaptureBox
+from app.to_apply.answers import prepared_drafts
 from app.to_apply.router import queue_job
+from app.to_apply.store import JobQueue
 from app.extension.history import history
 from app.extension.match import MatchRequest, match_fields
 from app.extension.pairing import PairingStore
@@ -35,6 +37,7 @@ from app.rewrite.provider import RewriterError, RewriterTimeout
 from app.rewrite.router import _required_rewriter
 from app.screening.draft import (
     ANSWER_SUBJECT,
+    Draft,
     MAX_EVIDENCE,
     MAX_QUESTIONS,
     JobContext,
@@ -248,6 +251,8 @@ class JobBody(BaseModel):
 class DraftAnswersBody(JobBody):
     questions: tuple[ScreeningQuestion, ...] = Field(min_length=1, max_length=MAX_QUESTIONS)
     posting: str = Field(default="", max_length=MAX_POSTING_CHARS)
+    # The form's address, to find the queued job it belongs to when no application is saved yet.
+    page_url: str | None = Field(default=None, max_length=2000)
 
 
 class CheckAnswerBody(JobBody):
@@ -285,40 +290,55 @@ def _job(body: JobBody, request: Request, posting: str = "") -> tuple[JobContext
     return job, _edits(details.edits.get("terms")), _edits(details.edits.get("skills"))
 
 
+def _draft_json(d: Draft, prepared: bool) -> dict:
+    return {
+        "id": d.id,
+        "text": d.text,
+        "evidence": list(d.evidence),
+        "reason": d.reason,
+        "saved_question": d.saved_question,
+        "check": asdict(d.check),
+        "prepared": prepared,
+    }
+
+
 @ext_router.post("/draft-answers")
 def extension_draft_answers(body: DraftAnswersBody, request: Request) -> dict:
-    """A fact-checked draft for each screening question; the AI sees the questions, the job and the experience."""
-    rewriter = _required_rewriter(request)
+    """A fact-checked draft for each screening question; the AI sees the questions, the job and the experience.
+
+    Questions the prep agent already answered for this job (see ``app.to_apply.answers``) get that
+    answer, and the AI is asked only about the rest, if any."""
     resume = _profile(request)
     job, terms, skills = _job(body, request, body.posting)
-    try:
-        drafts = draft_answers(
-            body.questions,
-            resume,
-            job,
-            rewriter,
-            default_lexicon(),
-            terms=terms,
-            skills=skills,
-            saved=_answer_store(request).load().custom,
-        )
-    except RewriterTimeout as exc:
-        raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, "the AI took too long to answer") from exc
-    except RewriterError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    lexicon = default_lexicon()
+    queue: JobQueue = request.app.state.queue
+    queued = queue.find_for(application_id=body.application_id, page_url=body.page_url)
+    prepared = prepared_drafts(
+        queued.prep if queued else None, body.questions, resume, lexicon, job, terms=terms, skills=skills
+    )
+    rest = tuple(q for q in body.questions if q.id not in prepared)
+    model = str((queued.prep or {}).get("model") or "") if queued and prepared else ""
+    drafted: dict[str, Draft] = {}
+    if rest:
+        rewriter = _required_rewriter(request)
+        model = rewriter.model
+        try:
+            drafts = draft_answers(
+                rest, resume, job, rewriter, lexicon, terms=terms, skills=skills,
+                saved=_answer_store(request).load().custom,
+            )  # fmt: skip
+        except RewriterTimeout as exc:
+            raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, "the AI took too long to answer") from exc
+        except RewriterError as exc:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        drafted = {d.id: d for d in drafts}
     return {
-        "model": rewriter.model,
+        "model": model,
         "used_posting": bool(job.posting),
+        "prepared": len(prepared),
         "drafts": [
-            {
-                "id": d.id,
-                "text": d.text,
-                "evidence": list(d.evidence),
-                "reason": d.reason,
-                "saved_question": d.saved_question,
-                "check": asdict(d.check),
-            }
-            for d in drafts
+            _draft_json(prepared[q.id], True) if q.id in prepared else _draft_json(drafted[q.id], False)
+            for q in body.questions
         ],
     }
 

@@ -201,6 +201,7 @@ def test_added_jobs_are_prepared(app, client: TestClient) -> None:
     assert listed["prep_summary"]["letter"] is True
     full = client.get(f"/api/queue/{made['id']}", headers=UI).json()
     assert full["prep"]["letter"]["paragraphs"]
+    assert full["prep"]["letter_filename"].endswith("-Cover-Letter-Initech.pdf")
 
 
 def test_prepare_again_and_not_found(app, client: TestClient) -> None:

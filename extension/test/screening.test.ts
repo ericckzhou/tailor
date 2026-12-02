@@ -104,6 +104,7 @@ describe("drafting in the background", () => {
       company: "Initech",
       role: "Backend Developer",
       posting: "We build billing.",
+      page_url: "https://boards.greenhouse.io/initech/jobs/1",
       questions: [
         { id: "a", question: "Why do you want to work here?", kind: "textarea", max_chars: 300 },
         { id: "b", question: "Tell us about a project", kind: "text", max_chars: null },

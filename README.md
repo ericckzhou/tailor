@@ -69,7 +69,9 @@ A list of jobs you mean to apply to. Paste a job's link and click **Add to queue
 
 Each job is prepared as soon as it's added, one at a time, when an AI is on: the page is tailored, missing terms get suggested fills, a cover letter is drafted (unless you untick **Draft a cover letter for each job**), and for Greenhouse jobs the application's written questions get draft answers, using your starred answers where a question asks the same thing. Each job shows what was prepared, or why it couldn't be, with **Prepare again**. Nothing is applied or sent: every draft waits for your review.
 
-When you're ready for a job, click **Tailor**: the Tailor tab opens with its posting. Saving the application moves the job to **Applied**, with a link to the application.
+When you're ready for a job, click **Tailor** (or **Review**, once it's prepared): the Tailor tab opens with its posting. A prepared job comes already tailored, with its missing-term proposals to tick and its cover letter to read, and a note says what was prepared. Saving the application moves the job to **Applied**, with a link to the application.
+
+On the application form, the extension's **Draft answers** uses the answers prepared for that job (found by the saved application, or by the form's link being the job's link) instead of asking the AI again; each is fact-checked again first, and only questions that weren't prepared go to the AI.
 
 ### Tailor
 

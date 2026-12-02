@@ -22,7 +22,7 @@ import { CoverLetterCard, letterProblem, type LetterState } from "../components/
 import { NO_ARRANGEMENT } from "../components/arrange";
 import { ExportForm, SavedApplication } from "../components/ExportForm";
 import { MissingTerms } from "../components/MissingTerms";
-import { ErrorNotice } from "../components/Notice";
+import { ErrorNotice, InfoNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
 import { PostingLink } from "../components/PostingLink";
 import { ResumePane } from "../components/ResumePane";
@@ -30,6 +30,7 @@ import { TailoredContent } from "../components/TailoredContent";
 import { TailorReportView } from "../components/TailorReportView";
 import { combineEdits, fillItems, tickFill, tweakOn } from "../components/termFills";
 import { type Guessable as DraftGuessable, loadDraft, saveDraft, type TailorDraft } from "./tailorDraft";
+import type { PreparedWork } from "./preparedWork";
 import { useCapturedPosting } from "./useCapturedPosting";
 
 const MAX_POSTING = 50_000;
@@ -156,6 +157,10 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   // The queued job this posting was opened from; saving the application marks it applied.
   const [queueId, setQueueId] = useState<string | null>(draft?.queueId ?? null);
   const fetched = useRef<FetchedPosting | null>(null);
+  // What the prep agent made for the queued job just opened, said once above the results.
+  const [preparedNote, setPreparedNote] = useState<string | null>(null);
+  // Set when a prepared job was opened: tailor it once its posting is in place.
+  const [tailorPrepared, setTailorPrepared] = useState(false);
   // The application just saved, shown with its downloads after the page clears for the next job.
   const [saved, setSaved] = useState<{ record: ApplicationRecord; opened: boolean } | null>(null);
 
@@ -380,13 +385,18 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setPlaces({});
     setArrangement(NO_ARRANGEMENT);
     setLetter(null);
+    setPreparedNote(null);
     setTailored(false);
     setApplied(NO_EDITS);
     setBusy(null);
   };
 
-  /** Use the posting read from its link, and keep the link for the application; ``fromQueue`` is the queued job's id. */
-  const takeFetched = (found: FetchedPosting, fromQueue: string | null = null) => {
+  /**
+   * Use the posting read from its link, and keep the link for the application; ``fromQueue`` is the
+   * queued job's id. A job the prep agent got ready brings its missing-term proposals and cover letter,
+   * and is tailored straight away, so only the review is left.
+   */
+  const takeFetched = (found: FetchedPosting, fromQueue: string | null = null, prepared: PreparedWork | null = null) => {
     fetched.current = found;
     onPostingChange(found.text);
     setQueueId(fromQueue);
@@ -394,7 +404,19 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setJobUrl(found.url);
     setCompany((field) => applyGuess(field, found.company));
     setRole((field) => applyGuess(field, found.role));
+    if (prepared) {
+      setGaps(prepared.gaps);
+      setLetter(prepared.letter);
+      setPreparedNote(prepared.summary);
+      setTailorPrepared(true);
+    }
   };
+  // Runs after the render that holds the prepared job's posting, so tailoring reads it.
+  useEffect(() => {
+    if (!tailorPrepared) return;
+    setTailorPrepared(false);
+    void tailorToPosting();
+  }, [tailorPrepared]);
   useCapturedPosting(takeFetched, setError);
 
   /** Saved: clear this job away for the next one; the limits and one-page choice stay. */
@@ -468,6 +490,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
               </div>
             )}
             <ErrorNotice error={error} />
+            {preparedNote && <InfoNotice>{preparedNote}</InfoNotice>}
             <AlreadyApplied company={company.value} role={role.value} url={jobUrl} />
           </div>
 

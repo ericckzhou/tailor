@@ -693,6 +693,28 @@ export interface PrepSummary {
 
 export interface QueueItem extends Omit<QueueSummary, "posting_chars" | "prep_summary"> {
   posting: string;
+  /** What the prep agent made for this job; null until it has. */
+  prep?: Prep | null;
+}
+
+/** An answer the prep agent drafted to one of the application's questions. */
+export interface PreparedAnswer {
+  question: string;
+  text: string;
+  reason: string;
+  saved_question: string;
+}
+
+/** Everything the prep agent made for a queued job, waiting for the user's review. */
+export interface Prep {
+  model?: string;
+  gaps?: TermFill[];
+  letter?: CoverLetter | null;
+  letter_checks?: ParagraphCheck[];
+  letter_filename?: string;
+  answers?: PreparedAnswer[];
+  notes?: string[];
+  error?: string;
 }
 
 /** A job to queue: its link, its posting, or both. A link alone is read for its posting. */

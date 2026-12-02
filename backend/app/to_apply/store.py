@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.export.store import DB_FILE, connect, transaction
 
-__all__ = ["JobQueue", "PREP_PENDING", "QueueItem", "QueueNotFound", "AlreadyQueued", "same_link", "summarize"]
+__all__ = ["JobQueue", "PREP_PENDING", "QueueItem", "QueueNotFound", "AlreadyQueued", "same_link", "summarize", "within_link"]
 
 log = logging.getLogger(__name__)
 
@@ -81,15 +81,23 @@ def summarize(prep: dict | None) -> dict | None:
     }
 
 
+def _link_key(url: str) -> str:
+    return re.split(r"[?#]", url.strip(), maxsplit=1)[0].rstrip("/").lower()
+
+
 def same_link(a: str | None, b: str | None) -> bool:
     """Whether two job links point at the same posting, ignoring case, a trailing slash and the query."""
     if not a or not b:
         return False
+    return _link_key(a) == _link_key(b)
 
-    def key(url: str) -> str:
-        return re.split(r"[?#]", url.strip(), maxsplit=1)[0].rstrip("/").lower()
 
-    return key(a) == key(b)
+def within_link(page: str | None, job: str | None) -> bool:
+    """Whether ``page`` is the job's link or a page under it (Lever's ``.../apply``)."""
+    if not page or not job:
+        return False
+    page_key, job_key = _link_key(page), _link_key(job)
+    return page_key == job_key or page_key.startswith(job_key + "/")
 
 
 def _now() -> str:
@@ -196,6 +204,20 @@ class JobQueue:
                 PREP_PENDING,
             ).fetchall()
         return [row["id"] for row in rows]
+
+    def find_for(self, *, application_id: str | None = None, page_url: str | None = None) -> QueueItem | None:
+        """The queued job an application form belongs to: the one saved as ``application_id``, else
+        the newest still waiting whose link ``page_url`` is (or is under); None when there is none."""
+        items = self.list()
+        if application_id:
+            for item in items:
+                if item.application_id == application_id:
+                    return item
+        if page_url:
+            waiting = [i for i in items if not i.applied and within_link(page_url, i.job_url)]
+            if waiting:
+                return waiting[-1]
+        return None
 
     def remove(self, item_id: str) -> None:
         self.get(item_id)
