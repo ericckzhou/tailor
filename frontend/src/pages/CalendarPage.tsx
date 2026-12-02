@@ -28,10 +28,9 @@ import {
   EVENT_KIND_LABELS,
   googleCalendarUrl,
   localToday,
-  relativeDays,
   STATUS_LABELS,
 } from "./milestones";
-import { MilestoneDate } from "../components/MilestoneDate";
+import { MilestoneSummary } from "../components/MilestoneSummary";
 
 const KIND_FILTERS: readonly KindFilter[] = ["all", ...EVENT_KINDS];
 const KIND_FILTER_LABELS: Record<KindFilter, string> = { all: "All milestones", ...EVENT_KIND_LABELS };
@@ -88,7 +87,7 @@ function CalendarEntry({ event }: { event: CalendarEvent }) {
   return (
     <li>
       <a
-        className={`cal-event cal-kind-${event.kind}${closed ? " is-closed" : ""}`}
+        className={`cal-event kind-${event.kind}${closed ? " is-closed" : ""}`}
         href={applicationLink(event.application_id)}
         title={`${eventName(event)} · ${event.role} at ${event.company} (${STATUS_LABELS[event.status]})`}
         aria-label={`${eventName(event)}, ${when}: ${event.role} at ${event.company}`}
@@ -118,21 +117,11 @@ function Upcoming({ events, today, loading }: UpcomingProps) {
       ) : (
         <ul className="milestones">
           {events.map((e) => (
-            <li key={e.id} className={`milestone cal-kind-${e.kind}`}>
-              <MilestoneDate date={e.date} time={e.time} today={today} />
-              <span className="milestone-what">
-                <span className="milestone-line">
-                  <span className={e.kind === "offer_deadline" ? "tag tag-edit" : "tag tag-accent"}>
-                    {EVENT_KIND_LABELS[e.kind]}
-                  </span>
-                  <span className="milestone-relative">{relativeDays(e.date, today)}</span>
-                </span>
-                <a className="milestone-name" href={applicationLink(e.application_id)}>
-                  {e.role} at {e.company}
-                </a>
-                {e.title && <span className="milestone-notes-text">{e.title}</span>}
-              </span>
-              <span className="row milestone-actions">
+            <MilestoneSummary
+              key={e.id}
+              event={e}
+              today={today}
+              actions={
                 <a
                   className="small-link"
                   href={googleCalendarUrl(e, { company: e.company, role: e.role, tracking_url: null })}
@@ -141,8 +130,13 @@ function Upcoming({ events, today, loading }: UpcomingProps) {
                 >
                   Add to Google Calendar ↗
                 </a>
-              </span>
-            </li>
+              }
+            >
+              <a className="milestone-name" href={applicationLink(e.application_id)}>
+                {e.role} at {e.company}
+              </a>
+              {e.title && <span className="milestone-notes-text">{e.title}</span>}
+            </MilestoneSummary>
           ))}
         </ul>
       )}

@@ -153,17 +153,15 @@ label.check { margin-right: 24px; }
 .small-link.tracking { display: block; margin-top: 4px; }
 .row-actions { margin: 0; flex-wrap: nowrap; justify-content: flex-end; gap: 6px; }
 tr.is-expanded > td { border-bottom-color: transparent; }
-/* The expanded row: a raised sheet tied to its row by an accent rule. */
+/* The expanded row: one card tied to its row by an accent rule. */
 tr.row-details > td { background: var(--sunken); padding: 4px 12px 14px; white-space: normal; }
 .timeline {
-  display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2.2fr); gap: 0;
+  display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 16px;
   background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent);
-  border-radius: 10px; box-shadow: var(--shadow-card); overflow: hidden;
+  border-radius: 10px; box-shadow: var(--shadow-card);
 }
-.timeline-part { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; padding: 14px 16px 16px; }
-.timeline-track { border-right: 1px solid var(--line-faint); background: color-mix(in srgb, var(--sunken) 45%, var(--surface)); }
-.timeline-milestones { align-items: stretch; }
-.timeline-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 28px; }
+.timeline-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 30px; }
+.timeline-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .timeline-label {
   margin: 0; display: inline-flex; align-items: center; gap: 6px;
   font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em;
@@ -173,21 +171,21 @@ tr.row-details > td { background: var(--sunken); padding: 4px 12px 14px; white-s
   font-size: 11px; line-height: 18px; text-align: center; letter-spacing: 0;
 }
 .timeline-empty {
-  margin: 0; width: 100%; display: grid; gap: 8px; justify-items: start;
-  padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 8px; color: var(--muted); font-size: 13px;
+  margin: 0; padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 8px; color: var(--muted); font-size: 13px;
 }
-.timeline-empty p { margin: 0; }
-.tracking-open { font-weight: 500; }
-.tracking-form { gap: 8px; }
-.tracking-form .tracking-input { width: 100%; }
+.timeline-form { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunken); }
+.tracking-inline { display: inline-flex; align-items: baseline; gap: 6px; font-size: 13px; }
+.tracking-inline button.link { font-size: 13px; }
+.tracking-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; }
+.tracking-form .tracking-input { flex: 1 1 320px; }
 .tracking-form input { width: 100%; margin-top: 6px; }
 .tracking-buttons { margin: 0; gap: 6px; }
-.tracking-form .field-error { margin: 0; }
+.tracking-form .field-error { margin: 0; flex-basis: 100%; }
 
 .milestones { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .milestone {
   display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 4px 14px; align-items: center;
-  padding: 8px 10px 8px 8px; border: 1px solid var(--line-faint); border-left: 3px solid var(--cal-kind, var(--line-strong));
+  padding: 8px 10px 8px 8px; border: 1px solid var(--line-faint); border-left: 3px solid var(--kind, var(--line-strong));
   border-radius: 8px; background: var(--surface);
 }
 .milestone-past { background: var(--sunken); }
@@ -206,7 +204,6 @@ tr.row-details > td { background: var(--sunken); padding: 4px 12px 14px; white-s
 .milestone-notes-text { color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .milestone-actions { margin: 0; justify-content: flex-end; gap: 6px; }
 .milestone-editing { display: block; border-left-color: var(--accent); }
-.milestone-adding { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunken); }
 
 .milestone-form {
   display: grid; grid-template-columns: minmax(150px, 1fr) minmax(140px, 1fr) minmax(120px, 1fr); gap: 10px 12px;
@@ -215,10 +212,6 @@ tr.row-details > td { background: var(--sunken); padding: 4px 12px 14px; white-s
 .milestone-title, .milestone-notes, .milestone-buttons { grid-column: 1 / -1; }
 .milestone-buttons { margin-top: 0; }
 
-@media (max-width: 720px) {
-  .timeline { grid-template-columns: minmax(0, 1fr); }
-  .timeline-track { border-right: 0; border-bottom: 1px solid var(--line-faint); }
-}
 @media (max-width: 640px) {
   .milestone { grid-template-columns: 52px minmax(0, 1fr); }
   .milestone-actions { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; }
@@ -266,7 +259,7 @@ tr.is-linked > td { animation: linked-row 2.4s var(--ease-out); }
 .cal-events { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
 .cal-event {
   display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px;
-  padding: 3px 6px 4px; border-radius: 6px; border-left: 3px solid var(--cal-kind, var(--line-strong));
+  padding: 3px 6px 4px; border-radius: 6px; border-left: 3px solid var(--kind, var(--line-strong));
   background: var(--sunken); color: var(--ink); text-decoration: none; font-size: 12px; line-height: 16px;
   transition: background var(--dur-fast) var(--ease-out);
 }
@@ -277,11 +270,11 @@ tr.is-linked > td { animation: linked-row 2.4s var(--ease-out); }
 .cal-event-company:first-child { grid-column: 1 / -1; }
 .cal-event-kind { grid-column: 1 / -1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-event.is-closed { opacity: 0.6; }
-.cal-kind-assessment { --cal-kind: var(--brass); }
-.cal-kind-interview { --cal-kind: var(--accent); }
-.cal-kind-offer_deadline { --cal-kind: var(--warn); }
-.cal-kind-follow_up { --cal-kind: var(--pos); }
-.cal-kind-other { --cal-kind: var(--line-strong); }
+.kind-assessment { --kind: var(--brass); }
+.kind-interview { --kind: var(--accent); }
+.kind-offer_deadline { --kind: var(--warn); }
+.kind-follow_up { --kind: var(--pos); }
+.kind-other { --kind: var(--line-strong); }
 
 .cal-empty { margin: 12px 0 0; }
 

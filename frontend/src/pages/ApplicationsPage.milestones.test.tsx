@@ -236,7 +236,7 @@ describe("ApplicationsPage milestones", () => {
     const user = userEvent.setup();
     render(<ApplicationsPage />);
     await user.click(await screen.findByRole("button", { name: "Milestones for Dev at Acme" }));
-    await user.click(await screen.findByRole("button", { name: "Add link" }));
+    await user.click(await screen.findByRole("button", { name: "Add tracking link" }));
     const input = screen.getByLabelText("Tracking link");
     await user.type(input, "javascript:alert(1)");
     await user.click(screen.getByRole("button", { name: "Save" }));

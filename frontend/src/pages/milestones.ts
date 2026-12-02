@@ -167,3 +167,8 @@ export function relativeDays(ymd: string, today: string): string {
   if (days === -1) return "yesterday";
   return days > 0 ? `in ${days} days` : `${-days} days ago`;
 }
+
+/** The tag style for a milestone type: offer deadlines stand out, the rest share the accent. */
+export function kindTagClass(kind: EventKind): string {
+  return kind === "offer_deadline" ? "tag tag-edit" : "tag tag-accent";
+}

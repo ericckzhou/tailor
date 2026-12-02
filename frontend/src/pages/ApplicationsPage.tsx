@@ -18,6 +18,7 @@ import { dismiss, isDismissed, loadDismissed, suggestStatus } from "./statusHint
 import {
   describeWhen,
   EVENT_KIND_LABELS,
+  kindTagClass,
   linkedApplication,
   localToday,
   milestoneWindow,
@@ -84,7 +85,7 @@ function MilestoneChips({ application, events, today }: MilestoneChipsProps) {
         </span>
       )}
       {next && (
-        <span className={next.kind === "offer_deadline" ? "tag tag-edit" : "tag tag-accent"}>
+        <span className={kindTagClass(next.kind)}>
           {EVENT_KIND_LABELS[next.kind]} · {describeWhen(next, today)}
         </span>
       )}
