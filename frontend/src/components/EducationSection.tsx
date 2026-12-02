@@ -92,18 +92,22 @@ function EducationCard({ entry, actions }: { entry: EducationView; actions: Educ
           <button type="button" className="small" onClick={() => setEditing(!editing)}>
             {editing ? "Close" : "Edit"}
           </button>
-          <ConfirmDelete label="Delete" question="Delete this education entry?" onConfirm={() => actions.remove(entry.id)} />
         </div>
       </div>
       {editing ? (
-        <EducationForm
-          initial={entry}
-          onCancel={() => setEditing(false)}
-          onSubmit={async (data) => {
-            await actions.save(entry.id, data);
-            setEditing(false);
-          }}
-        />
+        <>
+          <EducationForm
+            initial={entry}
+            onCancel={() => setEditing(false)}
+            onSubmit={async (data) => {
+              await actions.save(entry.id, data);
+              setEditing(false);
+            }}
+          />
+          <div className="row entry-danger">
+            <ConfirmDelete label="Delete education" question="Delete this education entry?" onConfirm={() => actions.remove(entry.id)} />
+          </div>
+        </>
       ) : (
         entry.details.length > 0 && (
           <ul className="plain-lines">
