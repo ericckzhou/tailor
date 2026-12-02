@@ -50,7 +50,7 @@ Open **http://127.0.0.1:8417** in your browser. To stop, press `Ctrl+C` in the t
 ### 4. Your first tailored resume
 
 1. **Profile tab:** upload your resume's `.tex` file, check what was found, and import it. It must use [Jake's resume template](https://github.com/jakegut/resume).
-2. **Tailor tab:** paste a job posting (or its link, then **Fetch posting**) and click **Tailor**. Review the preview, then click **Save and export**.
+2. **Tailor tab:** paste a job posting (or its link, then **Fetch posting**) and click **Tailor**. Review the preview, then click **Save application**.
 3. **Applications tab:** update each application's status as you hear back.
 
 ## Using tailor
@@ -80,7 +80,7 @@ Then you can fine-tune the page:
 - **Edit:** change bullets and skills for this resume only. Your profile stays as it is.
 - **Fill missing terms:** the AI looks for experience that backs each missing term and proposes a skill line and small bullet changes. Nothing changes until you tick a proposal. Changes show as a diff (struck red = removed, green = added). The proposals are kept, so you don't pay for the same AI run twice.
 
-**Cover letter (optional):** tick **Let Claude read the job posting to write it**, add anything you want it to know ("keep it under 250 words", "I'm relocating to Toronto"), and click **Write cover letter**. Each paragraph names the experience it draws on and is fact-checked against your profile, like a bullet: it may only state numbers from the bullets it cites, technologies those bullets, their projects or your skills section name, and no more ownership than the bullets show ("led" needs a bullet that says led). Edit the paragraphs freely; each is checked again when you click outside it, and **Save and export** waits until every paragraph passes or you untick **Send it with this application**. **Preview PDF** shows it with the same header and fonts as your resume.
+**Cover letter (optional):** tick **Let Claude read the job posting to write it**, add anything you want it to know ("keep it under 250 words", "I'm relocating to Toronto"), and click **Write cover letter**. Each paragraph names the experience it draws on and is fact-checked against your profile, like a bullet: it may only state numbers from the bullets it cites, technologies those bullets, their projects or your skills section name, and no more ownership than the bullets show ("led" needs a bullet that says led). Edit the paragraphs freely; each is checked again when you click outside it, and **Save application** waits until every paragraph passes or you untick **Send it with this application**. **Preview PDF** shows it with the same header and fonts as your resume.
 
 Your work on this tab, including the cover letter, survives switching tabs and reloading the page. Clearing the posting starts fresh.
 
@@ -90,7 +90,7 @@ Every application you saved, with its date, match score, status (applied, interv
 
 ### Where exported resumes are saved
 
-**Save and export** keeps two things for each application:
+**Save application** keeps two things for each application:
 
 - **The PDF**, as a plain file named after the job, all in one folder:
 

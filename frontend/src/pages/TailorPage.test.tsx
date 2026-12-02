@@ -76,7 +76,7 @@ describe("TailorPage", () => {
     expect(screen.getByLabelText("Role")).toHaveValue("Backend Developer");
     expect(screen.getByText(/filled in from the posting/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Save and export" }));
+    await user.click(screen.getByRole("button", { name: "Save application" }));
     expect(await screen.findByRole("button", { name: "Download Jane-Doe-Resume.pdf" })).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject({
       company: "Acme",
@@ -271,7 +271,7 @@ describe("TailorPage", () => {
     expect(screen.getByText(/Go, Python/)).toBeInTheDocument();
     expect(screen.getAllByText("Edited", { selector: ".tag" })).toHaveLength(2);
 
-    await user.click(screen.getByRole("button", { name: "Save and export" }));
+    await user.click(screen.getByRole("button", { name: "Save application" }));
     await screen.findByRole("button", { name: "Download R.pdf" });
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject(edits);
 
@@ -459,7 +459,7 @@ describe("TailorPage saved wordings", () => {
     expect(calls.filter((c) => c.path === "/api/tailor/preview").at(-1)?.body).toMatchObject(choice);
     expect(calls.filter((c) => c.path === "/api/tailor/pdf").at(-1)?.body).toMatchObject(choice);
 
-    await user.click(screen.getByRole("button", { name: "Save and export" }));
+    await user.click(screen.getByRole("button", { name: "Save application" }));
     await screen.findByRole("button", { name: "Download a.pdf" });
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject(choice);
   });
@@ -562,7 +562,7 @@ describe("TailorPage filling missing terms", () => {
     expect(screen.getAllByText("test-first (TDD)", { selector: "ins" })).toHaveLength(2);
     expect(screen.getAllByText(SKILL, { selector: "ins" })).toHaveLength(2);
 
-    await user.click(screen.getByRole("button", { name: "Save and export" }));
+    await user.click(screen.getByRole("button", { name: "Save application" }));
     await screen.findByRole("button", { name: "Download R.pdf" });
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject(edits);
 
@@ -777,7 +777,7 @@ describe("TailorPage arranging", () => {
     await screen.findByRole("button", { name: "Tailor" });
     expect(projectTitles()).toEqual(["Engineer", "Y", "Z"]);
 
-    await user.click(screen.getByRole("button", { name: "Save and export" }));
+    await user.click(screen.getByRole("button", { name: "Save application" }));
     await screen.findByRole("button", { name: "Download R.pdf" });
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject({ arrangement: { kept: ["proj.z"] } });
 

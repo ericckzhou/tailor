@@ -97,7 +97,7 @@ export function ExportForm(props: Props) {
 
   return (
     <form className="card" onSubmit={submit}>
-      <h3>Save application and export {coverLetter ? "PDFs" : "PDF"}</h3>
+      <h3>Save application and {coverLetter ? "PDFs" : "PDF"}</h3>
       {guessed && <p className="hint">Some fields were filled in from the posting. Check them before saving.</p>}
       <div className="export-fields">
         <Field label="Company" area="company" value={company} onChange={onCompanyChange} required maxLength={200} />
@@ -116,7 +116,7 @@ export function ExportForm(props: Props) {
       </div>
       <div className="row">
         <button type="submit" className="primary" disabled={busy || !company.trim() || !role.trim() || Boolean(letterProblem)}>
-          {busy ? "Exporting…" : "Save and export"}
+          {busy ? "Saving…" : "Save application"}
         </button>
       </div>
       {letterProblem && <p className="notice notice-warn">{letterProblem}</p>}

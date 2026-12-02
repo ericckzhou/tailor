@@ -41,8 +41,8 @@ describe("ExportForm with a cover letter", () => {
   it("sends the letter and offers both PDFs", async () => {
     const calls = mockApi({ "POST /api/applications": { status: 201, body: RECORD } });
     render(form({ coverLetter: LETTER }));
-    expect(screen.getByRole("heading")).toHaveTextContent("Save application and export PDFs");
-    await userEvent.click(screen.getByRole("button", { name: "Save and export" }));
+    expect(screen.getByRole("heading")).toHaveTextContent("Save application and PDFs");
+    await userEvent.click(screen.getByRole("button", { name: "Save application" }));
     expect(await screen.findByRole("button", { name: /Alex-Example-Cover-Letter.pdf/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Alex-Example-Resume.pdf/ })).toBeInTheDocument();
     expect(calls[0]?.body).toMatchObject({ cover_letter: LETTER });
@@ -51,14 +51,14 @@ describe("ExportForm with a cover letter", () => {
   it("won't save while the letter fails its check", () => {
     mockApi({});
     render(form({ coverLetter: LETTER, letterProblem: "1 paragraph says more than your profile backs up." }));
-    expect(screen.getByRole("button", { name: "Save and export" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save application" })).toBeDisabled();
     expect(screen.getByText(/1 paragraph says more/)).toBeInTheDocument();
   });
 
   it("sends no letter when there is none", async () => {
     const calls = mockApi({ "POST /api/applications": { status: 201, body: { ...RECORD, letter_filename: null } } });
     render(form());
-    await userEvent.click(screen.getByRole("button", { name: "Save and export" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save application" }));
     await screen.findByText(/Saved as/);
     expect(calls[0]?.body).not.toHaveProperty("cover_letter");
     expect(screen.queryByText(/Cover-Letter/)).not.toBeInTheDocument();

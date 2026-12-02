@@ -49,7 +49,7 @@ describe("TailorPage posting link", () => {
     expect(screen.getByLabelText("Role")).toHaveValue("Backend Developer");
     expect(screen.getByLabelText(/Job link/)).toHaveValue(FETCHED.url);
 
-    await user.click(screen.getByRole("button", { name: "Save and export" }));
+    await user.click(screen.getByRole("button", { name: "Save application" }));
     await screen.findByRole("button", { name: "Download Jane-Doe-Resume.pdf" });
     expect(calls.find((c) => c.path === "/api/applications")?.body).toMatchObject({
       company: "Initech",
