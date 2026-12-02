@@ -93,6 +93,19 @@ describe("CoverLetterCard", () => {
     expect(screen.getByTestId("problem")).toHaveTextContent(/1 paragraph/);
   });
 
+  it("says how to fix a paragraph that names technologies nothing backs", async () => {
+    const tech: ParagraphCheck = {
+      ok: false,
+      violations: [{ kind: "tech", value: "Agile", message: "mentions Agile, which the experience this paragraph cites does not claim" }],
+      unknown_evidence: [],
+    };
+    const both = [tech, { ...BAD, violations: [...BAD.violations, ...tech.violations] }];
+    render(<Harness initial={{ model: DRAFT.model, letter: DRAFT.letter, checks: both, include: true }} />);
+    expect(screen.getByText(/doesn't draw on any of your experience/)).toBeInTheDocument();
+    expect(screen.getAllByText(/add it to your skills/)).toHaveLength(2);
+    expect(screen.getAllByText(/Remove what is flagged/)).toHaveLength(2);
+  });
+
   it("saves the letter as a PDF under its suggested name", async () => {
     const calls = mockApi({ "POST /api/letter/pdf": { raw: "%PDF-1.5" } });
     const write = vi.fn(async () => undefined);

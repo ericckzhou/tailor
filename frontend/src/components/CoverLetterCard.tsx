@@ -34,6 +34,16 @@ export function letterProblem(state: LetterState | null): string | null {
   return `In the cover letter, ${which} more than your profile backs up. Edit ${failing === 1 ? "it" : "them"}, or untick "Send it with this application".`;
 }
 
+/** How to make a failing paragraph pass, given what it was flagged for and whether it cites any experience. */
+export function fixHint(check: ParagraphCheck, citesAnything: boolean): string {
+  const tech = check.violations.some((v) => v.kind === "tech");
+  const lead = citesAnything
+    ? ""
+    : "This paragraph doesn't draw on any of your experience, so it can only name technologies from your skills. ";
+  const skills = tech ? " If you do know a flagged technology, add it to your skills on this resume." : "";
+  return `${lead}Remove what is flagged, or reword it to match what your experience says.${skills}`;
+}
+
 interface Props {
   posting: string;
   options: TailorOptions;
@@ -186,6 +196,9 @@ export function CoverLetterCard({ posting, options, edits, company, role, aiAvai
                     {result.unknown_evidence.map((id) => (
                       <p key={id}>Cites {id}, which isn't in your profile.</p>
                     ))}
+                    {result.violations.length > 0 && (
+                      <p className="hint">{fixHint(result, paragraph.evidence.length > 0)}</p>
+                    )}
                   </div>
                 )}
               </div>
