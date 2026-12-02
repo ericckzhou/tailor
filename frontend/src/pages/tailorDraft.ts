@@ -34,6 +34,8 @@ export interface TailorDraft {
   places: Record<string, string>;
   /** The user's own order and what they left out; missing from drafts saved before it existed. */
   arrangement?: Arrangement;
+  /** Link to the posting, kept as the application's job link; missing from drafts saved before it existed. */
+  jobUrl?: string;
 }
 
 type Check = (value: unknown) => boolean;
@@ -90,6 +92,7 @@ const FIELDS: Record<keyof TailorDraft, Check> = {
   skillLabels: recordOf(isString),
   places: recordOf(isString),
   arrangement: optional(isArrangement),
+  jobUrl: optional(isString),
 };
 
 export function parseDraft(value: unknown): TailorDraft | null {

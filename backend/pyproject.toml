@@ -13,13 +13,13 @@ dependencies = [
   "pypdfium2>=4.30,<5",
   "pillow>=11.1,<12",
   "anthropic>=0.40,<1",
+  "httpx>=0.28,<1",
 ]
 
 [project.optional-dependencies]
 dev = [
   "pytest>=8.3,<9",
   "pytest-cov>=6.0,<7",
-  "httpx>=0.28,<1",
   "reportlab>=4.3,<5",
 ]
 

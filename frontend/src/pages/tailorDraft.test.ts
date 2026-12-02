@@ -59,6 +59,8 @@ describe("tailor draft", () => {
     expect(parseDraft(missing)).toBeNull();
     expect(parseDraft({ ...draft, gaps: null })).toEqual({ ...draft, gaps: null });
     expect(parseDraft({ ...draft, pay: "$1" })).toBeNull();
+    expect(parseDraft({ ...draft, jobUrl: 1 })).toBeNull();
+    expect(parseDraft({ ...draft, jobUrl: "https://jobs.example/1" })).toEqual({ ...draft, jobUrl: "https://jobs.example/1" });
   });
 
   it("loads drafts saved before pay was kept", () => {

@@ -1,0 +1,13 @@
+{
+  "id": 5851152,
+  "shortcode": "AB12CD34EF",
+  "title": "Machine Learning Engineer",
+  "remote": true,
+  "location": {"city": "Paris", "country": "France", "countryCode": "FR", "region": "Ile-de-France"},
+  "type": "full",
+  "department": ["Research"],
+  "workplace": "remote",
+  "description": "<p>At Umbrella, we build models that help people.</p>",
+  "requirements": "<ul><li>PyTorch</li><li>Python</li></ul>",
+  "benefits": ""
+}

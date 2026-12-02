@@ -1,0 +1,21 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "11111111-2222-3333-4444-555555555555",
+      "title": "Office Manager",
+      "location": "New York, NY",
+      "jobUrl": "https://jobs.ashbyhq.com/hooli/11111111-2222-3333-4444-555555555555",
+      "descriptionPlain": "Keep the office running."
+    },
+    {
+      "id": "9f8e7d6c-5b4a-3210-fedc-ba9876543210",
+      "title": "Platform Engineer",
+      "location": "Remote",
+      "jobUrl": "https://jobs.ashbyhq.com/hooli/9f8e7d6c-5b4a-3210-fedc-ba9876543210",
+      "applyUrl": "https://jobs.ashbyhq.com/hooli/9f8e7d6c-5b4a-3210-fedc-ba9876543210/application",
+      "descriptionHtml": "<p>Hooli is hiring a Platform Engineer.</p>",
+      "descriptionPlain": "Hooli is hiring a Platform Engineer.\n\nRequirements\n- Go and Kubernetes\n- Terraform\n"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "id": 4012345,
+  "internal_job_id": 3011111,
+  "title": "Backend Developer",
+  "company_name": "Initech",
+  "absolute_url": "https://job-boards.greenhouse.io/initech/jobs/4012345",
+  "location": {"name": "Toronto, ON"},
+  "updated_at": "2026-11-20T10:00:00-05:00",
+  "content": "&lt;h2&gt;&lt;strong&gt;About the role&lt;/strong&gt;&lt;/h2&gt;\n&lt;p&gt;You will build the APIs behind our TPS report pipeline &amp;amp; keep them fast.&lt;/p&gt;\n&lt;h3&gt;Requirements&lt;/h3&gt;\n&lt;ul&gt;\n&lt;li&gt;3+ years with Python and FastAPI&lt;/li&gt;\n&lt;li&gt;PostgreSQL&lt;/li&gt;\n&lt;/ul&gt;\n&lt;h3&gt;Nice to have&lt;/h3&gt;\n&lt;ul&gt;&lt;li&gt;Kubernetes&lt;/li&gt;&lt;/ul&gt;\n&lt;p&gt;Salary: $120,000 - $150,000&lt;/p&gt;"
+}

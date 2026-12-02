@@ -163,3 +163,7 @@ td.actions { text-align: right; white-space: nowrap; }
 .term-fill .check { margin-top: 6px; }
 .term-tweak { margin-top: 4px; }
 .tag-muted { background: var(--sunken); color: var(--faint); border-color: transparent; }
+
+/* Posting link above the posting box: the field grows, the button sits on its baseline. */
+.posting-link { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 14px; }
+.posting-link label { flex: 1; min-width: 0; }

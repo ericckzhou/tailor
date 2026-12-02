@@ -1,0 +1,356 @@
+"""Read a job posting from its link, so the user doesn't have to copy and paste it.
+
+Links to Greenhouse, Lever, Ashby and Workable boards are read through each
+board's public posting API, which gives the full text and the role (and
+usually the company). Any other link, or a board whose API has no answer, is
+read as a web page: its schema.org ``JobPosting`` when it has one, else its
+visible text. When none of that gives a posting, ``FetchError`` says why and
+asks the user to paste it instead.
+
+Besides the AI, these are the only requests the app makes to the internet.
+Only http(s) links to public addresses are fetched, checked again on every
+redirect, so a link can never reach the app itself or the local network. (A host
+that changes its DNS answer between the check and the connection could still
+reach the local network; the app itself refuses any request not addressed to it.)
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import re
+import socket
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from typing import Any
+from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
+
+import httpx
+
+from app.tailor.html_text import html_to_text, read_page, unescaped_html_to_text
+from app.tailor.job import guess_job
+from app.tailor.posting import MAX_POSTING_CHARS
+
+__all__ = ["FetchError", "FetchedPosting", "PostingFetcher", "Resolver"]
+
+MAX_PAGE_BYTES = 3_000_000
+MAX_API_BYTES = 25_000_000  # Ashby only lists a whole board, every description included
+MAX_REDIRECTS = 5
+MIN_PAGE_CHARS = 200  # less visible text than this is a login wall or an empty shell, not a posting
+TIMEOUT = httpx.Timeout(10.0)  # per connect or read
+TOTAL_SECONDS = 30.0  # for the whole fetch, redirects included, so a slow trickle can't hold it open
+HEADERS = {"user-agent": "Mozilla/5.0 (compatible; tailor)", "accept-language": "en"}
+_JSON = "application/json"
+_HTML = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"
+_PASTE = "Paste the posting instead."
+
+Resolver = Callable[[str], list[str]]  # host name -> its IP addresses
+
+
+class FetchError(Exception):
+    """The posting could not be read from the link. The message is shown to the user."""
+
+
+@dataclass(frozen=True)
+class FetchedPosting:
+    text: str
+    company: str | None
+    role: str | None
+    url: str  # the posting's own link, kept as the application's job link
+
+
+class _Miss(Exception):
+    """A board's API had no usable answer; the page itself is read instead."""
+
+
+def _resolve(host: str) -> list[str]:
+    return [str(info[4][0]) for info in socket.getaddrinfo(host, None)]
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+@dataclass(frozen=True)
+class _Reply:
+    url: str  # where the redirects ended
+    status: int
+    content_type: str
+    body: bytes
+    encoding: str
+
+    def text(self) -> str:
+        try:
+            return self.body.decode(self.encoding, errors="replace")
+        except LookupError:  # a charset Python doesn't know
+            return self.body.decode("utf-8", errors="replace")
+
+
+class _Web:
+    """GETs with redirects followed by hand, so every hop's address is checked first."""
+
+    def __init__(self, client: httpx.Client, resolve: Resolver) -> None:
+        self._client = client
+        self._resolve = resolve
+        self._deadline = time.monotonic() + TOTAL_SECONDS
+
+    def check(self, url: str) -> None:
+        try:
+            parts = urlsplit(url)
+            host = parts.hostname
+        except ValueError:
+            host = None
+            parts = None
+        if parts is None or parts.scheme not in ("http", "https") or not host:
+            raise FetchError(f"only http(s) links can be fetched. {_PASTE}")
+        try:
+            addresses = [host] if _is_ip(host) else self._resolve(host)
+        except OSError as exc:
+            raise FetchError(f"couldn't find {host}. {_PASTE}") from exc
+        if not addresses or not all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses):
+            raise FetchError(f"only public web addresses can be fetched, not {host}. {_PASTE}")
+
+    def get(self, url: str, accept: str, max_bytes: int = MAX_PAGE_BYTES) -> _Reply:
+        for _ in range(MAX_REDIRECTS + 1):
+            self.check(url)
+            try:
+                with self._client.stream("GET", url, headers={"accept": accept}) as response:
+                    if response.is_redirect:
+                        url = urljoin(url, response.headers["location"])
+                        continue
+                    body = self._read(response, max_bytes)
+                    content_type = response.headers.get("content-type", "")
+                    return _Reply(url, response.status_code, content_type, body, response.encoding or "utf-8")
+            except (httpx.HTTPError, httpx.InvalidURL) as exc:
+                raise FetchError(f"couldn't reach {urlsplit(url).hostname}. {_PASTE}") from exc
+        raise FetchError(f"the link redirected too many times. {_PASTE}")
+
+    def _read(self, response: httpx.Response, max_bytes: int) -> bytes:
+        chunks: list[bytes] = []
+        size = 0
+        for chunk in response.iter_bytes():
+            if time.monotonic() > self._deadline:
+                raise FetchError(f"the page took too long to load. {_PASTE}")
+            size += len(chunk)
+            if size > max_bytes:
+                raise FetchError(f"the page is too large to be a job posting. {_PASTE}")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    def json(self, url: str) -> dict[str, Any]:
+        reply = self.get(url, _JSON, MAX_API_BYTES)
+        if reply.status != 200:
+            raise _Miss
+        try:
+            data = json.loads(reply.body)
+        except (ValueError, RecursionError) as exc:
+            raise _Miss from exc
+        if not isinstance(data, dict):
+            raise _Miss
+        return data
+
+
+def _str(value: Any) -> str | None:
+    return value.strip() or None if isinstance(value, str) else None
+
+
+def _name_from_slug(slug: str) -> str:
+    return " ".join(word.capitalize() for word in re.split(r"[-_\s]+", unquote(slug)) if word)
+
+
+def _posting(*, role: str | None, company: str | None, location: str | None, body: str, url: str | None,
+             link: str, slug: str | None = None) -> FetchedPosting:  # fmt: skip
+    """A posting laid out like a pasted one: role, company and location, then the body."""
+    if not body.strip():
+        raise _Miss
+    guess = guess_job(body)
+    role = role or guess.role
+    company = company or guess.company or (_name_from_slug(slug) if slug else None)
+    header = "\n".join(line for line in (role, company, location) if line)
+    text = f"{header}\n\n{body}" if header else body
+    return FetchedPosting(text=text, company=company, role=role, url=url or link)
+
+
+# ---------- job boards ----------
+
+_GREENHOUSE = re.compile(r"^https?://(?:boards|job-boards)\.greenhouse\.io/(?P<board>[\w-]+)/jobs/(?P<id>\d+)", re.I)
+_GREENHOUSE_EMBED = re.compile(r"^https?://(?:boards|job-boards)\.greenhouse\.io/embed/job_app\?", re.I)
+_LEVER = re.compile(r"^https?://jobs\.(?P<eu>eu\.)?lever\.co/(?P<company>[\w-]+)/(?P<id>[0-9a-f-]{36})", re.I)
+_ASHBY = re.compile(r"^https?://jobs\.ashbyhq\.com/(?P<org>[^/?#]+)/(?P<id>[0-9a-f-]{36})", re.I)
+_WORKABLE = re.compile(r"^https?://apply\.workable\.com/(?P<account>[\w-]+)/j/(?P<code>[0-9A-Z]+)", re.I)
+_WORKABLE_SHORT = re.compile(r"^https?://apply\.workable\.com/j/[0-9A-Z]+", re.I)
+_SLUG = re.compile(r"^[\w-]+$")
+
+
+def _greenhouse(web: _Web, url: str, link: str) -> FetchedPosting | None:
+    if m := _GREENHOUSE.match(url):
+        board, job_id = m["board"], m["id"]
+    elif _GREENHOUSE_EMBED.match(url):
+        query = parse_qs(urlsplit(url).query)
+        board, job_id = (query.get("for") or [""])[0], (query.get("token") or [""])[0]
+        if not (_SLUG.match(board) and job_id.isdigit()):
+            return None
+    else:
+        return None
+    data = web.json(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{job_id}")
+    location = data.get("location")
+    return _posting(
+        role=_str(data.get("title")),
+        company=_str(data.get("company_name")),
+        location=_str(location.get("name")) if isinstance(location, dict) else None,
+        body=unescaped_html_to_text(_str(data.get("content")) or ""),
+        url=_str(data.get("absolute_url")),
+        link=link,
+        slug=board,
+    )
+
+
+def _lever(web: _Web, url: str, link: str) -> FetchedPosting | None:
+    if not (m := _LEVER.match(url)):
+        return None
+    host = "api.eu.lever.co" if m["eu"] else "api.lever.co"
+    data = web.json(f"https://{host}/v0/postings/{m['company']}/{m['id']}")
+    sections = [_str(data.get("descriptionPlain")) or html_to_text(_str(data.get("description")) or "")]
+    for item in data.get("lists") or []:
+        if isinstance(item, dict):
+            sections += [_str(item.get("text")), html_to_text(f"<ul>{_str(item.get('content')) or ''}</ul>")]
+    sections.append(_str(data.get("additionalPlain")))
+    categories = data.get("categories")
+    return _posting(
+        role=_str(data.get("text")),
+        company=None,
+        location=_str(categories.get("location")) if isinstance(categories, dict) else None,
+        body="\n\n".join(s for s in sections if s),
+        url=_str(data.get("hostedUrl")),
+        link=link,
+        slug=m["company"],
+    )
+
+
+def _ashby(web: _Web, url: str, link: str) -> FetchedPosting | None:
+    if not (m := _ASHBY.match(url)):
+        return None
+    org = unquote(m["org"])
+    if org.strip(". ") == "":
+        return None
+    board = web.json(f"https://api.ashbyhq.com/posting-api/job-board/{quote(org, safe='')}")
+    jobs = board.get("jobs")
+    job_id = m["id"].lower()
+    job = next((j for j in jobs if isinstance(j, dict) and str(j.get("id", "")).lower() == job_id), None) if isinstance(jobs, list) else None
+    if job is None:
+        raise _Miss
+    return _posting(
+        role=_str(job.get("title")),
+        company=None,
+        location=_str(job.get("location")),
+        body=_str(job.get("descriptionPlain")) or html_to_text(_str(job.get("descriptionHtml")) or ""),
+        url=_str(job.get("jobUrl")),
+        link=link,
+        slug=org,
+    )
+
+
+def _workable(web: _Web, url: str, link: str) -> FetchedPosting | None:
+    if not (m := _WORKABLE.match(url)):
+        return None
+    account, code = m["account"], m["code"]
+    job = web.json(f"https://apply.workable.com/api/v2/accounts/{account}/jobs/{code}")
+    try:
+        company = _str(web.json(f"https://apply.workable.com/api/v1/accounts/{account}").get("name"))
+    except _Miss:
+        company = None
+    where = job.get("location")
+    place = [_str(where.get(key)) for key in ("city", "country")] if isinstance(where, dict) else []
+    sections = (html_to_text(_str(job.get(key)) or "") for key in ("description", "requirements", "benefits"))
+    return _posting(
+        role=_str(job.get("title")),
+        company=company,
+        location=", ".join(p for p in place if p) or None,
+        body="\n\n".join(s for s in sections if s),
+        url=f"https://apply.workable.com/{account}/j/{code}/",
+        link=link,
+    )
+
+
+_BOARDS = (_greenhouse, _lever, _ashby, _workable)
+
+
+# ---------- any other page ----------
+
+
+def _organization(value: Any) -> str | None:
+    return _str(value.get("name")) if isinstance(value, dict) else _str(value)
+
+
+def _place(value: Any) -> str | None:
+    place = value[0] if isinstance(value, list) and value else value
+    address = place.get("address") if isinstance(place, dict) else None
+    if not isinstance(address, dict):
+        return None
+    parts = (_str(address.get(key)) for key in ("addressLocality", "addressRegion"))
+    return ", ".join(p for p in parts if p) or None
+
+
+def _read_page(web: _Web, link: str) -> FetchedPosting:
+    reply = web.get(link, _HTML)
+    if reply.status != 200:
+        raise FetchError(f"the page answered {reply.status}. {_PASTE}")
+    kind = reply.content_type.split(";", 1)[0].strip().lower()
+    if kind and "html" not in kind and kind != "text/plain":
+        raise FetchError(f"that link is not a web page. {_PASTE}")
+    page = read_page(reply.text())
+    if (found := page.job_posting) is not None:
+        try:
+            return _posting(
+                role=_str(found.get("title")),
+                company=_organization(found.get("hiringOrganization")),
+                location=_place(found.get("jobLocation")),
+                body=unescaped_html_to_text(_str(found.get("description")) or ""),
+                url=None,
+                link=link,
+            )
+        except _Miss:
+            pass  # an empty description: read the page's own text
+    if len(page.text) < MIN_PAGE_CHARS:
+        raise FetchError(f"couldn't find a job posting on that page (it may need a sign-in). {_PASTE}")
+    from_text, from_title = guess_job(page.text), guess_job(page.title or "")
+    return FetchedPosting(
+        text=page.text,
+        company=from_text.company or from_title.company,
+        role=from_text.role or from_title.role,
+        url=link,
+    )
+
+
+class PostingFetcher:
+    """Fetches postings. ``transport`` and ``resolve`` are swapped out in tests, so nothing touches the network."""
+
+    def __init__(self, transport: httpx.BaseTransport | None = None, resolve: Resolver = _resolve) -> None:
+        self._transport = transport
+        self._resolve = resolve
+
+    def fetch(self, url: str) -> FetchedPosting:
+        link = url.strip()
+        # trust_env=False: a proxy from the environment would resolve hosts itself, past the address check.
+        client = httpx.Client(transport=self._transport, timeout=TIMEOUT, headers=HEADERS, follow_redirects=False, trust_env=False)
+        with client:
+            web = _Web(client, self._resolve)
+            web.check(link)
+            posting = self._read(web, link)
+        return replace(posting, text=posting.text[:MAX_POSTING_CHARS])
+
+    @staticmethod
+    def _read(web: _Web, link: str) -> FetchedPosting:
+        board_url = web.get(link, _HTML).url if _WORKABLE_SHORT.match(link) else link
+        for board in _BOARDS:
+            try:
+                if (posting := board(web, board_url, link)) is not None:
+                    return posting
+            except _Miss:
+                break
+        return _read_page(web, link)

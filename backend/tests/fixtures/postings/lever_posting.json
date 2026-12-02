@@ -1,0 +1,17 @@
+{
+  "id": "5ac21346-8e0c-4494-8e7a-3eb92ff77902",
+  "text": "Data Analyst",
+  "hostedUrl": "https://jobs.lever.co/globex/5ac21346-8e0c-4494-8e7a-3eb92ff77902",
+  "applyUrl": "https://jobs.lever.co/globex/5ac21346-8e0c-4494-8e7a-3eb92ff77902/apply",
+  "categories": {"commitment": "Full-time", "location": "Remote, Canada", "team": "Analytics", "allLocations": ["Remote, Canada"]},
+  "createdAt": 1764000000000,
+  "workplaceType": "remote",
+  "description": "<div>At Globex, we turn data into decisions.</div>",
+  "descriptionPlain": "At Globex, we turn data into decisions.\n",
+  "lists": [
+    {"text": "What you'll need", "content": "<li>SQL and Python</li><li>Experience with Tableau</li>"},
+    {"text": "Bonus points", "content": "<li>dbt</li>"}
+  ],
+  "additional": "<div>We offer remote work.</div>",
+  "additionalPlain": "We offer remote work."
+}

@@ -337,3 +337,53 @@ def test_pdf_follows_the_arrangement(home, sample_tex: str) -> None:
     body = {"posting": POSTING, "fit_one_page": True, "arrangement": {"hidden": ["proj.notebook"]}}
     assert client.post("/api/tailor/pdf", json=body, headers=UI).status_code == 200
     assert "Notebook" not in seen[-1]
+
+
+class StubFetcher:
+    def __init__(self, result) -> None:
+        self.result = result
+        self.asked: list[str] = []
+
+    def fetch(self, url: str):
+        self.asked.append(url)
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+def test_fetch_posting(client: TestClient) -> None:
+    from app.tailor.fetch import FetchedPosting
+
+    stub = StubFetcher(FetchedPosting(text="Backend Developer\nInitech\n\nPython", company="Initech", role="Backend Developer",
+                                      url="https://job-boards.greenhouse.io/initech/jobs/1"))  # fmt: skip
+    client.app.state.posting_fetcher = stub
+    response = client.post("/api/tailor/fetch-posting", json={"url": " https://boards.greenhouse.io/initech/jobs/1 "}, headers=UI)
+    assert response.status_code == 200
+    assert response.json() == {
+        "text": "Backend Developer\nInitech\n\nPython",
+        "company": "Initech",
+        "role": "Backend Developer",
+        "url": "https://job-boards.greenhouse.io/initech/jobs/1",
+    }
+    assert stub.asked == ["https://boards.greenhouse.io/initech/jobs/1"]
+
+
+def test_fetch_posting_failure_is_explained(client: TestClient) -> None:
+    from app.tailor.fetch import FetchError
+
+    client.app.state.posting_fetcher = StubFetcher(FetchError("the page answered 404. Paste the posting instead."))
+    response = client.post("/api/tailor/fetch-posting", json={"url": "https://jobs.example/1"}, headers=UI)
+    assert response.status_code == 422
+    assert response.json() == {"detail": "the page answered 404. Paste the posting instead."}
+
+
+@pytest.mark.parametrize("payload", [{}, {"url": ""}, {"url": "https://x.example/" + "a" * 2000}, {"url": "x", "extra": 1}])
+def test_fetch_posting_validation(client: TestClient, payload: dict) -> None:
+    client.app.state.posting_fetcher = StubFetcher(AssertionError("never fetched"))
+    assert client.post("/api/tailor/fetch-posting", json=payload, headers=UI).status_code == 422
+
+
+def test_app_has_a_real_posting_fetcher(client: TestClient) -> None:
+    from app.tailor.fetch import PostingFetcher
+
+    assert isinstance(client.app.state.posting_fetcher, PostingFetcher)

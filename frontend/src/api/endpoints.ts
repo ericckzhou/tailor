@@ -13,6 +13,7 @@ import type {
   BulletsResponse,
   CheckResult,
   ExperienceHeading,
+  FetchedPosting,
   GapsResponse,
   ImportCheck,
   ImportDraft,
@@ -153,6 +154,8 @@ export const api = {
   fillGaps: (posting: string, options: TailorOptions, edits: ResumeEdits = NO_EDITS) =>
     postJson<GapsResponse>("/api/rewrite/gaps", withEdits({ posting, options }, edits)),
 
+  /** The posting at ``url`` as text; a link that can't be read fails with the reason. */
+  fetchPosting: (url: string) => postJson<FetchedPosting>("/api/tailor/fetch-posting", { url }),
   tailorPreview: (posting: string, options: TailorOptions, edits: ResumeEdits = NO_EDITS) =>
     postJson<TailorPreview>("/api/tailor/preview", withEdits({ posting, options }, edits)),
   tailorPdf: async (

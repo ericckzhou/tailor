@@ -3,6 +3,7 @@ import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
 import type {
   Arrangement,
+  FetchedPosting,
   GapsResponse,
   JobGuess,
   PdfPreview,
@@ -19,6 +20,7 @@ import { NO_ARRANGEMENT } from "../components/arrange";
 import { ExportForm } from "../components/ExportForm";
 import { MissingTerms } from "../components/MissingTerms";
 import { ErrorNotice } from "../components/Notice";
+import { PostingLink } from "../components/PostingLink";
 import { ResumePane } from "../components/ResumePane";
 import { TailoredContent } from "../components/TailoredContent";
 import { TailorReportView } from "../components/TailorReportView";
@@ -142,6 +144,9 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   const [tailored, setTailored] = useState(draft?.tailored ?? false);
   // The posting box folds away once tailored, so the results sit near the top.
   const [postingOpen, setPostingOpen] = useState(!draft?.tailored);
+  // Link to the posting, kept as the application's job link; and the posting last read from a link.
+  const [jobUrl, setJobUrl] = useState(draft?.jobUrl ?? "");
+  const fetched = useRef<FetchedPosting | null>(null);
 
   useEffect(() => {
     const saved: TailorDraft = {
@@ -162,9 +167,10 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
       skillLabels,
       places,
       arrangement,
+      jobUrl,
     };
     saveDraft(saved);
-  }, [posting, maxBullets, maxProjects, fitOnePage, company, role, pay, tailored, gaps, ticked, baseSkills, bulletEdits, skillEdits, wordings, skillLabels, places, arrangement]);
+  }, [posting, maxBullets, maxProjects, fitOnePage, company, role, pay, tailored, gaps, ticked, baseSkills, bulletEdits, skillEdits, wordings, skillLabels, places, arrangement, jobUrl]);
   // Results from a run that was superseded (posting edited, Tailor clicked again) are dropped.
   const run = useRef(0);
   // The rebuild waiting for the user to stop moving things.
@@ -181,8 +187,10 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   };
 
   const autofill = (job: JobGuess) => {
-    setCompany((field) => applyGuess(field, job.company));
-    setRole((field) => applyGuess(field, job.role));
+    // A posting read from its job board names its company and role more surely than a guess from the text.
+    const read = fetched.current?.text === posting ? fetched.current : null;
+    setCompany((field) => applyGuess(field, read?.company ?? job.company));
+    setRole((field) => applyGuess(field, read?.role ?? job.role));
     setPay((field) => applyGuess(field, job.compensation));
   };
 
@@ -362,6 +370,16 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setBusy(null);
   };
 
+  /** Use the posting read from its link, and keep the link for the application. */
+  const takeFetched = (found: FetchedPosting) => {
+    fetched.current = found;
+    onPostingChange(found.text);
+    setPostingOpen(true);
+    setJobUrl(found.url);
+    setCompany((field) => applyGuess(field, found.company));
+    setRole((field) => applyGuess(field, found.role));
+  };
+
   const stale = built !== null && (built.fitOnePage !== fitOnePage || !sameLimits(built.options, options));
   const guessed = [company, role, pay].some((field) => !field.typed && field.value !== "");
 
@@ -371,6 +389,9 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
       <div className="tailor-layout">
         <div className="tailor-main">
           <div className="card">
+            {(postingOpen || !posting.trim()) && (
+              <PostingLink url={jobUrl} onUrlChange={setJobUrl} onFetched={takeFetched} disabled={busy !== null} />
+            )}
             {postingOpen || !posting.trim() ? (
               <textarea
                 aria-label="Job posting"
@@ -425,6 +446,8 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 onRoleChange={(value) => setRole(typeInto(value))}
                 pay={pay.value}
                 onPayChange={(value) => setPay(typeInto(value))}
+                jobUrl={jobUrl}
+                onJobUrlChange={setJobUrl}
                 guessed={guessed}
               />
               {score && (

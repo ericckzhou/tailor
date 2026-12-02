@@ -16,6 +16,7 @@ from app.models.resume import Resume
 from app.profile.store import ProfileStore, profile_version
 from app.tailor.arrangement import Arrangement
 from app.tailor.compensation import format_compensation, guess_compensation
+from app.tailor.fetch import FetchError, PostingFetcher
 from app.tailor.job import guess_job
 from app.tailor.plan import TailorOptions, TailorResult, tailor
 from app.tailor.posting import MAX_POSTING_CHARS
@@ -41,6 +42,27 @@ class PreviewRequest(BaseModel):
 
 class PdfRequest(PreviewRequest):
     fit_one_page: bool = False
+
+
+class FetchPostingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    url: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/fetch-posting")
+def fetch_posting(body: FetchPostingRequest, request: Request) -> dict:
+    """The posting at ``url`` as text, with the company and role when they could be read.
+
+    ``url`` is the posting's own link, to keep as the application's job link.
+    A link that can't be read answers 422 with the reason; the user pastes the posting instead.
+    """
+    fetcher: PostingFetcher = request.app.state.posting_fetcher
+    try:
+        posting = fetcher.fetch(body.url)
+    except FetchError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    return asdict(posting)
 
 
 def _entries(result: TailorResult, profile: Resume) -> list[dict]:

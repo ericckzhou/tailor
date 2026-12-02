@@ -27,6 +27,7 @@ from app.rewrite.claude_code import ClaudeCodeRewriter, find_claude_cli
 from app.rewrite.local import LocalRewriter
 from app.rewrite.provider import Rewriter, find_rewriter
 from app.rewrite.router import router as rewrite_router
+from app.tailor.fetch import PostingFetcher
 from app.tailor.router import router as tailor_router
 
 __all__ = ["create_app", "main"]
@@ -73,6 +74,7 @@ def create_app(
     app.state.ai = _ai_choice(settings, rewriter, local)
     app.state.extractor = _extractor(settings, rewriter) if extractor is _DEFAULT else extractor
     app.state.import_key = secrets.token_bytes(32)  # signs extracted drafts; new on every start
+    app.state.posting_fetcher = PostingFetcher()
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

@@ -323,6 +323,14 @@ export interface TailoredBullet {
 }
 
 /** The posting's company, role and pay, guessed from its text; null when unsure. */
+/** A posting read from its link. ``url`` is the posting's own link, kept as the application's job link. */
+export interface FetchedPosting {
+  text: string;
+  company: string | null;
+  role: string | null;
+  url: string;
+}
+
 export interface JobGuess {
   company: string | null;
   role: string | null;

@@ -5,7 +5,7 @@ Tailor your resume to each job posting in one click, without it ever making thin
 You import your LaTeX resume once. For each job, paste the posting and tailor picks your most relevant experience and wordings, fits it on one page, and shows a live PDF preview with a match score. When you send it, tailor keeps a copy of exactly what went out.
 
 - **Honest by design.** Every line is a wording you approved. Each one is fact-checked against the bullet's numbers, technologies and level of ownership, and anything unchecked is flagged.
-- **Private.** Everything runs on your own computer (`127.0.0.1`). Your resume and applications stay in the `private/` folder, which git ignores.
+- **Private.** Everything runs on your own computer (`127.0.0.1`). Your resume and applications stay in the `private/` folder, which git ignores. The only requests tailor makes to the internet are to the AI you choose and, when you click **Fetch posting**, to the job posting's link.
 - **AI is optional.** Claude or a local model can suggest wordings, but tailoring works fine without them.
 
 ## Quick start
@@ -50,7 +50,7 @@ Open **http://127.0.0.1:8417** in your browser. To stop, press `Ctrl+C` in the t
 ### 4. Your first tailored resume
 
 1. **Profile tab:** upload your resume's `.tex` file, check what was found, and import it. It must use [Jake's resume template](https://github.com/jakegut/resume).
-2. **Tailor tab:** paste a job posting and click **Tailor**. Review the preview, then click **Save and export**.
+2. **Tailor tab:** paste a job posting (or its link, then **Fetch posting**) and click **Tailor**. Review the preview, then click **Save and export**.
 3. **Applications tab:** update each application's status as you hear back.
 
 ## Using tailor
@@ -70,6 +70,8 @@ Paste a posting and click **Tailor**. tailor fills in the company and role, pick
 - a live PDF preview, kept to one page if you like
 - a **match score**: how much of what the posting asks for is on the page
 - which posting terms your resume covers, and which it's missing
+
+**From a link:** paste the posting's link and click **Fetch posting** instead of copying the text. Greenhouse, Lever, Ashby and Workable postings are read through each board's public API; any other job page is read as a web page. Sites that need a sign-in (LinkedIn, Indeed) can't be read, so paste those postings instead. The link is saved as the application's **Job link**. tailor only fetches public web addresses, never your local network, and sends nothing but the link itself.
 
 Then you can fine-tune the page:
 

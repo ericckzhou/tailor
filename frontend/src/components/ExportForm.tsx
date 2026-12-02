@@ -24,6 +24,9 @@ interface Props {
   /** The posting's pay as text; the server reads the amounts from it. */
   pay: string;
   onPayChange: (value: string) => void;
+  /** Link to the posting, saved as the application's job link. */
+  jobUrl: string;
+  onJobUrlChange: (value: string) => void;
   /** True when company, role or pay were filled in from the posting, not typed. */
   guessed?: boolean;
   onCreated?: (record: ApplicationRecord) => void;
@@ -51,10 +54,9 @@ function Field({ label, area, value, onChange, optional, ...input }: FieldProps)
 
 /** Archive this tailored resume as an application and offer the PDF to send. */
 export function ExportForm(props: Props) {
-  const { posting, options, fitOnePage, edits, company, role, onCompanyChange, onRoleChange, pay, onPayChange, guessed, onCreated } =
-    props;
+  const { posting, options, fitOnePage, edits, company, role, onCompanyChange, onRoleChange, pay, onPayChange, jobUrl, onJobUrlChange } = props;
+  const { guessed, onCreated } = props;
   const [date, setDate] = useState(today());
-  const [jobUrl, setJobUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [record, setRecord] = useState<ApplicationRecord | null>(null);
@@ -105,7 +107,7 @@ export function ExportForm(props: Props) {
           maxLength={200}
           placeholder="$120,000 – $150,000 / year"
         />
-        <Field label="Job link" area="link" optional type="url" value={jobUrl} onChange={setJobUrl} placeholder="https://…" />
+        <Field label="Job link" area="link" optional type="url" value={jobUrl} onChange={onJobUrlChange} placeholder="https://…" />
       </div>
       <div className="row">
         <button type="submit" className="primary" disabled={busy || !company.trim() || !role.trim()}>
