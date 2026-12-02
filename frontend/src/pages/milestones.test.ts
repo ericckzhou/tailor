@@ -3,6 +3,7 @@ import type { ApplicationEvent } from "../api/types";
 import {
   applicationLink,
   linkedApplication,
+  relativeDays,
   addDays,
   describeWhen,
   googleCalendarUrl,
@@ -136,5 +137,15 @@ describe("application links", () => {
     expect(linkedApplication("#applications")).toBeNull();
     expect(linkedApplication("#calendar")).toBeNull();
     expect(linkedApplication("#applications/%E0%A4%A")).toBeNull();
+  });
+});
+
+describe("relativeDays", () => {
+  it("counts whole days either way, across month ends", () => {
+    expect(relativeDays("2026-12-01", "2026-12-01")).toBe("today");
+    expect(relativeDays("2026-12-02", "2026-12-01")).toBe("tomorrow");
+    expect(relativeDays("2026-11-30", "2026-12-01")).toBe("yesterday");
+    expect(relativeDays("2027-01-03", "2026-12-29")).toBe("in 5 days");
+    expect(relativeDays("2026-11-28", "2026-12-01")).toBe("3 days ago");
   });
 });

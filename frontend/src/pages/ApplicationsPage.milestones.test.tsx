@@ -130,6 +130,18 @@ describe("ApplicationsPage milestones", () => {
     expect(screen.queryByRole("button", { name: /Set Dev at Acme to/ })).not.toBeInTheDocument();
   });
 
+  it("opens the add form from the panel header, leaving one Add milestone button", async () => {
+    mock({}, { [`GET ${BASE}/events`]: { body: { events: [] } } });
+    render(<ApplicationsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Milestones for Dev at Acme" }));
+    const panel = await screen.findByRole("region", { name: "Milestones" });
+    expect(within(panel).getByText(/No milestones yet/)).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Add milestone" }));
+    expect(within(panel).getByLabelText("Type")).toBeInTheDocument();
+    expect(within(panel).queryByText(/No milestones yet/)).not.toBeInTheDocument();
+    expect(within(panel).getAllByRole("button", { name: "Add milestone" })).toHaveLength(1); // the form's submit
+  });
+
   it("links to the tracking page from the row", async () => {
     mock({ application: { ...record, tracking_url: "https://careers.acme.example/me" } });
     render(<ApplicationsPage />);

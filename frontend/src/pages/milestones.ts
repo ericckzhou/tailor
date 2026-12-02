@@ -156,3 +156,14 @@ export function linkedApplication(hash: string): string | null {
     return null; // a malformed %-escape typed by hand
   }
 }
+
+/** "today", "tomorrow", "in 5 days", "yesterday" or "3 days ago", counted from ``today``. */
+export function relativeDays(ymd: string, today: string): string {
+  const [y1 = 0, m1 = 1, d1 = 1] = ymd.split("-").map(Number);
+  const [y0 = 0, m0 = 1, d0 = 1] = today.split("-").map(Number);
+  const days = Math.round((Date.UTC(y1, m1 - 1, d1) - Date.UTC(y0, m0 - 1, d0)) / DAY_MS);
+  if (days === 0) return "today";
+  if (days === 1) return "tomorrow";
+  if (days === -1) return "yesterday";
+  return days > 0 ? `in ${days} days` : `${-days} days ago`;
+}

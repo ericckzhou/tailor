@@ -25,12 +25,13 @@ import {
 import {
   addDays,
   applicationLink,
-  describeWhen,
   EVENT_KIND_LABELS,
   googleCalendarUrl,
   localToday,
+  relativeDays,
   STATUS_LABELS,
 } from "./milestones";
+import { MilestoneDate } from "../components/MilestoneDate";
 
 const KIND_FILTERS: readonly KindFilter[] = ["all", ...EVENT_KINDS];
 const KIND_FILTER_LABELS: Record<KindFilter, string> = { all: "All milestones", ...EVENT_KIND_LABELS };
@@ -117,16 +118,19 @@ function Upcoming({ events, today, loading }: UpcomingProps) {
       ) : (
         <ul className="milestones">
           {events.map((e) => (
-            <li key={e.id} className="milestone">
-              <span className="milestone-when">{describeWhen(e, today)}</span>
+            <li key={e.id} className={`milestone cal-kind-${e.kind}`}>
+              <MilestoneDate date={e.date} time={e.time} today={today} />
               <span className="milestone-what">
-                <span className={e.kind === "offer_deadline" ? "tag tag-edit" : "tag tag-accent"}>
-                  {EVENT_KIND_LABELS[e.kind]}
+                <span className="milestone-line">
+                  <span className={e.kind === "offer_deadline" ? "tag tag-edit" : "tag tag-accent"}>
+                    {EVENT_KIND_LABELS[e.kind]}
+                  </span>
+                  <span className="milestone-relative">{relativeDays(e.date, today)}</span>
                 </span>
-                <a href={applicationLink(e.application_id)}>
+                <a className="milestone-name" href={applicationLink(e.application_id)}>
                   {e.role} at {e.company}
                 </a>
-                {e.title && <span>{e.title}</span>}
+                {e.title && <span className="milestone-notes-text">{e.title}</span>}
               </span>
               <span className="row milestone-actions">
                 <a

@@ -1,7 +1,8 @@
 import { type FormEvent, useState } from "react";
 import { api } from "../api/endpoints";
 import type { ApplicationEvent, ApplicationRecord, EventInput } from "../api/types";
-import { describeWhen, EVENT_KIND_LABELS, googleCalendarUrl, isHttpUrl } from "../pages/milestones";
+import { EVENT_KIND_LABELS, googleCalendarUrl, isHttpUrl, relativeDays } from "../pages/milestones";
+import { MilestoneDate } from "./MilestoneDate";
 import { MilestoneForm } from "./MilestoneForm";
 import { ErrorNotice } from "./Notice";
 import { ConfirmDelete, useAction } from "./useAction";
@@ -35,33 +36,42 @@ function TrackingLink({ application, onChange }: TrackingLinkProps) {
     void save(url === "" ? null : url);
   }
 
+  const startEditing = () => {
+    setDraft(saved ?? "");
+    setInvalid(false);
+    setEditing(true);
+  };
+
   if (!editing) {
     return (
-      <div className="row tracking-link">
-        <span className="timeline-label">Tracking link</span>
+      <section className="timeline-part timeline-track" aria-labelledby={`track-${application.id}`}>
+        <div className="timeline-head">
+          <h4 id={`track-${application.id}`} className="timeline-label">
+            Tracking link
+          </h4>
+          {saved && (
+            <button type="button" className="small" onClick={startEditing}>
+              Change
+            </button>
+          )}
+        </div>
         {saved ? (
-          <a href={saved} target="_blank" rel="noopener noreferrer">
+          <a className="tracking-open" href={saved} target="_blank" rel="noopener noreferrer">
             Check status ↗
           </a>
         ) : (
-          <span className="muted">None yet: paste the page where you check on this application.</span>
+          <div className="timeline-empty">
+            <p>Paste the page where you check on this application.</p>
+            <button type="button" className="small" onClick={startEditing}>
+              Add link
+            </button>
+          </div>
         )}
-        <button
-          type="button"
-          className="small"
-          onClick={() => {
-            setDraft(saved ?? "");
-            setInvalid(false);
-            setEditing(true);
-          }}
-        >
-          {saved ? "Change" : "Add link"}
-        </button>
-      </div>
+      </section>
     );
   }
   return (
-    <form className="row tracking-link" noValidate onSubmit={submit}>
+    <form className="timeline-part timeline-track tracking-form" noValidate onSubmit={submit}>
       <label className="tracking-input">
         Tracking link
         <input
@@ -77,17 +87,19 @@ function TrackingLink({ application, onChange }: TrackingLinkProps) {
           }}
         />
       </label>
-      <button type="submit" className="small primary" disabled={busy}>
-        Save
-      </button>
-      {saved && (
-        <button type="button" className="small" disabled={busy} onClick={() => void save(null)}>
-          Remove
+      <div className="row tracking-buttons">
+        <button type="submit" className="small primary" disabled={busy}>
+          Save
         </button>
-      )}
-      <button type="button" className="small" disabled={busy} onClick={() => setEditing(false)}>
-        Cancel
-      </button>
+        {saved && (
+          <button type="button" className="small" disabled={busy} onClick={() => void save(null)}>
+            Remove
+          </button>
+        )}
+        <button type="button" className="small" disabled={busy} onClick={() => setEditing(false)}>
+          Cancel
+        </button>
+      </div>
       {invalid && <p className="field-error">Use a link that starts with http:// or https://.</p>}
       <ErrorNotice error={error} />
     </form>
@@ -128,11 +140,14 @@ function MilestoneItem({ event, application, today, onSaved, onRemoved }: Milest
     );
   }
   return (
-    <li className={past ? "milestone milestone-past" : "milestone"}>
-      <span className="milestone-when">{describeWhen(event, today)}</span>
+    <li className={`milestone cal-kind-${event.kind}${past ? " milestone-past" : ""}`}>
+      <MilestoneDate date={event.date} time={event.time} today={today} />
       <span className="milestone-what">
-        <span className={event.kind === "offer_deadline" ? "tag tag-edit" : "tag tag-accent"}>
-          {EVENT_KIND_LABELS[event.kind]}
+        <span className="milestone-line">
+          <span className={event.kind === "offer_deadline" ? "tag tag-edit" : "tag tag-accent"}>
+            {EVENT_KIND_LABELS[event.kind]}
+          </span>
+          <span className="milestone-relative">{relativeDays(event.date, today)}</span>
         </span>
         {event.title && <span className="milestone-name">{event.title}</span>}
         {event.notes && <span className="milestone-notes-text">{event.notes}</span>}
@@ -181,50 +196,56 @@ export function ApplicationTimeline({ application, today, onApplicationChange, o
     if (ok) setAdding(false);
   }
 
+  const headingId = `milestones-${application.id}`;
   return (
     <div className="timeline">
       <TrackingLink application={application} onChange={onApplicationChange} />
-      <div className="timeline-label">Milestones</div>
-      <ErrorNotice error={events.error} />
-      {events.loading && !events.data && <p className="loading">Loading…</p>}
-      {events.data && list.length === 0 && !adding && (
-        <p className="muted">No milestones yet. Add an online assessment, interview or offer deadline.</p>
-      )}
-      {list.length > 0 && (
-        <ul className="milestones">
-          {list.map((e) => (
-            <MilestoneItem
-              key={e.id}
-              event={e}
-              application={application}
-              today={today}
-              onSaved={async (saved) => replaceAll(list.map((x) => (x.id === saved.id ? saved : x)))}
-              onRemoved={async (id) => {
-                await api.removeEvent(application.id, id);
-                replaceAll(list.filter((x) => x.id !== id));
-              }}
+      <section className="timeline-part timeline-milestones" aria-labelledby={headingId}>
+        <div className="timeline-head">
+          <h4 id={headingId} className="timeline-label">
+            Milestones{list.length > 0 && <span className="timeline-count">{list.length}</span>}
+          </h4>
+          {events.data && !adding && (
+            <button type="button" className="small" onClick={() => setAdding(true)}>
+              <span aria-hidden="true">+ </span>Add milestone
+            </button>
+          )}
+        </div>
+        <ErrorNotice error={events.error} />
+        {events.loading && !events.data && <p className="loading">Loading…</p>}
+        {adding && (
+          <div className="milestone-adding">
+            <MilestoneForm
+              defaultDate={today}
+              busy={add.busy}
+              submitLabel="Add milestone"
+              onCancel={() => setAdding(false)}
+              onSubmit={(input) => void create(input)}
             />
-          ))}
-        </ul>
-      )}
-      {adding ? (
-        <>
-          <MilestoneForm
-            defaultDate={today}
-            busy={add.busy}
-            submitLabel="Add milestone"
-            onCancel={() => setAdding(false)}
-            onSubmit={(input) => void create(input)}
-          />
-          <ErrorNotice error={add.error} />
-        </>
-      ) : (
-        events.data && (
-          <button type="button" className="small" onClick={() => setAdding(true)}>
-            Add milestone
-          </button>
-        )
-      )}
+            <ErrorNotice error={add.error} />
+          </div>
+        )}
+        {events.data && list.length === 0 && !adding && (
+          <p className="timeline-empty">No milestones yet. Add an online assessment, interview or offer deadline.</p>
+        )}
+        {list.length > 0 && (
+          <ul className="milestones">
+            {list.map((e) => (
+              <MilestoneItem
+                key={e.id}
+                event={e}
+                application={application}
+                today={today}
+                onSaved={async (saved) => replaceAll(list.map((x) => (x.id === saved.id ? saved : x)))}
+                onRemoved={async (id) => {
+                  await api.removeEvent(application.id, id);
+                  replaceAll(list.filter((x) => x.id !== id));
+                }}
+              />
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
