@@ -382,6 +382,12 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
 
   const stale = built !== null && (built.fitOnePage !== fitOnePage || !sameLimits(built.options, options));
   const guessed = [company, role, pay].some((field) => !field.typed && field.value !== "");
+  // Shown in the folded card too, so a rerun's progress stays visible.
+  const tailorButton = (
+    <button type="button" className="primary" disabled={!posting.trim() || busy !== null} onClick={tailorToPosting}>
+      {busy ? BUSY_LABEL[busy] : "Tailor"}
+    </button>
+  );
 
   return (
     <section className="tailor-page">
@@ -393,43 +399,42 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
               <PostingLink url={jobUrl} onUrlChange={setJobUrl} onFetched={takeFetched} disabled={busy !== null} />
             )}
             {postingOpen || !posting.trim() ? (
-              <textarea
-                aria-label="Job posting"
-                rows={10}
-                maxLength={MAX_POSTING}
-                value={posting}
-                placeholder="Paste the job posting here."
-                onChange={(e) => onPostingChange(e.target.value)}
-              />
+              <>
+                <textarea
+                  aria-label="Job posting"
+                  rows={10}
+                  maxLength={MAX_POSTING}
+                  value={posting}
+                  placeholder="Paste the job posting here."
+                  onChange={(e) => onPostingChange(e.target.value)}
+                />
+                <div className="grid">
+                  <label>
+                    Max bullets per entry
+                    <input inputMode="numeric" value={maxBullets} onChange={(e) => setMaxBullets(e.target.value)} placeholder="no limit" />
+                  </label>
+                  <label>
+                    Max projects
+                    <input inputMode="numeric" value={maxProjects} onChange={(e) => setMaxProjects(e.target.value)} placeholder="no limit" />
+                  </label>
+                </div>
+                <label className="check">
+                  <input type="checkbox" checked={fitOnePage} onChange={(e) => setFitOnePage(e.target.checked)} /> Keep it to
+                  one page
+                </label>
+                <div className="row">{tailorButton}</div>
+              </>
             ) : (
               <div className="posting-folded">
                 <span className="posting-title" title={postingTitle(posting)}>
                   {postingTitle(posting)}
                 </span>
                 <button type="button" onClick={() => setPostingOpen(true)}>
-                  Show posting
+                  Edit posting
                 </button>
+                {tailorButton}
               </div>
             )}
-            <div className="grid">
-              <label>
-                Max bullets per entry
-                <input inputMode="numeric" value={maxBullets} onChange={(e) => setMaxBullets(e.target.value)} placeholder="no limit" />
-              </label>
-              <label>
-                Max projects
-                <input inputMode="numeric" value={maxProjects} onChange={(e) => setMaxProjects(e.target.value)} placeholder="no limit" />
-              </label>
-            </div>
-            <label className="check">
-              <input type="checkbox" checked={fitOnePage} onChange={(e) => setFitOnePage(e.target.checked)} /> Keep it to
-              one page
-            </label>
-            <div className="row">
-              <button type="button" className="primary" disabled={!posting.trim() || busy !== null} onClick={tailorToPosting}>
-                {busy ? BUSY_LABEL[busy] : "Tailor"}
-              </button>
-            </div>
             <ErrorNotice error={error} />
           </div>
 

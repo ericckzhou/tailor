@@ -221,7 +221,7 @@ label.check {
 .field-optional { font-weight: 400; color: var(--faint); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
 .row .hint { margin: 0; }
-.posting-folded { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.posting-folded { display: flex; align-items: center; gap: 12px; }
 .posting-title { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- buttons ---------- */
