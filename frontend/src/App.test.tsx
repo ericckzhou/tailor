@@ -18,6 +18,8 @@ describe("App", () => {
   it("maps hashes to tabs", () => {
     expect(tabFromHash("#tailor")).toBe("tailor");
     expect(tabFromHash("#nope")).toBe("profile");
+    expect(tabFromHash("#calendar")).toBe("calendar");
+    expect(tabFromHash("#applications/2026-11-30_acme_dev")).toBe("applications");
     expect(tabFromHash("")).toBe("profile");
   });
 

@@ -185,3 +185,84 @@ tr.row-details > td { background: var(--sunken); padding: 14px 16px 18px; white-
   .milestone, .milestone-form { grid-template-columns: minmax(0, 1fr); }
   .milestone-actions { justify-content: flex-start; }
 }
+
+/* Arriving from the calendar: the linked row glows once, then settles. */
+tr.is-linked > td { animation: linked-row 2.4s var(--ease-out); }
+@keyframes linked-row { from { background: var(--brass-soft); } to { background: transparent; } }
+
+/* ---------- calendar ---------- */
+
+.upcoming { display: grid; gap: 8px; margin-bottom: 18px; max-width: 880px; }
+.upcoming p { margin: 0; }
+
+.cal-card { padding: 14px 16px 16px; }
+.cal-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
+.cal-month { margin: 0; font-size: 17px; font-weight: 600; }
+.cal-nav { margin: 0; gap: 6px; flex-wrap: nowrap; }
+.cal-nav button { min-width: 34px; }
+
+.cal-weekdays, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-weekdays { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.cal-weekdays span { padding: 0 8px 6px; }
+.cal-grid {
+  list-style: none; margin: 0; padding: 0;
+  border-top: 1px solid var(--line); border-left: 1px solid var(--line);
+}
+.cal-day {
+  min-height: 104px; min-width: 0; padding: 6px 6px 8px;
+  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--surface);
+}
+.cal-day.is-outside { background: var(--sunken); }
+.cal-day.is-outside .cal-daynum { color: var(--faint); }
+.cal-daynum {
+  display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted);
+}
+.cal-day.is-today .cal-daynum { background: var(--accent); color: var(--on-accent); }
+/* The full date is for screen readers in the grid and becomes the heading in the phone list. */
+.cal-daylong {
+  position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+.cal-events { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
+.cal-event {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px;
+  padding: 3px 6px 4px; border-radius: 6px; border-left: 3px solid var(--cal-kind, var(--line-strong));
+  background: var(--sunken); color: var(--ink); text-decoration: none; font-size: 12px; line-height: 16px;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.cal-event:hover { background: var(--hover); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.cal-event-time { font-variant-numeric: tabular-nums; color: var(--muted); }
+.cal-event-company { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-event-time + .cal-event-company { grid-column: 2; }
+.cal-event-company:first-child { grid-column: 1 / -1; }
+.cal-event-kind { grid-column: 1 / -1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-event.is-closed { opacity: 0.6; }
+.cal-kind-assessment { --cal-kind: var(--brass); }
+.cal-kind-interview { --cal-kind: var(--accent); }
+.cal-kind-offer_deadline { --cal-kind: var(--warn); }
+.cal-kind-follow_up { --cal-kind: var(--pos); }
+.cal-kind-other { --cal-kind: var(--line-strong); }
+
+.cal-empty { margin: 12px 0 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  tr.is-linked > td { animation: none; background: var(--brass-soft); }
+  .cal-event { transition: none; }
+}
+
+/* Phone width: the month becomes a list of the days that have milestones. */
+@media (max-width: 640px) {
+  .cal-card { padding: 12px; }
+  .cal-weekdays { display: none; }
+  .cal-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; border: 0; }
+  .cal-day { display: none; min-height: 0; padding: 0; border: 0; background: none; }
+  .cal-day.has-events:not(.is-outside) { display: block; }
+  .cal-daynum { display: none; }
+  .cal-daylong {
+    position: static; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal;
+    font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  .cal-day.is-today .cal-daylong { color: var(--accent); }
+  .cal-event { padding: 8px 10px; font-size: 13px; line-height: 18px; }
+}

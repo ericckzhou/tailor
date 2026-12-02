@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { ApplicationRecord, CalendarEvent } from "../api/types";
 import { type Handler, mockApi, type Reply } from "../test/mockApi";
 import { ApplicationsPage } from "./ApplicationsPage";
-import { addDays, localToday, milestoneWindow } from "./milestones";
+import { addDays, applicationLink, localToday, milestoneWindow } from "./milestones";
 
 const today = localToday();
 const ID = "2026-11-30_acme_dev";
@@ -79,6 +79,23 @@ describe("ApplicationsPage milestones", () => {
     render(<ApplicationsPage />);
     expect(await screen.findByText(/^Deadline passed/)).toHaveClass("tag-bad");
     expect(screen.getByText(/^Interview ·/)).toBeInTheDocument();
+  });
+
+  it("opens and highlights the application a calendar link names, then tidies the hash", async () => {
+    mock({}, { [`GET ${BASE}/events`]: { body: { events: [] } } });
+    window.history.replaceState(null, "", applicationLink(ID));
+    try {
+      render(<ApplicationsPage />);
+      expect(await screen.findByRole("button", { name: "Milestones for Dev at Acme" })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      expect(document.getElementById(`application-${ID}`)).toHaveClass("is-linked");
+      expect(document.getElementById(`timeline-${ID}`)).toBeInTheDocument();
+      expect(window.location.hash).toBe("#applications");
+    } finally {
+      window.history.replaceState(null, "", "#");
+    }
   });
 
   it("links to the tracking page from the row", async () => {

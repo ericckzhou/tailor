@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ApplicationEvent } from "../api/types";
 import {
+  applicationLink,
+  linkedApplication,
   addDays,
   describeWhen,
   googleCalendarUrl,
@@ -121,5 +123,18 @@ describe("isHttpUrl", () => {
     expect(isHttpUrl("javascript:alert(1)")).toBe(false);
     expect(isHttpUrl("https://exa mple.com")).toBe(false);
     expect(isHttpUrl("example.com")).toBe(false);
+  });
+});
+
+describe("application links", () => {
+  it("round-trips an application id through the hash", () => {
+    const id = "2026-11-30_acme & co_dev";
+    expect(linkedApplication(applicationLink(id))).toBe(id);
+  });
+
+  it("ignores other hashes and malformed escapes", () => {
+    expect(linkedApplication("#applications")).toBeNull();
+    expect(linkedApplication("#calendar")).toBeNull();
+    expect(linkedApplication("#applications/%E0%A4%A")).toBeNull();
   });
 });

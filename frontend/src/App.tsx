@@ -5,6 +5,7 @@ import { AiToggle } from "./components/AiToggle";
 import { AI_OFF, AiContext } from "./components/aiContext";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { ApplicationsPage } from "./pages/ApplicationsPage";
+import { CalendarPage } from "./pages/CalendarPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TailorPage } from "./pages/TailorPage";
@@ -13,13 +14,14 @@ export const TABS = [
   { id: "profile", label: "Profile" },
   { id: "tailor", label: "Tailor" },
   { id: "applications", label: "Applications" },
+  { id: "calendar", label: "Calendar" },
   { id: "settings", label: "Settings" },
 ] as const;
 
 export type TabId = (typeof TABS)[number]["id"];
 
 export function tabFromHash(hash: string): TabId {
-  const id = hash.replace(/^#/, "");
+  const id = hash.replace(/^#/, "").split("/")[0]; // "#applications/<id>" opens one application
   if (id === "wordings") return "profile"; // wordings are edited on the Profile tab now
   return TABS.find((t) => t.id === id)?.id ?? "profile";
 }
@@ -83,6 +85,7 @@ export function App() {
           <TailorPage aiAvailable={rewrite.available} />
         </div>
         {tab === "applications" && <ApplicationsPage />}
+        {tab === "calendar" && <CalendarPage />}
         {tab === "settings" && <SettingsPage />}
       </main>
       </AiContext.Provider>

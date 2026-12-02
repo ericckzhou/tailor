@@ -131,3 +131,28 @@ export function googleCalendarUrl(
 export function isHttpUrl(value: string): boolean {
   return /^https?:\/\/\S+$/i.test(value);
 }
+
+export const STATUS_LABELS: Record<ApplicationStatus, string> = {
+  applied: "Applied",
+  assessment: "Assessment",
+  interviewing: "Interviewing",
+  offer: "Offer",
+  rejected: "Rejected",
+  withdrawn: "Withdrawn",
+};
+
+/** Where the calendar sends a click: the Applications tab with that application's milestones open. */
+export function applicationLink(applicationId: string): string {
+  return `#applications/${encodeURIComponent(applicationId)}`;
+}
+
+/** The application ``applicationLink`` named, if the hash is one. */
+export function linkedApplication(hash: string): string | null {
+  const match = /^#?applications\/(.+)$/.exec(hash);
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null; // a malformed %-escape typed by hand
+  }
+}

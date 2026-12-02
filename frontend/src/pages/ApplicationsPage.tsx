@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
 import { APPLICATION_STATUSES, type ApplicationRecord, type ApplicationStatus, type CalendarEvent } from "../api/types";
@@ -14,16 +14,16 @@ import { type CustomBounds, type DatePreset, inRange, rangeFor } from "./dateFil
 import { formatPay, parseAmount, paysAtLeast } from "./payFilter";
 import { inScoreBand, SCORE_BAND_LABELS, SCORE_BANDS, type ScoreBand } from "./scoreFilter";
 import { DeleteIcon } from "../components/DeleteIcon";
-import { describeWhen, EVENT_KIND_LABELS, localToday, milestoneWindow, nextMilestone, overdueDeadline } from "./milestones";
-
-const STATUS_LABELS: Record<ApplicationStatus, string> = {
-  applied: "Applied",
-  assessment: "Assessment",
-  interviewing: "Interviewing",
-  offer: "Offer",
-  rejected: "Rejected",
-  withdrawn: "Withdrawn",
-};
+import {
+  describeWhen,
+  EVENT_KIND_LABELS,
+  linkedApplication,
+  localToday,
+  milestoneWindow,
+  nextMilestone,
+  overdueDeadline,
+  STATUS_LABELS,
+} from "./milestones";
 
 type StatusFilter = ApplicationStatus | "all";
 const STATUS_FILTERS: readonly StatusFilter[] = ["all", ...APPLICATION_STATUSES];
@@ -163,7 +163,9 @@ export function ApplicationsPage() {
     const window = milestoneWindow(localToday());
     return api.events(window.from, window.to);
   });
-  const [expanded, setExpanded] = useState<string | null>(null);
+  // Arriving from the calendar (#applications/<id>) opens and highlights that application.
+  const [linked] = useState(() => linkedApplication(window.location.hash));
+  const [expanded, setExpanded] = useState<string | null>(linked);
   const [saving, setSaving] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [preset, setPreset] = useState<DatePreset>("all");
@@ -172,6 +174,14 @@ export function ApplicationsPage() {
   const [scoreBand, setScoreBand] = useState<ScoreBand>("any");
   const [minPay, setMinPay] = useState("");
   const [deleted, setDeleted] = useState<Deleted | null>(null);
+  const scrolledToLinked = useRef(false);
+  useEffect(() => {
+    if (!linked || !list.data || scrolledToLinked.current) return;
+    scrolledToLinked.current = true;
+    document.getElementById(`application-${linked}`)?.scrollIntoView?.({ block: "center" });
+    // Drop the id so a reload or a later visit to the tab doesn't reopen it.
+    window.history.replaceState(null, "", "#applications");
+  }, [linked, list.data]);
   if (list.loading && !list.data) return <p className="loading">Loading…</p>;
   const applications = list.data?.applications ?? [];
   const minimum = parseAmount(minPay);
@@ -322,7 +332,10 @@ export function ApplicationsPage() {
             <tbody>
               {visible.map((a) => (
                 <Fragment key={a.id}>
-                  <tr className={expanded === a.id ? "is-expanded" : undefined}>
+                  <tr
+                    id={`application-${a.id}`}
+                    className={[expanded === a.id && "is-expanded", linked === a.id && "is-linked"].filter(Boolean).join(" ") || undefined}
+                  >
                     <td className="date">{a.date}</td>
                     <td>
                       <span className="company">
