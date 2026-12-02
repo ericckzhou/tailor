@@ -37,6 +37,11 @@ export function parseLimit(value: string): number | null {
   return Number.isInteger(number) && number >= 0 ? number : null;
 }
 
+/** The posting's first non-blank line, to stand for it while it is folded away. */
+export function postingTitle(posting: string): string {
+  return posting.split("\n").find((line) => line.trim())?.trim() ?? "";
+}
+
 /** A field the posting can fill in until the user types in it themselves. */
 type Guessable = DraftGuessable;
 
@@ -135,6 +140,8 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   const [role, setRole] = useState<Guessable>(draft?.role ?? EMPTY);
   const [pay, setPay] = useState<Guessable>(draft?.pay ?? EMPTY);
   const [tailored, setTailored] = useState(draft?.tailored ?? false);
+  // The posting box folds away once tailored, so the results sit near the top.
+  const [postingOpen, setPostingOpen] = useState(!draft?.tailored);
 
   useEffect(() => {
     const saved: TailorDraft = {
@@ -234,6 +241,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
 
   const tailorToPosting = async () => {
     setError(null);
+    setPostingOpen(false);
     await build(++run.current, arranged(combineEdits(fills, ticked, baseSkills, bulletEdits, skillEdits, wordings)));
   };
 
@@ -363,14 +371,25 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
       <div className="tailor-layout">
         <div className="tailor-main">
           <div className="card">
-            <textarea
-              aria-label="Job posting"
-              rows={10}
-              maxLength={MAX_POSTING}
-              value={posting}
-              placeholder="Paste the job posting here."
-              onChange={(e) => onPostingChange(e.target.value)}
-            />
+            {postingOpen || !posting.trim() ? (
+              <textarea
+                aria-label="Job posting"
+                rows={10}
+                maxLength={MAX_POSTING}
+                value={posting}
+                placeholder="Paste the job posting here."
+                onChange={(e) => onPostingChange(e.target.value)}
+              />
+            ) : (
+              <div className="posting-folded">
+                <span className="posting-title" title={postingTitle(posting)}>
+                  {postingTitle(posting)}
+                </span>
+                <button type="button" onClick={() => setPostingOpen(true)}>
+                  Show posting
+                </button>
+              </div>
+            )}
             <div className="grid">
               <label>
                 Max bullets per entry

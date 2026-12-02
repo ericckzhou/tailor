@@ -6,7 +6,7 @@ import { mockApi, type Reply } from "../test/mockApi";
 import type { Arrangement, GapsResponse, LeftOut, RewriteStatus } from "../api/types";
 import { arrangeEntries, leftOutNow, NO_ARRANGEMENT } from "../components/arrange";
 import { AiContext } from "../components/aiContext";
-import { applyGuess, ARRANGE_DELAY_MS, parseLimit, TailorPage, typeInto } from "./TailorPage";
+import { applyGuess, ARRANGE_DELAY_MS, parseLimit, postingTitle, TailorPage, typeInto } from "./TailorPage";
 import { DRAFT_KEY } from "./tailorDraft";
 import { pickOption } from "../test/dropdown";
 
@@ -134,6 +134,18 @@ describe("TailorPage", () => {
     expect(screen.getByRole("button", { name: "Tailor" })).toBeEnabled();
   });
 
+  it("folds the posting away after tailoring and shows it again on request", async () => {
+    mockApi({ "POST /api/tailor/preview": { body: tailored }, "POST /api/tailor/pdf": fittedPdf });
+    const user = userEvent.setup();
+    render(<TailorPage aiAvailable={false} />);
+    await user.type(screen.getByLabelText("Job posting"), POSTING);
+    await user.click(screen.getByRole("button", { name: "Tailor" }));
+    expect(screen.queryByLabelText("Job posting")).not.toBeInTheDocument();
+    expect(screen.getByText(postingTitle(POSTING))).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show posting" }));
+    expect(screen.getByLabelText("Job posting")).toHaveValue(POSTING);
+  });
+
   it("clears results when the posting changes", async () => {
     mockApi({ "POST /api/tailor/preview": { body: tailored }, "POST /api/tailor/pdf": fittedPdf });
     const user = userEvent.setup();
@@ -141,6 +153,7 @@ describe("TailorPage", () => {
     await user.type(screen.getByLabelText("Job posting"), POSTING);
     await user.click(screen.getByRole("button", { name: "Tailor" }));
     await screen.findByText("Fits on one page");
+    await user.click(screen.getByRole("button", { name: "Show posting" }));
     await user.type(screen.getByLabelText("Job posting"), " and Go");
     expect(screen.queryByText("Fits on one page")).not.toBeInTheDocument();
     expect(screen.queryByText("Tailored content")).not.toBeInTheDocument();
@@ -663,6 +676,8 @@ describe("TailorPage filling missing terms", () => {
     cleanup(); // the tab is closed; localStorage stays
 
     render(<TailorPage aiAvailable />);
+    expect(screen.queryByLabelText("Job posting")).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Show posting" }));
     expect(screen.getByLabelText("Job posting")).toHaveValue(POSTING);
     expect(await screen.findByText(/claude-x found related experience/)).toBeInTheDocument();
     await screen.findByText("Fits on one page");
@@ -677,6 +692,7 @@ describe("TailorPage filling missing terms", () => {
     mockApi({ "POST /api/tailor/preview": { body: tailored }, "POST /api/tailor/pdf": fittedPdf });
     const user = await tailorThenFill();
     expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show posting" }));
     await user.clear(screen.getByLabelText("Job posting"));
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
   });
