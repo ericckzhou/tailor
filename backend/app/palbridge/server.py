@@ -40,12 +40,19 @@ def build_server(home: Path) -> FastMCP:
         reason: str,
         message_id: str,
         email_date: str,
+        event_date: str | None = None,
+        event_time: str | None = None,
     ) -> dict:
         """Propose a new status for one application, read from one email. Nothing changes until the
         user accepts it in Tailor. reason: one line, at most 300 characters, in your own words.
-        message_id: the Gmail message id. email_date: YYYY-MM-DD. Returns outcome: created,
-        duplicate (this email was already suggested) or not_forward (not a step on from its status)."""
-        return bridge.suggest_status(application_id, status, reason, message_id, email_date)
+        message_id: the Gmail message id. email_date: YYYY-MM-DD. event_date (YYYY-MM-DD) and
+        event_time (HH:MM, local): only when the email gives them, for the interview or the
+        assessment's or offer's deadline; never with rejected. Accepting adds them as a milestone.
+        Returns outcome: created, duplicate (this email was already suggested) or not_forward (not
+        a step on from its status)."""
+        return bridge.suggest_status(
+            application_id, status, reason, message_id, email_date, event_date, event_time
+        )
 
     return server
 

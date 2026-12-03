@@ -235,6 +235,8 @@ export function ApplicationsPage() {
   const [deleted, setDeleted] = useState<Deleted | null>(null);
   const [dismissedHints, setDismissedHints] = useState(loadDismissed);
   const mail = useLoad(api.suggestions);
+  // Bumped when an accepted suggestion added a milestone, so an open timeline loads it again.
+  const [timelineVersion, setTimelineVersion] = useState(0);
   const scrolledToLinked = useRef(false);
   useEffect(() => {
     if (!linked || !list.data || scrolledToLinked.current) return;
@@ -309,6 +311,10 @@ export function ApplicationsPage() {
     try {
       replaceApplication(await api.acceptSuggestion(suggestion.id));
       dropSuggestion(suggestion.id);
+      if (suggestion.event_date) {
+        setTimelineVersion((v) => v + 1);
+        void milestones.reload();
+      }
     } catch (err) {
       setSaveError(errorMessage(err));
       void mail.reload(); // it may have gone stale: the application moved on since
@@ -530,6 +536,7 @@ export function ApplicationsPage() {
                     <tr className="row-details" id={`timeline-${a.id}`}>
                       <td colSpan={9}>
                         <ApplicationTimeline
+                          key={timelineVersion}
                           application={a}
                           today={today}
                           onApplicationChange={replaceApplication}

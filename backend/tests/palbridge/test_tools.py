@@ -140,6 +140,22 @@ def test_suggest_for_unknown_application(home: Path, app_id: str) -> None:
         PalBridge(home).suggest_status("2026-11-30_nobody_x", "interviewing", **EMAIL)
 
 
+def test_suggest_carries_the_date_the_email_gives(home: Path, archive: ApplicationArchive, app_id: str) -> None:
+    turn_on(home)
+    bridge = PalBridge(home)
+    assert bridge.suggest_status(app_id, "interviewing", **EMAIL, event_date="2026-12-09", event_time="14:30") == {
+        "outcome": "created"
+    }
+    [pending] = StatusSuggestions(archive).pending()
+    assert (pending.event_date, pending.event_time) == ("2026-12-09", "14:30")
+
+
+def test_suggest_refuses_a_date_on_a_rejection(home: Path, app_id: str) -> None:
+    turn_on(home)
+    with pytest.raises(ValueError, match="event_date"):
+        PalBridge(home).suggest_status(app_id, "rejected", **EMAIL, event_date="2026-12-09")
+
+
 # -- over MCP -------------------------------------------------------------------
 
 
@@ -164,6 +180,14 @@ def test_tools_over_mcp(home: Path, app_id: str) -> None:
     assert listed["applications"][0]["id"] == app_id
     made = _payload(_call(server, "suggest_status", {"application_id": app_id, "status": "rejected", **EMAIL}))
     assert made == {"outcome": "created"}
+
+
+def test_date_over_mcp(home: Path, archive: ApplicationArchive, app_id: str) -> None:
+    turn_on(home)
+    arguments = {"application_id": app_id, "status": "assessment", **EMAIL, "event_date": "2026-12-09"}
+    assert _payload(_call(build_server(home), "suggest_status", arguments)) == {"outcome": "created"}
+    [pending] = StatusSuggestions(archive).pending()
+    assert (pending.event_date, pending.event_time) == ("2026-12-09", None)
 
 
 def test_off_is_an_error_over_mcp(home: Path) -> None:

@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.export.archive import ApplicationArchive, ApplicationNotFound, ApplicationRequest
+from app.export.events import ApplicationEvents, EventBody
 from app.export.store import SCHEMA_VERSION
 from app.latex.importer import import_resume
 from app.models.resume import Resume
@@ -234,3 +235,89 @@ def test_newer_database_says_to_restart(home: Path, archive, resume) -> None:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
     with pytest.raises(RuntimeError, match="restart"):
         archive.list()
+
+
+# -- the date an email gives ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"event_date": "2026-12-32"},
+        {"event_date": "9 Dec"},
+        {"event_time": "14:00"},  # a time needs its day
+        {"event_date": "2026-12-09", "event_time": "2pm"},
+        {"event_date": "2026-12-09", "event_time": "24:00"},
+        {"status": "rejected", "event_date": "2026-12-09"},  # a rejection has no date to keep
+    ],
+)
+def test_body_rejects_bad_dates(values: dict) -> None:
+    with pytest.raises(ValidationError):
+        body(**values)
+
+
+def test_blank_time_means_all_day() -> None:
+    made = body(event_date="2026-12-09", event_time=" ")
+    assert (made.event_date, made.event_time) == ("2026-12-09", None)
+
+
+def test_pending_shows_the_date(archive, suggestions, resume) -> None:
+    app_id = create(archive, resume)
+    suggestions.add(app_id, body(event_date="2026-12-09", event_time="14:30"))
+    [pending] = suggestions.pending()
+    assert (pending.event_date, pending.event_time) == ("2026-12-09", "14:30")
+
+
+def test_no_date_by_default(archive, suggestions, resume) -> None:
+    app_id = create(archive, resume)
+    _, made = suggestions.add(app_id, body())
+    assert (made.event_date, made.event_time) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("status", "kind"),
+    [("assessment", "assessment"), ("interviewing", "interview"), ("offer", "offer_deadline")],
+)
+def test_accept_adds_the_milestone(archive, suggestions, resume, status: str, kind: str) -> None:
+    app_id = create(archive, resume)
+    _, made = suggestions.add(app_id, body(status=status, event_date="2026-12-09", event_time="14:30"))
+    suggestions.accept(made.id)
+    [event] = ApplicationEvents(archive).list_for(app_id)
+    assert (event.kind, event.date, event.time) == (kind, "2026-12-09", "14:30")
+    assert "email" in (event.notes or "")
+
+
+def test_accept_without_a_date_adds_no_milestone(archive, suggestions, resume) -> None:
+    app_id = create(archive, resume)
+    _, made = suggestions.add(app_id, body())
+    suggestions.accept(made.id)
+    assert ApplicationEvents(archive).list_for(app_id) == []
+
+
+def test_accept_keeps_a_milestone_you_already_have(archive, suggestions, resume) -> None:
+    app_id = create(archive, resume)
+    events = ApplicationEvents(archive)
+    events.add(app_id, EventBody(kind="interview", date="2026-12-09", time="10:00", title="Onsite"))
+    _, made = suggestions.add(app_id, body(event_date="2026-12-09", event_time="14:30"))
+    suggestions.accept(made.id)
+    [only] = events.list_for(app_id)
+    assert (only.title, only.time) == ("Onsite", "10:00")
+
+
+def test_stale_accept_adds_no_milestone(archive, suggestions, resume) -> None:
+    app_id = create(archive, resume)
+    _, made = suggestions.add(app_id, body(event_date="2026-12-09"))
+    archive.set_status(app_id, "offer")
+    with pytest.raises(SuggestionStale):
+        suggestions.accept(made.id)
+    assert ApplicationEvents(archive).list_for(app_id) == []
+
+
+def test_version_7_database_gains_the_date_columns(home: Path, archive, suggestions, resume) -> None:
+    app_id = create(archive, resume)
+    with sqlite3.connect(home / "tailor.db") as conn:
+        conn.execute("ALTER TABLE status_suggestions DROP COLUMN event_date")
+        conn.execute("ALTER TABLE status_suggestions DROP COLUMN event_time")
+        conn.execute("PRAGMA user_version = 7")
+    outcome, made = suggestions.add(app_id, body(event_date="2026-12-09"))
+    assert (outcome, made.event_date) == ("created", "2026-12-09")

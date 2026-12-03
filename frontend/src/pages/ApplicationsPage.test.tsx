@@ -437,6 +437,23 @@ describe("ApplicationsPage", () => {
       expect(screen.queryByText(/pal found/)).not.toBeInTheDocument();
     });
 
+    it("shows the date the email gives and loads milestones again once accepted", async () => {
+      const dated = { ...suggestion, event_date: "2030-01-15", event_time: "14:30" };
+      const calls = mockPage({
+        "GET /api/applications": { body: { applications: [record] } },
+        "GET /api/suggestions": { body: { suggestions: [dated] } },
+        "POST /api/suggestions/7/accept": { body: { ...record, status: "interviewing" } },
+      });
+      render(<ApplicationsPage />);
+      expect(await screen.findByText("Interview: Jan 15, 2030, 14:30")).toBeInTheDocument();
+      const button = screen.getByRole("button", { name: "Set Dev at Acme to Interviewing" });
+      expect(button).toHaveAttribute("title", "Also adds it to the milestones (Interview: Jan 15, 2030, 14:30)");
+      const eventLoads = () => calls.filter((c) => c.method === "GET" && c.path.startsWith("/api/events")).length;
+      const before = eventLoads();
+      await userEvent.click(button);
+      await waitFor(() => expect(eventLoads()).toBeGreaterThan(before));
+    });
+
     it("dismissing leaves the status alone", async () => {
       const calls = mockPage({
         "GET /api/applications": { body: { applications: [record] } },

@@ -739,6 +739,10 @@ export interface StatusSuggestion {
   reason: string;
   /** The email's date, YYYY-MM-DD. */
   email_date: string;
+  /** The day the email gives for the step (interview, or the assessment's or offer's deadline); accepting adds it as a milestone. */
+  event_date?: string | null;
+  /** Its time, HH:MM; null: all day. */
+  event_time?: string | null;
   gmail_url: string;
   created_at: string;
 }

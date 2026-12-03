@@ -59,12 +59,26 @@ class PalBridge:
         }
 
     def suggest_status(
-        self, application_id: str, status: str, reason: str, message_id: str, email_date: str
+        self,
+        application_id: str,
+        status: str,
+        reason: str,
+        message_id: str,
+        email_date: str,
+        event_date: str | None = None,
+        event_time: str | None = None,
     ) -> dict:
         """Keep a suggestion for the user to accept or dismiss; the application itself doesn't change."""
         self._check_on()
         try:
-            body = SuggestionBody(status=status, reason=reason, message_id=message_id, email_date=email_date)
+            body = SuggestionBody(
+                status=status,
+                reason=reason,
+                message_id=message_id,
+                email_date=email_date,
+                event_date=event_date,
+                event_time=event_time,
+            )
         except ValidationError as exc:
             problems = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())
             raise ValueError(problems) from None

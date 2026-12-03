@@ -18,7 +18,7 @@ from pathlib import Path
 __all__ = ["COLUMNS", "DB_FILE", "SCHEMA_VERSION", "connect", "transaction"]
 
 DB_FILE = "tailor.db"
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 COLUMNS = (
     "id",
@@ -168,6 +168,14 @@ _V7 = (
 )
 
 
+# Version 8: the day (and time, if it says) an email gives for the step it suggests: an interview,
+# an assessment's deadline or an offer's. Accepting the suggestion adds it as a milestone.
+_V8 = (
+    "ALTER TABLE status_suggestions ADD COLUMN event_date TEXT",
+    "ALTER TABLE status_suggestions ADD COLUMN event_time TEXT",
+)
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
@@ -198,6 +206,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 conn.execute(statement)
         if version < 7:
             for statement in _V7:
+                conn.execute(statement)
+        if version < 8:
+            for statement in _V8:
                 conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

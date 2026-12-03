@@ -3,6 +3,10 @@
 Rows live in ``status_suggestions`` in ``<home>/tailor.db`` (see ``app.export.store``) and point
 at ``applications.pk``, so a suggestion follows its application through remove and restore.
 
+An email may also give a day (and time) for the step: the interview, or the deadline of an
+assessment or offer. Accepting the suggestion then adds it as a milestone too, unless the
+application already has one of that kind on that day.
+
 A suggestion never changes an application by itself: anyone can send an email that reads like
 "next steps", so only the user's Accept moves the status. Only forward moves are kept (see
 ``moves_forward``); one that the user's own change has since overtaken is hidden, and refused
@@ -18,9 +22,10 @@ from datetime import date as Date
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints, model_validator
 
 from app.export.archive import ApplicationArchive, ApplicationNotFound, ApplicationRecord, ApplicationStatus
+from app.export.events import ApplicationEvents, EventBody, EventKind, LocalTime
 from app.export.store import connect, transaction
 
 __all__ = [
@@ -41,6 +46,9 @@ AddOutcome = Literal["created", "duplicate", "not_forward"]
 
 GMAIL_LINK = "https://mail.google.com/mail/u/0/#all/{}"
 MAX_REASON = 300
+
+# The milestone a dated suggestion becomes when accepted. A rejection has no date to keep.
+MILESTONE: dict[str, EventKind] = {"assessment": "assessment", "interviewing": "interview", "offer": "offer_deadline"}
 
 _STAGE = {"applied": 0, "assessment": 1, "interviewing": 2, "offer": 3}
 _CLOSED = frozenset({"rejected", "withdrawn"})
@@ -85,6 +93,17 @@ class SuggestionBody(BaseModel):
     ]
     message_id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{6,64}$")]
     email_date: Annotated[str, AfterValidator(_calendar_date)]
+    # The day the email gives for the step (local YYYY-MM-DD) and its time (HH:MM, None: all day).
+    event_date: Annotated[str, AfterValidator(_calendar_date)] | None = None
+    event_time: LocalTime = None
+
+    @model_validator(mode="after")
+    def _date_fits(self) -> SuggestionBody:
+        if self.event_time is not None and self.event_date is None:
+            raise ValueError("event_time needs event_date")
+        if self.event_date is not None and self.status not in MILESTONE:
+            raise ValueError(f"event_date only goes with {', '.join(MILESTONE)}")
+        return self
 
 
 class StatusSuggestion(BaseModel):
@@ -100,6 +119,8 @@ class StatusSuggestion(BaseModel):
     status: SuggestedStatus
     reason: str
     email_date: str
+    event_date: str | None = None
+    event_time: str | None = None
     gmail_url: str
     created_at: str
 
@@ -113,7 +134,7 @@ class SuggestionStale(ValueError):
 
 
 _SELECT = (
-    "SELECT s.id, s.status, s.reason, s.message_id, s.email_date, s.created_at,"
+    "SELECT s.id, s.status, s.reason, s.message_id, s.email_date, s.event_date, s.event_time, s.created_at,"
     " a.id AS application_id, a.company, a.role, a.status AS current_status"
     " FROM status_suggestions s JOIN applications a ON a.pk = s.application_pk"
     " WHERE s.state = 'pending' AND a.removed_at IS NULL"
@@ -151,9 +172,19 @@ class StatusSuggestions:
             if not moves_forward(row["status"], body.status):
                 return "not_forward", None
             cursor = conn.execute(
-                "INSERT INTO status_suggestions (application_pk, status, reason, message_id, email_date, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (application_pk, message_id) DO NOTHING",
-                (row["pk"], body.status, body.reason, body.message_id, body.email_date, _now()),
+                "INSERT INTO status_suggestions"
+                " (application_pk, status, reason, message_id, email_date, event_date, event_time, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (application_pk, message_id) DO NOTHING",
+                (
+                    row["pk"],
+                    body.status,
+                    body.reason,
+                    body.message_id,
+                    body.email_date,
+                    body.event_date,
+                    body.event_time,
+                    _now(),
+                ),
             )
             if cursor.rowcount == 0:
                 return "duplicate", None
@@ -161,14 +192,30 @@ class StatusSuggestions:
         return "created", _suggestion(made)
 
     def accept(self, suggestion_id: int) -> ApplicationRecord:
-        """Set the application to the suggested status. Raises SuggestionStale if it has moved on since."""
+        """Set the application to the suggested status, and add the email's date as a milestone.
+
+        Raises SuggestionStale if the application has moved on since.
+        """
         found = self._pending(suggestion_id)
         if not moves_forward(found.current_status, found.status):
             self._decide(suggestion_id, "dismissed")
             raise SuggestionStale(f"{found.company} is already {found.current_status}")
         record = self.archive.set_status(found.application_id, found.status)
         self._decide(suggestion_id, "accepted")
+        self._add_milestone(found)
         return record
+
+    def _add_milestone(self, found: StatusSuggestion) -> None:
+        kind = MILESTONE.get(found.status)
+        if found.event_date is None or kind is None:
+            return
+        events = ApplicationEvents(self.archive)
+        if any(e.kind == kind and e.date == found.event_date for e in events.list_for(found.application_id)):
+            return  # the user already has it, maybe with their own title or time
+        notes = f"From an email of {found.email_date} that pal read: {found.reason}"
+        events.add(
+            found.application_id, EventBody(kind=kind, date=found.event_date, time=found.event_time, notes=notes)
+        )
 
     def dismiss(self, suggestion_id: int) -> None:
         self._pending(suggestion_id)

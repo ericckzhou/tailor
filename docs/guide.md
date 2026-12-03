@@ -127,10 +127,11 @@ Tailor can't see your email. [pal](https://github.com/ericckzhou/pal), your own 
 
 - **See your applications:** each one's company, role, date, status and job link. Nothing else: no resume, posting, cover letter, answers or files.
 - **Suggest a status:** assessment, interviewing, offer or rejected, with a one-line reason and a link to the email. A suggestion is only kept when it's a step forward (never back to an earlier stage, never for an application you rejected or withdrew), and each email is suggested once.
+- **Give the date:** when the email names a day (and time) for the interview, or the deadline of an assessment or offer, the suggestion shows it. **Set to** then also adds it as a milestone (Interview, Online assessment or Offer deadline), unless the application already has one of that kind on that day.
 
 **What you see:** the suggestion appears on the **Applications** tab under the application's status, with **Open email**, **Set to** and **×**. Nothing changes until you pick **Set to**. If you change the status yourself first, the suggestion goes away.
 
-Tailor keeps only the email's Gmail id, its date and pal's reason, never the email itself. Untick the box to stop pal at once; it's checked on every call.
+Tailor keeps only the email's Gmail id, its date, pal's reason and the date it gives, never the email itself. Untick the box to stop pal at once; it's checked on every call.
 
 After updating Tailor, restart it. If pal's `tailor-mcp` upgraded the database first, the running app stops with "restart tailor to load the update".
 
