@@ -18,7 +18,7 @@ from pathlib import Path
 __all__ = ["COLUMNS", "DB_FILE", "SCHEMA_VERSION", "connect", "transaction"]
 
 DB_FILE = "tailor.db"
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 COLUMNS = (
     "id",
@@ -147,12 +147,36 @@ _V6 = (
 )
 
 
+# Version 7: status changes pal proposes from the user's mail (see app.suggestions). Rows hang off
+# ``applications.pk`` like milestones; one email is suggested once per application, whatever the
+# user did with it. ``state`` is pending, accepted or dismissed. No email text is kept: only
+# Gmail's message id (to link to it), the email's date and pal's one-line reason.
+_V7 = (
+    """CREATE TABLE status_suggestions (
+        id              INTEGER PRIMARY KEY,
+        application_pk  INTEGER NOT NULL REFERENCES applications(pk),
+        status          TEXT NOT NULL,
+        reason          TEXT NOT NULL,
+        message_id      TEXT NOT NULL,
+        email_date      TEXT NOT NULL,
+        created_at      TEXT NOT NULL,
+        state           TEXT NOT NULL DEFAULT 'pending',
+        decided_at      TEXT,
+        UNIQUE (application_pk, message_id)
+    )""",
+    "CREATE INDEX status_suggestions_by_state ON status_suggestions(state)",
+)
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return
     if version > SCHEMA_VERSION:
-        raise RuntimeError(f"{DB_FILE} was written by a newer tailor (schema {version}, this one knows {SCHEMA_VERSION})")
+        raise RuntimeError(
+            f"{DB_FILE} was upgraded by a newer tailor (schema {version}, this one knows {SCHEMA_VERSION});"
+            " restart tailor to load the update"
+        )
     with transaction(conn):
         if version < 1:
             for statement in filter(str.strip, _SCHEMA.split(";")):
@@ -171,6 +195,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 conn.execute(statement)
         if version < 6:
             for statement in _V6:
+                conn.execute(statement)
+        if version < 7:
+            for statement in _V7:
                 conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

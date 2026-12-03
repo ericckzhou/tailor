@@ -1,13 +1,20 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
-import { APPLICATION_STATUSES, type ApplicationRecord, type ApplicationStatus, type CalendarEvent } from "../api/types";
+import {
+  APPLICATION_STATUSES,
+  type ApplicationRecord,
+  type ApplicationStatus,
+  type CalendarEvent,
+  type StatusSuggestion,
+} from "../api/types";
 import { ApplicationTimeline } from "../components/ApplicationTimeline";
 import { coverageColor } from "../components/coverage";
 import { DownloadButton } from "../components/DownloadButton";
 import { Dropdown } from "../components/Dropdown";
 import { DateFilter } from "../components/DateFilter";
 import { FilterSelect } from "../components/FilterSelect";
+import { MailHint } from "../components/MailHint";
 import { ErrorNotice, InfoNotice } from "../components/Notice";
 import { PageHeader, plural, Stats } from "../components/PageHeader";
 import { useLoad } from "../components/useLoad";
@@ -227,6 +234,7 @@ export function ApplicationsPage() {
   const [minPay, setMinPay] = useState("");
   const [deleted, setDeleted] = useState<Deleted | null>(null);
   const [dismissedHints, setDismissedHints] = useState(loadDismissed);
+  const mail = useLoad(api.suggestions);
   const scrolledToLinked = useRef(false);
   useEffect(() => {
     if (!linked || !list.data || scrolledToLinked.current) return;
@@ -250,6 +258,9 @@ export function ApplicationsPage() {
   const interviewing = visible.filter((a) => a.status === "interviewing").length;
   const offers = visible.filter((a) => a.status === "offer").length;
   const events = milestones.data?.events ?? [];
+  const suggestions = mail.data?.suggestions ?? [];
+  const mailFor = new Map<string, StatusSuggestion>();
+  for (const s of suggestions) if (!mailFor.has(s.application_id)) mailFor.set(s.application_id, s); // newest first
 
   function replaceApplication(updated: ApplicationRecord) {
     list.setData({ applications: applications.map((a) => (a.id === updated.id ? updated : a)) });
@@ -288,6 +299,37 @@ export function ApplicationsPage() {
     }
   }
 
+  function dropSuggestion(id: number) {
+    mail.setData({ suggestions: suggestions.filter((s) => s.id !== id) });
+  }
+
+  async function acceptSuggestion(suggestion: StatusSuggestion) {
+    setSaving(suggestion.application_id);
+    setSaveError(null);
+    try {
+      replaceApplication(await api.acceptSuggestion(suggestion.id));
+      dropSuggestion(suggestion.id);
+    } catch (err) {
+      setSaveError(errorMessage(err));
+      void mail.reload(); // it may have gone stale: the application moved on since
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  async function dismissSuggestion(suggestion: StatusSuggestion) {
+    setSaving(suggestion.application_id);
+    setSaveError(null);
+    try {
+      await api.dismissSuggestion(suggestion.id);
+      dropSuggestion(suggestion.id);
+    } catch (err) {
+      setSaveError(errorMessage(err));
+    } finally {
+      setSaving(null);
+    }
+  }
+
   async function changeStatus(id: string, status: ApplicationStatus) {
     setSaving(id);
     setSaveError(null);
@@ -317,6 +359,13 @@ export function ApplicationsPage() {
       <ErrorNotice error={list.error} />
       <ErrorNotice error={saveError} />
       {milestones.error && <ErrorNotice error={`Could not load key dates: ${milestones.error}`} />}
+      {mail.error && <ErrorNotice error={`Could not load status changes from your mail: ${mail.error}`} />}
+      {suggestions.length > 0 && (
+        <InfoNotice>
+          pal found {suggestions.length} {plural(suggestions.length, "status change")} in your mail. Each is shown under its application's
+          status; nothing changes until you pick Set to.
+        </InfoNotice>
+      )}
       {deleted && (
         <UndoNotice
           deleted={deleted}
@@ -413,15 +462,25 @@ export function ApplicationsPage() {
                         saving={saving === a.id}
                         onChange={(status) => void changeStatus(a.id, status)}
                       />
-                      <StatusHint
-                        application={a}
-                        events={events}
-                        today={today}
-                        dismissed={dismissedHints}
-                        saving={saving === a.id}
-                        onApply={(status) => void changeStatus(a.id, status)}
-                        onDismiss={(status) => setDismissedHints(dismiss(dismissedHints, a.id, status))}
-                      />
+                      {mailFor.has(a.id) ? (
+                        <MailHint
+                          suggestion={mailFor.get(a.id)!}
+                          today={today}
+                          saving={saving === a.id}
+                          onAccept={() => void acceptSuggestion(mailFor.get(a.id)!)}
+                          onDismiss={() => void dismissSuggestion(mailFor.get(a.id)!)}
+                        />
+                      ) : (
+                        <StatusHint
+                          application={a}
+                          events={events}
+                          today={today}
+                          dismissed={dismissedHints}
+                          saving={saving === a.id}
+                          onApply={(status) => void changeStatus(a.id, status)}
+                          onDismiss={(status) => setDismissedHints(dismiss(dismissedHints, a.id, status))}
+                        />
+                      )}
                       {a.tracking_url && (
                         <a className="small-link tracking" href={a.tracking_url} target="_blank" rel="noopener noreferrer">
                           Check status ↗

@@ -724,3 +724,19 @@ export interface QueueInput {
   company?: string | null;
   role?: string | null;
 }
+
+/** A status change pal read in an email; nothing changes until the user accepts it. */
+export interface StatusSuggestion {
+  id: number;
+  application_id: string;
+  company: string;
+  role: string;
+  current_status: ApplicationStatus;
+  status: Extract<ApplicationStatus, "assessment" | "interviewing" | "offer" | "rejected">;
+  /** pal's one-line reason, shown as plain text. */
+  reason: string;
+  /** The email's date, YYYY-MM-DD. */
+  email_date: string;
+  gmail_url: string;
+  created_at: string;
+}

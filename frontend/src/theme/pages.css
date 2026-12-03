@@ -321,6 +321,9 @@ tr.is-linked > td { animation: linked-row 2.4s var(--ease-out); }
   color: var(--faint); font-size: 14px; line-height: 18px; vertical-align: baseline;
 }
 .status-hint-dismiss:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+/* pal's reason can run to 300 characters: two lines here, all of it on hover. */
+.mail-hint-reason { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mail-hint .small-link { font-size: 12.5px; margin-right: 6px; }
 
 /* The Next cell opens the row's key dates: the chip itself is the button. */
 .next-toggle {

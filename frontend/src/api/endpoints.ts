@@ -1,5 +1,6 @@
 import { getJson, postForResponse, postJson, putJson } from "./client";
 import type {
+  StatusSuggestion,
   AnswerBank,
   AnswersResponse,
   CapturedPosting,
@@ -202,6 +203,10 @@ export const api = {
   /** Undo a delete; the restored record has a new id if the old one has been taken again. */
   restoreApplication: (id: string) =>
     postJson<ApplicationRecord>(`/api/applications/${encodeURIComponent(id)}/restore`, {}),
+  /** Status changes pal found in the user's mail, waiting for Accept or Dismiss. */
+  suggestions: () => getJson<{ suggestions: StatusSuggestion[] }>("/api/suggestions"),
+  acceptSuggestion: (id: number) => postJson<ApplicationRecord>(`/api/suggestions/${id}/accept`, {}),
+  dismissSuggestion: (id: number) => postJson<{ dismissed: number }>(`/api/suggestions/${id}/dismiss`, {}),
   setTrackingUrl: (id: string, trackingUrl: string | null) =>
     putJson<ApplicationRecord>(`/api/applications/${encodeURIComponent(id)}/tracking-url`, { tracking_url: trackingUrl }),
   applicationEvents: (id: string) =>

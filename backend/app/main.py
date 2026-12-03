@@ -33,6 +33,7 @@ from app.rewrite.claude_code import ClaudeCodeRewriter, find_claude_cli
 from app.rewrite.local import LocalRewriter
 from app.rewrite.provider import Rewriter, find_rewriter
 from app.rewrite.router import router as rewrite_router
+from app.suggestions.router import router as suggestions_router
 from app.tailor.fetch import PostingFetcher
 from app.tailor.router import router as tailor_router
 from app.to_apply.router import router as queue_router
@@ -121,6 +122,7 @@ def create_app(
     app.include_router(preferences_router)
     app.include_router(answers_router)
     app.include_router(queue_router)
+    app.include_router(suggestions_router)
     app.include_router(extension_router)
     app.include_router(ext_router)
     if settings.ui_dir is not None and (settings.ui_dir / "index.html").is_file():

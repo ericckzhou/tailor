@@ -14,7 +14,7 @@ function eventsRoute(): string {
 
 /** mockApi with no milestones unless a test gives some. */
 function mockPage(routes: Record<string, Handler | Reply>) {
-  return mockApi({ [eventsRoute()]: { body: { events: [] } }, ...routes });
+  return mockApi({ [eventsRoute()]: { body: { events: [] } }, "GET /api/suggestions": { body: { suggestions: [] } }, ...routes });
 }
 
 const record = {
@@ -395,5 +395,94 @@ describe("ApplicationsPage", () => {
     mockPage({ "GET /api/applications": { status: 500, body: { detail: "disk error" } } });
     render(<ApplicationsPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("disk error");
+  });
+
+  describe("status changes from your mail", () => {
+    const suggestion = {
+      id: 7,
+      application_id: record.id,
+      company: "Acme",
+      role: "Dev",
+      current_status: "applied",
+      status: "interviewing",
+      reason: "Recruiter asked to book a first interview.",
+      email_date: "2026-12-01",
+      gmail_url: "https://mail.google.com/mail/u/0/#all/18c2f0a9b7d3e1f4",
+      created_at: "2026-12-01T09:00:00+00:00",
+    };
+
+    it("shows the suggestion under the status with a link to the email", async () => {
+      mockPage({
+        "GET /api/applications": { body: { applications: [record] } },
+        "GET /api/suggestions": { body: { suggestions: [suggestion] } },
+      });
+      render(<ApplicationsPage />);
+      expect(await screen.findByText(/Recruiter asked to book a first interview/)).toBeInTheDocument();
+      expect(screen.getByText(/pal found 1 status change in your mail/)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Open email ↗" })).toHaveAttribute("href", suggestion.gmail_url);
+      expect(screen.getByRole("button", { name: "Set Dev at Acme to Interviewing" })).toBeInTheDocument();
+    });
+
+    it("accepting sets the status and removes the suggestion", async () => {
+      const calls = mockPage({
+        "GET /api/applications": { body: { applications: [record] } },
+        "GET /api/suggestions": { body: { suggestions: [suggestion] } },
+        "POST /api/suggestions/7/accept": { body: { ...record, status: "interviewing" } },
+      });
+      render(<ApplicationsPage />);
+      await userEvent.click(await screen.findByRole("button", { name: "Set Dev at Acme to Interviewing" }));
+      await waitFor(() => expect(screen.queryByText(/Recruiter asked/)).not.toBeInTheDocument());
+      expect(calls.some((c) => c.method === "POST" && c.path === "/api/suggestions/7/accept")).toBe(true);
+      expect(calls.some((c) => c.method === "PUT")).toBe(false);
+      expect(screen.queryByText(/pal found/)).not.toBeInTheDocument();
+    });
+
+    it("dismissing leaves the status alone", async () => {
+      const calls = mockPage({
+        "GET /api/applications": { body: { applications: [record] } },
+        "GET /api/suggestions": { body: { suggestions: [suggestion] } },
+        "POST /api/suggestions/7/dismiss": { body: { dismissed: 7 } },
+      });
+      render(<ApplicationsPage />);
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Dismiss the Interviewing suggestion from your mail for Dev at Acme" }),
+      );
+      await waitFor(() => expect(screen.queryByText(/Recruiter asked/)).not.toBeInTheDocument());
+      expect(calls.some((c) => c.path === "/api/suggestions/7/accept")).toBe(false);
+    });
+
+    it("a stale suggestion shows why and is reloaded away", async () => {
+      let listed = [suggestion];
+      mockPage({
+        "GET /api/applications": { body: { applications: [record] } },
+        "GET /api/suggestions": () => ({ body: { suggestions: listed } }),
+        "POST /api/suggestions/7/accept": () => {
+          listed = [];
+          return { status: 409, body: { detail: "Acme is already interviewing" } };
+        },
+      });
+      render(<ApplicationsPage />);
+      await userEvent.click(await screen.findByRole("button", { name: "Set Dev at Acme to Interviewing" }));
+      expect(await screen.findByText(/Acme is already interviewing/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText(/Recruiter asked/)).not.toBeInTheDocument());
+    });
+
+    it("takes the place of the calendar hint for that application", async () => {
+      mockApi({
+        [eventsRoute()]: {
+          body: {
+            events: [
+              { id: 1, application_id: record.id, kind: "offer_deadline", date: "2026-12-20", time: null, title: null,
+                notes: null, created_at: "2026-12-01T00:00:00+00:00", company: "Acme", role: "Dev", status: "applied" },
+            ],
+          },
+        },
+        "GET /api/applications": { body: { applications: [record] } },
+        "GET /api/suggestions": { body: { suggestions: [suggestion] } },
+      });
+      render(<ApplicationsPage />);
+      expect(await screen.findByText(/Recruiter asked/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Set Dev at Acme to Offer" })).not.toBeInTheDocument();
+    });
   });
 });
