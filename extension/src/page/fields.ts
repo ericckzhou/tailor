@@ -239,6 +239,27 @@ export function collectFields(root: Document | HTMLElement, prefix = "f"): FormF
 }
 
 /** Whether ``field`` already holds an answer, the user's or an earlier fill's. */
+// "Eric-Resume.pdf": a name, then the extension. "Accepted types: .pdf, .docx" has no name before the dot.
+// Text runs into the next element's ("resume.pdfRemove"), so only a lowercase letter ends the match.
+const UPLOADED_NAME = /[\p{L}\p{N}_)\]-]\.(pdf|PDF|docx?|DOCX?|rtf|RTF|odt|ODT|txt|TXT|pages)(?!\p{Ll})/u;
+const UPLOADED_ITEM = "[data-automation-id='file-upload-item'], [data-automation-id='file-upload-item-name']";
+
+/**
+ * True when the page shows a file already uploaded to this input's box. Trackers empty the input once
+ * the upload goes through and list the file beside it instead ("resume.pdf  Remove").
+ */
+function showsUpload(input: HTMLElement): boolean {
+  // The widest box around the input that holds no other file input, a few levels up at most.
+  let box: HTMLElement | null = null;
+  let node = input.parentElement;
+  for (let depth = 0; node && depth < 4; depth += 1, node = node.parentElement) {
+    if (node.querySelectorAll("input[type=file]").length > 1 || node.tagName === "FORM" || node.tagName === "BODY") break;
+    box = node;
+  }
+  if (!box) return false;
+  return !!box.querySelector(UPLOADED_ITEM) || UPLOADED_NAME.test(box.textContent ?? "");
+}
+
 export function hasAnswer(field: FormField): boolean {
   const el = field.elements[0] as HTMLInputElement;
   switch (field.kind) {
@@ -255,7 +276,7 @@ export function hasAnswer(field: FormField): boolean {
     case "checkbox":
       return el.checked;
     case "file":
-      return (el.files?.length ?? 0) > 0;
+      return (el.files?.length ?? 0) > 0 || showsUpload(el);
     case "choice":
     case "multi":
       return !!field.widget && widgetAnswered(el, field.widget);

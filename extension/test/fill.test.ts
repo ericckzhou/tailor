@@ -98,6 +98,33 @@ describe("fillForm", () => {
     expect(report.filled.map((f) => f.key)).toContain("needs_sponsorship");
   });
 
+  it("doesn't upload again when the page already shows an uploaded file", async () => {
+    const setFiles = vi.fn();
+    form(`<div class="field"><label>Resume/CV *</label>
+      <div class="chosen"><span>Eric-Resume-Magna.pdf</span><button type="button">Remove</button></div>
+      <input type="file" id="resume" style="display:none"></div>`);
+    const report = await fillForm(document.body, "example.com", DATA, { setFiles });
+    expect(setFiles).not.toHaveBeenCalled();
+    expect(report.kept).toBe(1);
+  });
+
+  it("doesn't upload again over a Workday file list", async () => {
+    const setFiles = vi.fn();
+    form(`<div data-automation-id="resumeSection"><h3>Resume/CV</h3>
+      <div data-automation-id="file-upload-item"><span data-automation-id="file-upload-item-name">resume.docx</span></div>
+      <div><input type="file" data-automation-id="file-upload-input-ref"></div></div>`);
+    await fillForm(document.body, "acme.wd3.myworkdayjobs.com", DATA, { setFiles });
+    expect(setFiles).not.toHaveBeenCalled();
+  });
+
+  it("still uploads when the box only lists the accepted types", async () => {
+    const setFiles = vi.fn();
+    form(`<div class="field"><label>Resume/CV *</label><p>Accepted file types: .pdf, .docx (max 5MB)</p>
+      <input type="file" id="resume" style="display:none"></div>`);
+    await fillForm(document.body, "example.com", DATA, { setFiles });
+    expect(setFiles).toHaveBeenCalledTimes(1);
+  });
+
   it("fires input and change so frameworks see the value", async () => {
     form(`<label for="e">Email</label><input id="e">`);
     const seen: string[] = [];
