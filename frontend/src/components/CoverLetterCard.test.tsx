@@ -49,12 +49,16 @@ function Harness({ initial = null, aiAvailable = true }: { initial?: LetterState
 }
 
 describe("CoverLetterCard", () => {
-  it("asks before letting the AI read the posting", async () => {
+  it("lets the AI read the posting unless unchecked", async () => {
     const calls = mockApi({ "POST /api/letter/draft": { body: DRAFT } });
     render(<Harness />);
     const write = screen.getByRole("button", { name: "Write cover letter" });
+    const consent = screen.getByRole("checkbox", { name: /read the job posting/ });
+    expect(consent).toBeChecked();
+    expect(write).toBeEnabled();
+    await userEvent.click(consent);
     expect(write).toBeDisabled();
-    await userEvent.click(screen.getByRole("checkbox", { name: /read the job posting/ }));
+    await userEvent.click(consent);
     await userEvent.type(screen.getByLabelText(/Anything to add/), "keep it short");
     await userEvent.click(write);
     expect(await screen.findByDisplayValue("I'd like to join Initech.")).toBeInTheDocument();

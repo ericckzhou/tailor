@@ -65,7 +65,7 @@ type Working = "draft" | "check" | "pdf";
 export function CoverLetterCard({ posting, options, edits, company, role, aiAvailable, busy, where, state, onChange }: Props) {
   const aiName = useAiName();
   const AiName = useAiName(true);
-  const [consent, setConsent] = useState(false);
+  const [consent, setConsent] = useState(true);
   const [instruction, setInstruction] = useState("");
   const [working, setWorking] = useState<Working | null>(null);
   const [error, setError] = useState<string | null>(null);
