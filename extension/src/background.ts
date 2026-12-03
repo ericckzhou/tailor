@@ -5,6 +5,7 @@ import type { Application, FillOptions, PageContext, PageRequest, Reply, Request
 import { type Answers, ELSEWHERE } from "./page/answers";
 import type { FillData, FillReport, FilePayload } from "./page/fill";
 import type { History } from "./page/history";
+import type { TypedAnswer } from "./page/learn";
 import { jobCountryFor } from "./page/places";
 import type { Posting } from "./page/posting";
 import type { DraftState } from "./page/screening";
@@ -206,6 +207,30 @@ async function match(settings: Settings, tabId: number, fields: TabReport["left"
   return { ...report, left: [...report.left, ...asked.filter((f) => !(f.id in matches))] };
 }
 
+/** The custom questions the user answered on this page, across its frames, once each. */
+async function typed(settings: Settings, tabId: number): Promise<TypedAnswer[]> {
+  await inject(tabId);
+  const { custom } = await answers(settings);
+  const found = await inFrames(tabId, (saved: Answers["custom"]) => globalThis.__tailor?.typed?.(saved) ?? [], [custom]);
+  const seen = new Set<string>();
+  return found
+    .flatMap((frame) => frame.value ?? [])
+    .filter((item) => {
+      const key = item.question.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+/** Keep each answer in the answer bank; one that changes a saved answer keeps that question's wording. */
+async function keepTyped(settings: Settings, picked: TypedAnswer[]): Promise<number> {
+  for (const item of picked) {
+    await postJson(settings, "/api/ext/answers/custom", { question: item.replaces || item.question, answer: item.answer });
+  }
+  return picked.length;
+}
+
 /** Put a reviewed answer into one field, in the frame it is in. */
 async function putText(tabId: number, frameId: number, fieldId: string, text: string): Promise<string | undefined> {
   const [result] = await chrome.scripting.executeScript({
@@ -272,6 +297,10 @@ async function handle(request: Request): Promise<unknown> {
       return unstarDraft(settings, request.tabId, request.id);
     case "clearDrafts":
       return clearDrafts(request.tabId);
+    case "typed":
+      return typed(settings, request.tabId);
+    case "keepTyped":
+      return keepTyped(settings, request.answers);
   }
 }
 

@@ -1,5 +1,6 @@
 /** What the popup asks the background worker, and what comes back. */
 import type { FillReport, LeftField } from "./page/fill";
+import type { TypedAnswer } from "./page/learn";
 
 export interface Application {
   id: string;
@@ -52,7 +53,9 @@ export type Request =
   | { type: "fillDraft"; tabId: number; id: string; text: string }
   | { type: "keepDraft"; tabId: number; id: string }
   | { type: "unstarDraft"; tabId: number; id: string }
-  | { type: "clearDrafts"; tabId: number };
+  | { type: "clearDrafts"; tabId: number }
+  | { type: "typed"; tabId: number }
+  | { type: "keepTyped"; answers: TypedAnswer[] };
 
 /** What the page itself may ask: only to stop following the form, from the checklist's Stop. */
 export type PageRequest = { type: "stopFollowing" };

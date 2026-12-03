@@ -5,6 +5,8 @@
  */
 import { fillMatched, fillText, readText, type FillData, type FillReport } from "../page/fill";
 import { readJobPlace } from "../page/jobPlace";
+import type { CustomAnswer } from "../page/answers";
+import { typedAnswers, type TypedAnswer } from "../page/learn";
 import { readPosting } from "../page/posting";
 import { startSession, stopSession } from "../page/session";
 
@@ -17,6 +19,8 @@ interface TailorPage {
   fillMatched: (matches: Record<string, string>, data: FillData) => ReturnType<typeof fillMatched>;
   fillText: (id: string, text: string) => ReturnType<typeof fillText>;
   readText: (id: string) => ReturnType<typeof readText>;
+  /** The custom questions the user answered on this page, to offer saving. */
+  typed: (saved: CustomAnswer[]) => TypedAnswer[];
 }
 
 declare global {
@@ -41,5 +45,6 @@ if (!globalThis.__tailor) {
     fillMatched: (matches, data) => fillMatched(matches, data),
     fillText: (id, text) => fillText(id, text),
     readText: (id) => readText(id),
+    typed: (saved) => typedAnswers(document, location.host, saved, prefix),
   };
 }
