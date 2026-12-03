@@ -39,8 +39,8 @@ export function fixHint(check: ParagraphCheck, citesAnything: boolean): string {
   const tech = check.violations.some((v) => v.kind === "tech");
   const lead = citesAnything
     ? ""
-    : "This paragraph doesn't draw on any of your experience, so it can only name technologies from your skills. ";
-  const skills = tech ? " If you do know a flagged technology, add it to your skills on this resume." : "";
+    : "This paragraph doesn't draw on any of your experience, so it can only name technologies your profile shows. ";
+  const skills = tech ? " If you do know a flagged technology, add it under Skills on the Profile tab." : "";
   return `${lead}Remove what is flagged, or reword it to match what your experience says.${skills}`;
 }
 
@@ -238,7 +238,7 @@ export function CoverLetterCard({ posting, options, edits, company, role, aiAvai
         />
       </label>
       {!aiAvailable && <p className="hint">Choose Claude or a local model in the top right to write one.</p>}
-      {aiAvailable && (!job.company || !job.role) && <p className="hint">Fill in the company and role above first.</p>}
+      {aiAvailable && (!job.company || !job.role) && <p className="hint">Fill in Company and Role in the form above first.</p>}
       <div className="row">
         <button type="button" className={state ? undefined : "primary"} disabled={!canWrite} onClick={write}>
           {working === "draft" ? "Writing…" : state ? "Write it again" : "Write cover letter"}

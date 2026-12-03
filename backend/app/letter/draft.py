@@ -19,9 +19,10 @@ from pydantic import ValidationError
 from app.letter.check import ParagraphCheck, check_letter
 from app.letter.model import MAX_PARAGRAPHS, CoverLetter, LetterParagraph
 from app.lexicon import Lexicon
-from app.models.resume import Resume
+from app.models.resume import Resume, TechClaim
 from app.rewrite.provider import Rewriter, RewriterError
 from app.tailor.plan import TailorResult
+from app.tailor.posting import analyze_posting
 
 __all__ = [
     "LETTER_TOOL",
@@ -66,12 +67,12 @@ def letter_system_prompt() -> str:
 
 Write the body only: 3 or 4 paragraphs, about 250-350 words in all, first person, plain text. No greeting, no sign-off, no name, no contact details, no date or address; those are added separately.
 - Open with the role and why this company and its work appeal, drawn from the posting, in plain words.
-- In the middle, connect two or three of the candidate's strongest relevant pieces of work to what the posting asks for.
+- In the middle, connect two or three of the candidate's strongest relevant pieces of work to what the posting asks for. Build it around matched_requirements: the posting's technologies the resume shows, each with the ids that show it; cite those ids.
 - Close briefly: what they would bring, and that they would welcome a conversation.
 
 Every claim about the candidate must come from the resume, and each paragraph lists in evidence the ids of the bullets, projects or education entries it draws on:
 1. Numbers: only those written in the bullets you cite, exactly as written. No years of experience unless a bullet states them.
-2. Technologies: only those named in the cited bullets, the cited projects' tech lists or the skills section. Do not name a technology from the posting that the resume doesn't show, not even to praise the company's use of it.
+2. Technologies: only those the resume shows (in a bullet, a project's tech list or the skills section); matched_requirements lists the ones the posting asks for. Do not name a technology from the posting that the resume doesn't show, not even to praise the company's use of it.
 3. Ownership: never stronger than the cited bullet. Do not say led, managed, mentored, owned, architected, founded or launched unless the cited bullet itself does.
 4. No outcomes, users, teams, responsibilities, steps or methods the bullets don't state: say what a bullet says, not how you imagine it was done.
 Be specific and direct; avoid filler like "I am writing to express my interest" and avoid exaggeration.
@@ -80,7 +81,45 @@ If an instruction is given, follow it as long as it doesn't break these rules.
 Answer through the {LETTER_TOOL["name"]} tool."""
 
 
-def letter_user_prompt(result: TailorResult, posting: str, company: str, role: str, instruction: str = "") -> str:
+def _matched_requirements(result: TailorResult, posting: str, lexicon: Lexicon) -> list[dict[str, Any]]:
+    """The posting's technologies the page shows, most wanted first, with the ids that show each one."""
+    resume = result.resume
+    shown: dict[str, list[str]] = {}
+
+    def show(term: str, where: str) -> None:
+        shown.setdefault(term, [])
+        if where not in shown[term]:
+            shown[term].append(where)
+
+    for owner in [*resume.experience, *resume.projects]:
+        for b in owner.bullets:
+            claimed = {v for c in b.claims if isinstance(c, TechClaim) for v in c.values}
+            for term in claimed | set(lexicon.find(b.variants[0].text)):
+                show(term, b.id)
+    for project in resume.projects:
+        for item in project.tech:
+            for term in lexicon.find(item):
+                show(term, project.id)
+    for category in resume.skills:
+        for item in category.items:
+            for term in lexicon.find(item):
+                show(term, "skills")
+    return [
+        {"term": t.term, "required": t.required, "shown_in": shown[t.term]}
+        for t in analyze_posting(posting, lexicon).terms
+        if t.term in shown
+    ]
+
+
+def letter_user_prompt(
+    result: TailorResult,
+    posting: str,
+    company: str,
+    role: str,
+    instruction: str = "",
+    *,
+    lexicon: Lexicon | None = None,
+) -> str:
     resume = result.resume
     bullets = [
         {"id": b.id, "entry": f"{job.title} at {job.company}", "text": b.variants[0].text}
@@ -94,6 +133,8 @@ def letter_user_prompt(result: TailorResult, posting: str, company: str, role: s
         "education": [{"id": e.id, "school": e.school, "degree": e.degree} for e in resume.education],
         "skills": [{"label": c.label, "items": list(c.items)} for c in resume.skills],
     }
+    if lexicon is not None:
+        payload["matched_requirements"] = _matched_requirements(result, posting, lexicon)
     if instruction.strip():
         payload["instruction"] = " ".join(instruction.split())
     return json.dumps(payload, indent=2, ensure_ascii=False)
@@ -149,7 +190,7 @@ def draft_letter(
     ``resume`` is the whole profile: citations and claims are checked against it.
     """
     answer = rewriter.structured(
-        letter_system_prompt(), letter_user_prompt(result, posting, company, role, instruction), LETTER_TOOL
+        letter_system_prompt(), letter_user_prompt(result, posting, company, role, instruction, lexicon=lexicon), LETTER_TOOL
     )
     letter = review_draft(answer, resume)
     checks = check_letter(letter, resume, lexicon, terms=terms, skills=skills, company=company, role=role)

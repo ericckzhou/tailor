@@ -52,6 +52,16 @@ def test_prompt_sends_the_job_and_the_page_but_no_contact_details(resume: Resume
     assert LETTER_TOOL["name"] in system and "evidence" in system
 
 
+def test_prompt_names_the_posting_terms_the_page_shows_and_where(resume: Resume) -> None:
+    result = tailor(resume, POSTING, default_lexicon())
+    payload = json.loads(letter_user_prompt(result, POSTING, "Initech", "Backend Developer", lexicon=default_lexicon()))
+    matched = {m["term"]: m["shown_in"] for m in payload["matched_requirements"]}
+    assert ACME in matched["PostgreSQL"]
+    assert "proj.notebook" in matched["FastAPI"]
+    assert "Kubernetes" not in matched  # asked for, but not on the page
+    assert "matched_requirements" in letter_system_prompt()
+
+
 def test_review_keeps_good_paragraphs_and_known_citations(resume: Resume) -> None:
     data = {
         "paragraphs": [

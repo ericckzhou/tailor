@@ -102,7 +102,7 @@ describe("CoverLetterCard", () => {
     const both = [tech, { ...BAD, violations: [...BAD.violations, ...tech.violations] }];
     render(<Harness initial={{ model: DRAFT.model, letter: DRAFT.letter, checks: both, include: true }} />);
     expect(screen.getByText(/doesn't draw on any of your experience/)).toBeInTheDocument();
-    expect(screen.getAllByText(/add it to your skills/)).toHaveLength(2);
+    expect(screen.getAllByText(/add it under Skills on the Profile tab/)).toHaveLength(2);
     expect(screen.getAllByText(/Remove what is flagged/)).toHaveLength(2);
   });
 

@@ -50,6 +50,15 @@ def test_tech_must_be_cited_or_listed_in_skills(resume: Resume) -> None:
     assert [(v.kind, v.value) for v in missing.violations] == [("tech", "Kubernetes")]
 
 
+def test_tech_the_profile_claims_anywhere_is_backed_without_a_citation(resume: Resume) -> None:
+    # Reranking is claimed by a Notebook bullet only; a closing paragraph may still name it.
+    [check] = checks(resume, ("I would bring my experience with reranking and Docker to your team.", ()))
+    assert check.ok, check.violations
+    # Numbers and ownership stay tied to what is cited.
+    [number] = checks(resume, ("I improved Recall@5 by +18% with reranking.", ()))
+    assert {v.kind for v in number.violations} == {"metric"}
+
+
 def test_cited_project_brings_its_tech(resume: Resume) -> None:
     [check] = checks(resume, ("My Notebook project uses SQLite and Docker.", ("proj.notebook",)))
     assert check.ok, check.violations
@@ -58,7 +67,7 @@ def test_cited_project_brings_its_tech(resume: Resume) -> None:
 def test_confirmed_terms_and_skill_edits_widen_what_is_backed(resume: Resume) -> None:
     text = ("I improved Recall@5 by +18% with an LLM evaluation harness.", (NOTE2,))
     [plain] = checks(resume, text)
-    assert [v.value for v in plain.violations] == ["LLM", "LLM Evaluation"]
+    assert [v.value for v in plain.violations] == ["LLM Evaluation"]  # LLM: a Notebook bullet claims it
     [confirmed] = checks(resume, text, terms={NOTE2: ["LLM Evaluation"]})
     assert confirmed.ok
     [skilled] = checks(resume, ("I practise TDD.", ()), skills={"skill.tools-cloud": ["Jest", "TDD"]})
@@ -111,5 +120,5 @@ def test_a_cited_project_bullet_brings_the_project_tech(resume: Resume) -> None:
     bare = resume.model_copy(update={"skills": []})  # so SQLite is backed only by the Notebook tech list
     [check] = checks(bare, ("My note search tool stores everything in SQLite.", ("b.notebook.1",)))
     assert check.ok, check.violations
-    [other] = checks(bare, ("My export tool stores everything in SQLite.", (ACME,)))
-    assert [(v.kind, v.value) for v in other.violations] == [("tech", "SQLite")]
+    [other] = checks(bare, ("My export tool runs on Kubernetes.", (ACME,)))
+    assert [(v.kind, v.value) for v in other.violations] == [("tech", "Kubernetes")]  # nowhere in the profile

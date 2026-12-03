@@ -172,5 +172,6 @@ td.actions { text-align: right; white-space: nowrap; }
 
 .cover-letter .letter-body { display: flex; flex-direction: column; gap: 12px; margin: 12px 0 16px; }
 .cover-letter .letter-paragraph-meta { margin-top: 4px; justify-content: space-between; }
+.cover-letter .letter-paragraph-meta > button { margin-left: auto; }
 .cover-letter .letter-paragraph .notice { margin-top: 6px; }
 .cover-letter > label:not(.check) { margin-top: 10px; }

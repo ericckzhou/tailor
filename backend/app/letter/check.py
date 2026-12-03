@@ -7,10 +7,10 @@ wording may (see ``app.tailor.factcheck``):
   the company's name or the role. A number recorded for another bullet of a
   job or project the paragraph cites counts too (small models cite the right
   job but the wrong bullet of it); a number from an uncited entry does not;
-* technologies: those the cited bullets claim or the cited projects (or the
-  projects of cited bullets) list, plus
-  anything in the skills section (the candidate lists those as known), and the
-  terms the user confirmed for a cited bullet on this resume;
+* technologies: any the profile shows: claimed by any live bullet, listed by
+  any project, or in the skills section (the candidate knows all of these, so a
+  closing paragraph may name them without citing), plus the terms the user
+  confirmed for a cited bullet on this resume;
 * ownership: no stronger than the strongest cited bullet. Unlike a bullet, a
   letter says "I led ...", so every word is looked at, not just the first.
 
@@ -51,7 +51,7 @@ class _Sources:
     tech: dict[str, frozenset[str]]
     entry: dict[str, str]  # bullet id -> id of the job or project it belongs to
     siblings: dict[str, tuple[Bullet, ...]]  # job or project id -> its live bullets
-    listed: frozenset[str]  # every technology in the skills section
+    listed: frozenset[str]  # every technology the profile shows: skills, bullet claims, project tech
 
 
 def _sources(resume: Resume, lexicon: Lexicon, skills: Mapping[str, Sequence[str]]) -> _Sources:
@@ -71,7 +71,8 @@ def _sources(resume: Resume, lexicon: Lexicon, skills: Mapping[str, Sequence[str
     for school in resume.education:
         bullets[school.id] = ()
     items = [i for c in resume.skills for i in c.items] + [i for edited in skills.values() for i in edited]
-    listed = frozenset(t for item in items for t in lexicon.find(item))
+    claimed = {v for owned in siblings.values() for b in owned for c in b.claims if isinstance(c, TechClaim) for v in c.values}
+    listed = frozenset(t for item in items for t in lexicon.find(item)) | frozenset(claimed).union(*tech.values())
     return _Sources(bullets, tech, entry, siblings, listed)
 
 
