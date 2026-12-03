@@ -14,7 +14,11 @@ dependencies = [
   "pillow>=11.1,<12",
   "anthropic>=0.40,<1",
   "httpx>=0.28,<1",
+  "mcp>=1.30,<2",
 ]
+
+[project.scripts]
+tailor-mcp = "app.palbridge.server:main"
 
 [project.optional-dependencies]
 dev = [

@@ -4,6 +4,7 @@ import { api } from "../api/endpoints";
 import { ExtensionCard } from "../components/ExtensionCard";
 import { ErrorNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
+import { PalCard } from "../components/PalCard";
 import { useLoad } from "../components/useLoad";
 
 const DEFAULT_DAYS = 30;
@@ -110,10 +111,11 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader step="Configure" title="Settings">
-        <p className="lead">How tailor treats your applications, and the browser extension.</p>
+        <p className="lead">How tailor treats your applications, the browser extension, and pal.</p>
       </PageHeader>
       <AutoReject />
       <ExtensionCard />
+      <PalCard />
     </>
   );
 }

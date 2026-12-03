@@ -518,6 +518,8 @@ export interface Preferences {
   auto_reject_days: number | null;
   /** Let the prep agent draft a cover letter for each queued job (the AI then reads its posting). */
   prep_letters: boolean;
+  /** Let pal read the application list and suggest status changes from your mail (through tailor-mcp). */
+  pal_suggestions?: boolean;
 }
 
 // ---- AI-assisted import (non-Jake .tex) ----

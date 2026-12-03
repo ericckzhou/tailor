@@ -38,7 +38,7 @@ cd ../frontend;  npm test;  npm run typecheck
 ## Layout
 
 ```
-backend/app/   by feature: importing/, tailor/, rewrite/ (AI + fact-check), letter/, screening/, to_apply/, export/
+backend/app/   by feature: importing/, tailor/, rewrite/ (AI + fact-check), letter/, screening/, to_apply/, export/, suggestions/ + palbridge/ (pal)
 frontend/      React UI, served by the backend from frontend/dist
 extension/     browser extension
 ```

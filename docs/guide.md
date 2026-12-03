@@ -117,6 +117,23 @@ Downloading a PDF also opens a **Save as** dialog in Chrome and Edge, so you can
 
 Deleting an application takes it off the list but keeps its details in the database, and moves its PDF to `private/applications/.trash/`. Right after a delete, the Applications page shows an **Undo** button that puts the application and its PDF back. (Moving the file back by hand won't bring it back to the list.)
 
+## Status changes from your mail (optional, with pal)
+
+Tailor can't see your email. [pal](https://github.com/ericckzhou/pal), your own assistant, can: it reads replies to your applications ("next steps", "unfortunately", interview invites) and suggests the new status. Tailor works the same without it.
+
+**Turn it on:** on the **Settings** tab, tick **Let pal suggest statuses**. Then, in pal, add Tailor as a connection and give it this `tailor` folder. pal starts `tailor-mcp` from it (`backend/.venv/Scripts/python -m app.palbridge`), so Tailor doesn't need to be running.
+
+**What pal can do:**
+
+- **See your applications:** each one's company, role, date, status and job link. Nothing else: no resume, posting, cover letter, answers or files.
+- **Suggest a status:** assessment, interviewing, offer or rejected, with a one-line reason and a link to the email. A suggestion is only kept when it's a step forward (never back to an earlier stage, never for an application you rejected or withdrew), and each email is suggested once.
+
+**What you see:** the suggestion appears on the **Applications** tab under the application's status, with **Open email**, **Set to** and **×**. Nothing changes until you pick **Set to**. If you change the status yourself first, the suggestion goes away.
+
+Tailor keeps only the email's Gmail id, its date and pal's reason, never the email itself. Untick the box to stop pal at once; it's checked on every call.
+
+After updating Tailor, restart it. If pal's `tailor-mcp` upgraded the database first, the running app stops with "restart tailor to load the update".
+
 ## AI suggestions (optional)
 
 Pick the source with the **Claude | Local** toggle in the top right. Your choice is remembered.
