@@ -34,15 +34,13 @@
       <label class="check"><input id="attach-resume" type="checkbox" checked /> Attach the resume</label>
       <label class="check"><input id="attach-letter" type="checkbox" checked /> Attach the cover letter</label>
       <label class="check"><input id="follow" type="checkbox" checked /> Keep filling each step as I go</label>
+      <label class="check"><input id="autosave" type="checkbox" checked /> Save answers I type for next time</label>
       <button id="fill" type="button" class="primary">Fill this form</button>
       <p class="hint">Fills empty fields only and never submits or moves to the next step. A checklist on the page shows what's left for you.</p>
-      <button id="learn" type="button" class="wide">Save my answers</button>
-      <p class="hint">Keeps the questions you answered yourself on this page, so later forms fill them in.</p>
     </section>
 
     <section id="result" hidden aria-live="polite"></section>
     <section id="drafts" hidden aria-live="polite"></section>
-    <section id="learned" hidden aria-live="polite"></section>
     <p id="error" class="error" role="alert" hidden></p>
     <script type="module" src="popup.js"></script>
   </body>

@@ -1,6 +1,5 @@
 /** What the popup asks the background worker, and what comes back. */
 import type { FillReport, LeftField } from "./page/fill";
-import type { TypedAnswer } from "./page/learn";
 
 export interface Application {
   id: string;
@@ -34,6 +33,8 @@ export interface FillOptions {
   attachLetter: boolean;
   /** Keep filling each new step of the form (and the page again after a reload) until the user stops it. */
   follow: boolean;
+  /** Save the short answers the user types into the form, for later forms. */
+  autosave: boolean;
 }
 
 /** One fill across all of a tab's frames; ``left`` fields carry the frame they're in. */
@@ -53,12 +54,10 @@ export type Request =
   | { type: "fillDraft"; tabId: number; id: string; text: string }
   | { type: "keepDraft"; tabId: number; id: string }
   | { type: "unstarDraft"; tabId: number; id: string }
-  | { type: "clearDrafts"; tabId: number }
-  | { type: "typed"; tabId: number }
-  | { type: "keepTyped"; answers: TypedAnswer[] };
+  | { type: "clearDrafts"; tabId: number };
 
-/** What the page itself may ask: only to stop following the form, from the checklist's Stop. */
-export type PageRequest = { type: "stopFollowing" };
+/** What the page itself may ask: to stop following the form (the checklist's Stop), or to save an answer the user gave. */
+export type PageRequest = { type: "stopFollowing" } | { type: "saveAnswer"; question: string; answer: string };
 
 /** The job the form is for: the picked application, else what the page shows. */
 export interface DraftJob {

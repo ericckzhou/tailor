@@ -1,6 +1,5 @@
 /** The popup: send the posting to Tailor, or fill the form on this page. */
 import { draftOffer, restoreDrafts } from "./draftsView";
-import { showTyped } from "./learnView";
 import type { Application, DraftJob, FillOptions, PageContext, TabReport } from "./messages";
 import { ELSEWHERE } from "./page/answers";
 import { REASON } from "./page/reasons";
@@ -173,9 +172,6 @@ async function main(): Promise<void> {
     }),
   );
 
-  const learn = $<HTMLButtonElement>("learn");
-  learn.addEventListener("click", () => busy(learn, "Reading…", async () => showTyped(await ask({ type: "typed", tabId }))));
-
   const fill = $<HTMLButtonElement>("fill");
   fill.addEventListener("click", () =>
     busy(fill, "Filling…", async () => {
@@ -185,6 +181,7 @@ async function main(): Promise<void> {
         attachResume: $<HTMLInputElement>("attach-resume").checked,
         attachLetter: $<HTMLInputElement>("attach-letter").checked,
         follow: $<HTMLInputElement>("follow").checked,
+        autosave: $<HTMLInputElement>("autosave").checked,
       };
       showReport(tabId, await ask<TabReport>({ type: "fill", tabId, options }));
     }),

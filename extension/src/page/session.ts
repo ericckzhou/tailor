@@ -4,7 +4,9 @@
  */
 import { watchSteps, type Watch } from "./autofill";
 import { CHECKLIST_ID, createChecklist, type Checklist } from "./checklist";
+import type { CustomAnswer } from "./answers";
 import { fillForm, type FillData, type FillReport, type SetFiles } from "./fill";
+import { watchTyped } from "./learn";
 
 export interface SessionOptions {
   prefix: string;
@@ -13,6 +15,8 @@ export interface SessionOptions {
   /** The user closed the checklist or stopped the watch. */
   onStop?: () => void;
   setFiles?: SetFiles;
+  /** Save each short answer the user gives on the page, as they leave the field. */
+  onAnswer?: (answer: CustomAnswer) => void;
 }
 
 /** How long to wait after the user types or clicks before ticking the checklist again. */
@@ -45,7 +49,11 @@ export async function startSession(doc: Document, data: FillData, options: Sessi
     seen,
     setFiles: options.setFiles,
   });
-  if (!options.follow && !something(report)) return report;
+  const stopSaving = options.onAnswer ? watchTyped(doc, data.custom, options.prefix, options.onAnswer) : () => undefined;
+  if (!options.follow && !something(report)) {
+    current = { stop: stopSaving };
+    return report;
+  }
 
   let watch: Watch | null = null;
   let tick: ReturnType<typeof setTimeout> | undefined;
@@ -61,6 +69,7 @@ export async function startSession(doc: Document, data: FillData, options: Sessi
     if (!mutations.every(mine)) later();
   });
   const stop = () => {
+    stopSaving();
     watch?.stop();
     clearTimeout(tick);
     observer.disconnect();

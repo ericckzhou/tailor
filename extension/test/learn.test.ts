@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { typedAnswers } from "../src/page/learn";
+import { typedAnswers, watchTyped } from "../src/page/learn";
 
 const FORM = `
   <form>
@@ -48,5 +48,36 @@ describe("typedAnswers", () => {
     expect(found.map((f) => f.question)).not.toContain("Why do you want to work here?");
     const changed = found.find((f) => f.question === "What's your favourite data structure?");
     expect(changed).toMatchObject({ answer: "A trie", replaces: "What's your favourite data structure?" });
+  });
+});
+
+describe("watchTyped", () => {
+  beforeEach(() => {
+    document.body.innerHTML = FORM;
+  });
+
+  it("saves a short answer when the user leaves the field, once, and skips paragraphs", async () => {
+    const sent: { question: string; answer: string }[] = [];
+    const stop = watchTyped(document, [], "f", (a) => sent.push(a), 0);
+    const office = document.getElementById("q4") as HTMLSelectElement;
+    office.value = "m";
+    office.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(sent).toEqual(
+      expect.arrayContaining([
+        { question: "Preferred office", answer: "Montreal" },
+        { question: "What's your favourite data structure?", answer: "A trie" },
+      ]),
+    );
+    expect(sent.map((a) => a.question)).not.toContain("Why do you want to work here?");
+    const count = sent.length;
+    office.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(sent).toHaveLength(count); // nothing new
+    stop();
+    office.value = "t";
+    office.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(sent).toHaveLength(count); // stopped
   });
 });

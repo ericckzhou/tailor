@@ -75,3 +75,40 @@ export function typedAnswers(root: Document | HTMLElement, host: string, saved: 
   }
   return found;
 }
+
+/** How long after the user leaves a field to look at the form, so a burst of changes is read once. */
+const SETTLE_MS = 500;
+
+/**
+ * Save each short answer the user gives on ``doc`` as they leave the field, until the returned stop
+ * is called. Paragraphs are left alone: they are usually written for one job. ``save`` gets the
+ * question to keep it under (the saved question's own wording when it changes one) and the answer.
+ */
+export function watchTyped(
+  doc: Document,
+  saved: CustomAnswer[],
+  prefix: string,
+  save: (answer: CustomAnswer) => void,
+  settleMs = SETTLE_MS,
+): () => void {
+  let known = [...saved];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const look = () => {
+    for (const item of typedAnswers(doc, doc.location?.hostname ?? "", known, prefix)) {
+      if (item.long) continue;
+      const question = item.replaces || item.question;
+      known = [...known.filter((c) => c.question !== question), { question, answer: item.answer }];
+      save({ question, answer: item.answer });
+    }
+  };
+  const later = () => {
+    clearTimeout(timer);
+    timer = setTimeout(look, settleMs);
+  };
+  const EVENTS = ["change", "focusout"] as const;
+  for (const type of EVENTS) doc.addEventListener(type, later, true);
+  return () => {
+    clearTimeout(timer);
+    for (const type of EVENTS) doc.removeEventListener(type, later, true);
+  };
+}
