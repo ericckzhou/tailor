@@ -42,7 +42,9 @@ const RULES: [RegExp, string][] = [
   [/^(your\s+)?(full\s+|legal\s+)?name$|^full\s*name|^legal\s*name|^your\s*name/, "full_name"],
   [/e-?mail/, "email"],
   // These say "phone", "employed" or "country" too, so they come before the broader rules.
-  [/(previously|ever)\s+(been\s+)?(employed|worked)\s+(previously\s+)?(by|for|at|with)\b|\b(employed|worked)\s+(by|for|at|with)\b.*\b(previously|before)\b|former\s*employee/, "former_employee"],
+  [/(previously|ever)\s+(been\s+)?(employed|worked)\s+(previously\s+)?(by|for|at|with)\b|\b(employed|worked)\s+(by|for|at)\b.*\b(previously|before)\b|former\s+(\w+\s+){0,3}employee|\bex\s*employee/, "former_employee"],
+  // "Phone Extension" says "phone" but never wants the phone number.
+  [/\b(phone|tel\w*|mobile)\s*ext(ension)?\b|^ext(ension)?$/, "phone_extension"],
   [/(phone|device)\s*(device\s*)?type/, "phone_type"],
   [/phone\s*code|country\s*code|dialing\s*code/, "phone_code"],
   [/phone|mobile|\bcell\b|telephone/, "phone"],

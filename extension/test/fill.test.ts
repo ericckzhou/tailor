@@ -198,6 +198,55 @@ describe("worked here before", () => {
     expect(report.left.map((f) => f.reason)).toEqual(["yours"]);
     expect((document.querySelector("input[value=n]") as HTMLInputElement).checked).toBe(false);
   });
+
+  const MAGNA = `<fieldset><legend>If you are a former MAGNA employee, please select Yes and enter all the applicable information below. If you are not a former MAGNA employee, please select No.</legend>
+    <label><input type="radio" name="prev" value="y"> Yes</label>
+    <label><input type="radio" name="prev" value="n"> No</label></fieldset>`;
+
+  it("answers No from the resume when nothing is saved and the company isn't on it", async () => {
+    form(MAGNA);
+    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: ["Morningstar DBRS"] });
+    expect(report.filled.map((f) => f.key)).toEqual(["former_employee"]);
+    expect((document.querySelector("input[value=n]") as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("still leaves it to the user when the named company is on the resume", async () => {
+    form(MAGNA);
+    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: ["Magna International"] });
+    expect(report.left.map((f) => f.reason)).toEqual(["yours"]);
+  });
+
+  it("doesn't guess when the question names no company", async () => {
+    form(`<fieldset><legend>Are you a former employee?</legend>
+      <label><input type="radio" name="prev" value="y"> Yes</label>
+      <label><input type="radio" name="prev" value="n"> No</label></fieldset>`);
+    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: ["Morningstar DBRS"] });
+    expect(report.left.map((f) => f.reason)).toEqual(["no_answer"]);
+  });
+
+  it("doesn't guess when what it names isn't a company", async () => {
+    form(`<fieldset><legend>Have you worked at a startup before?</legend>
+      <label><input type="radio" name="prev" value="y"> Yes</label>
+      <label><input type="radio" name="prev" value="n"> No</label></fieldset>`);
+    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: ["Morningstar DBRS"] });
+    expect(report.left.map((f) => f.reason)).toEqual(["no_answer"]);
+  });
+
+  it("doesn't guess without the resume's employers", async () => {
+    form(MAGNA);
+    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: [] });
+    expect(report.left.map((f) => f.reason)).toEqual(["no_answer"]);
+  });
+});
+
+describe("phone extension", () => {
+  it("never gets the phone number", async () => {
+    form(`<label for="p">Phone Number</label><input id="p">
+          <label for="x">Phone Extension</label><input id="x">`);
+    const report = await fillForm(document.body, "example.com", { ...DATA, answers: { phone: "4165551234" } });
+    expect(report.filled.map((f) => f.key)).toEqual(["phone"]);
+    expect((document.querySelector("#x") as HTMLInputElement).value).toBe("");
+  });
 });
 
 describe("work authorization by job country", () => {

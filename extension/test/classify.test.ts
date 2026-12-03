@@ -56,6 +56,13 @@ describe("classify", () => {
     ],
     ["Have you worked for Acme before?", "former_employee"],
     ["Are you a former employee?", "former_employee"],
+    [
+      "If you are a former MAGNA employee, please select Yes and enter all the applicable information below. If you are not a former MAGNA employee, please select No.",
+      "former_employee",
+    ],
+    ["Are you an ex-employee of Acme?", "former_employee"],
+    ["Phone Extension", "phone_extension"],
+    ["Ext.", "phone_extension"],
     ["Phone Device Type", "phone_type"],
     ["Please indicate your most recent GPA", "gpa"],
     ["Please select and confirm your graduation date", "graduation_date"],
@@ -69,6 +76,7 @@ describe("classify", () => {
   it("leaves what it doesn't know, and a second address line", () => {
     expect(text("Tell us about a project you're proud of")).toBeNull();
     expect(text("Have you ever worked in a fast-paced environment?")).toBeNull();
+    expect(text("Have you worked with React before?")).toBeNull();
     expect(text("Address line 2")).toBeNull();
   });
 

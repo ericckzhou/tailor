@@ -162,6 +162,43 @@ function namesFormerEmployer(key: string, field: FormField, data: FillData): boo
   );
 }
 
+// Words that stand for the hiring company, or for any company, rather than naming one.
+const NOT_A_NAME = new Set([
+  "a", "an", "any", "this", "our", "us", "its", "their", "company", "organization", "organisation", "employer",
+  "firm", "here", "subsidiaries", "affiliates", "subsidiary", "affiliate", "parent", "previously", "ever",
+]); // prettier-ignore
+
+/**
+ * The company a "worked here before?" question names ("former MAGNA employee", "worked for Acme or any of
+ * its affiliates"), or "" when it only says "us" or "the company".
+ */
+function namedCompany(label: string): string {
+  const text = normalize(label);
+  const found =
+    text.match(/\bformer\s+((?:\w+\s+){0,3}?)employee/)?.[1] ??
+    text.match(/\bex\s*employee\s+(?:of|at)\s+(\w+(?:\s+\w+){0,2})/)?.[1] ??
+    text.match(/\b(?:employed|worked)\s+(?:previously\s+)?(?:by|for|at)\s+(\w+(?:\s+\w+){0,2})/)?.[1] ??
+    "";
+  const words = found.split(" ");
+  const cut = words.findIndex((w) => /^(or|and|before|in|as|previously|during|since)$/.test(w));
+  return (cut < 0 ? words : words.slice(0, cut))
+    .filter((w) => w && !NOT_A_NAME.has(w) && !COMPANY_WORDS.has(w))
+    .join(" ");
+}
+
+/**
+ * "Are you a former MAGNA employee?" with nothing saved: "No" when it names a company that isn't on the
+ * resume, since every past employer is there. "" when it names none or Tailor doesn't have the resume.
+ */
+function formerFromResume(field: FormField, data: FillData): string {
+  if (!data.employers?.length) return "";
+  const first = namedCompany(field.label).split(" ")[0];
+  if (!first) return "";
+  // A company is written as a name ("MAGNA", "Acme"); "worked at a startup" is not one.
+  const proper = field.label.split(/[^\p{L}\p{N}]+/u).some((w) => w.toLowerCase() === first && /^\p{Lu}/u.test(w));
+  return proper ? "No" : "";
+}
+
 /** Fields found by the last ``fillForm`` in this frame, so the AI's answers can be applied by id. */
 let lastFields: FormField[] = [];
 
@@ -200,7 +237,10 @@ async function fillKnown(
       report.left.push(left(field, "job_country"));
       continue;
     }
-    const value = key === "years_over" ? yearsOver(field.label, data) : answerFor(key, data);
+    const value =
+      key === "years_over"
+        ? yearsOver(field.label, data)
+        : answerFor(key, data) || (key === "former_employee" ? formerFromResume(field, data) : "");
     if (!value) report.left.push(left(field, "no_answer"));
     else if (await put(field, value, PICKERS[key] ?? pickOption)) report.filled.push({ label: field.label, key });
     else report.left.push(left(field, "no_option"));
