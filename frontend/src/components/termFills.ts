@@ -7,17 +7,35 @@ import type { AddedTerms, BulletTweak, ResumeEdits, Rewordings, SkillEdits, Term
 
 export const skillKey = (term: string) => JSON.stringify(["skill", term]);
 export const bulletKey = (term: string, bulletId: string) => JSON.stringify(["bullet", term, bulletId]);
+/** The user's own claim to a term the AI found no proposal for, listed under ``categoryId``. */
+export const ownKey = (term: string, categoryId: string) => JSON.stringify(["own", term, categoryId]);
 
-/** Tick or untick one proposal; a bullet keeps at most one ticked tweak. */
+/** Whether the user may add ``fill``'s term themselves: the AI proposed no skill line for it. */
+export const canOwn = (fill: TermFill) => !fill.supported || !fill.skill;
+
+/** The category the user listed ``term`` under themselves, if they did. */
+export function ownCategory(ticked: ReadonlySet<string>, term: string): string | null {
+  for (const key of ticked) {
+    const [kind, keyTerm, categoryId] = JSON.parse(key) as string[];
+    if (kind === "own" && keyTerm === term && categoryId !== undefined) return categoryId;
+  }
+  return null;
+}
+
+/** Tick or untick one proposal; a bullet keeps at most one ticked tweak, a term one category of its own. */
 export function tickFill(fills: readonly TermFill[], ticked: ReadonlySet<string>, key: string, on: boolean): Set<string> {
   const next = new Set(ticked);
   if (!on) {
     next.delete(key);
     return next;
   }
-  const [kind, , bulletId] = JSON.parse(key) as string[];
-  if (kind === "bullet" && bulletId !== undefined) {
-    for (const fill of fills) next.delete(bulletKey(fill.term, bulletId));
+  const [kind, term, id] = JSON.parse(key) as string[];
+  if (kind === "bullet" && id !== undefined) {
+    for (const fill of fills) next.delete(bulletKey(fill.term, id));
+  }
+  if (kind === "own" && term !== undefined) {
+    const old = ownCategory(next, term);
+    if (old !== null) next.delete(ownKey(term, old));
   }
   next.add(key);
   return next;
@@ -39,11 +57,11 @@ export function tweakOn(
 /** Skill category id -> the skill lines ticked for it. */
 export function fillItems(fills: readonly TermFill[] | null, ticked: ReadonlySet<string>): Map<string, Set<string>> {
   const items = new Map<string, Set<string>>();
+  const add = (categoryId: string, item: string) => items.set(categoryId, (items.get(categoryId) ?? new Set<string>()).add(item));
   for (const fill of fills ?? []) {
-    if (!fill.skill || !ticked.has(skillKey(fill.term))) continue;
-    const set = items.get(fill.skill.category_id) ?? new Set<string>();
-    set.add(fill.skill.item);
-    items.set(fill.skill.category_id, set);
+    if (fill.skill && fill.supported && ticked.has(skillKey(fill.term))) add(fill.skill.category_id, fill.skill.item);
+    const own = canOwn(fill) ? ownCategory(ticked, fill.term) : null;
+    if (own !== null) add(own, fill.skill?.item ?? fill.term);
   }
   return items;
 }

@@ -119,7 +119,9 @@ def test_unsupported_unknown_and_unanswered_terms(resume: Resume) -> None:
     )
     assert list(result) == ["Kubernetes", "LLM Evaluation", "TDD"]  # Rust was never missing
     k8s = result["Kubernetes"]
-    assert not k8s.supported and k8s.reason == "No container orchestration on the resume." and k8s.skill is None
+    assert not k8s.supported and k8s.reason == "No container orchestration on the resume."
+    # Still suggests where the user would list it if it is true of them anyway.
+    assert k8s.skill is not None and (k8s.skill.category_id, k8s.skill.item) == ("skill.tools-cloud", "Kubernetes")
     assert not result["LLM Evaluation"].supported and result["LLM Evaluation"].reason == "The AI gave no answer for this term."
     assert not result["TDD"].supported and result["TDD"].skill is None and result["TDD"].bullets == ()
 

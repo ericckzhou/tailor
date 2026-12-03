@@ -537,7 +537,14 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 />
               )}
               {gaps && (
-                <MissingTerms gaps={gaps} ticked={ticked} where={tweakPlaces(preview, places)} busy={busy !== null} onToggle={toggleFill} />
+                <MissingTerms
+                  gaps={gaps}
+                  ticked={ticked}
+                  where={tweakPlaces(preview, places)}
+                  categories={preview.skills}
+                  busy={busy !== null}
+                  onToggle={toggleFill}
+                />
               )}
               <TailoredContent
                 preview={preview}

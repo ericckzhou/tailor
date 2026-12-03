@@ -175,3 +175,6 @@ td.actions { text-align: right; white-space: nowrap; }
 .cover-letter .letter-paragraph-meta > button { margin-left: auto; }
 .cover-letter .letter-paragraph .notice { margin-top: 6px; }
 .cover-letter > label:not(.check) { margin-top: 10px; }
+.term-own { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.term-own .check { margin-top: 0; }
+.term-own .select-field { height: 28px; }

@@ -1,5 +1,7 @@
+import { useState } from "react";
 import type { GapsResponse, TermFill } from "../api/types";
-import { bulletKey, skillKey } from "./termFills";
+import { Dropdown } from "./Dropdown";
+import { bulletKey, canOwn, ownCategory, ownKey, skillKey } from "./termFills";
 import { Violations } from "./Violations";
 import { WordDiff } from "./WordDiff";
 
@@ -9,11 +11,46 @@ interface Props {
   /** Bullet id -> where it sits on the page, e.g. "Widget Co, bullet 1", or sat when last on it.
    * A bullet off the page can still be ticked: the change names the term, which may bring it back. */
   where: ReadonlyMap<string, string>;
+  /** The page's skill categories, where the user may list a term the AI couldn't back up. */
+  categories: readonly { id: string; label: string }[];
   busy: boolean;
   onToggle: (key: string, on: boolean, bulletId?: string) => void;
 }
 
-function Fill({ fill, ticked, where, busy, onToggle }: Omit<Props, "gaps"> & { fill: TermFill }) {
+/** "I have this": list the term under a category the user picks, on their word alone. */
+function OwnClaim({ fill, ticked, categories, busy, onToggle }: Omit<Props, "gaps" | "where"> & { fill: TermFill }) {
+  const chosen = ownCategory(ticked, fill.term);
+  const suggested = fill.skill && categories.some((c) => c.id === fill.skill?.category_id) ? fill.skill.category_id : categories[0]?.id;
+  const [picked, setPicked] = useState(suggested ?? "");
+  if (categories.length === 0) return null;
+  const category = chosen ?? picked;
+  const item = fill.skill?.item ?? fill.term;
+  return (
+    <div className="term-own">
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={chosen !== null}
+          disabled={busy}
+          onChange={(e) => onToggle(ownKey(fill.term, category), e.target.checked)}
+        />{" "}
+        I have this: add <ins className="diff-inline">{item}</ins> to
+      </label>
+      <Dropdown
+        value={category}
+        options={categories.map((c) => ({ value: c.id, label: c.label }))}
+        disabled={busy}
+        aria-label={`Skill category for ${fill.term}`}
+        onChange={(next) => {
+          setPicked(next);
+          if (chosen !== null) onToggle(ownKey(fill.term, next), true);
+        }}
+      />
+    </div>
+  );
+}
+
+function Fill({ fill, ticked, where, categories, busy, onToggle }: Omit<Props, "gaps"> & { fill: TermFill }) {
   const tweaks = fill.bullets.filter((b) => b.ok);
   const failed = fill.bullets.filter((b) => !b.ok);
   return (
@@ -78,6 +115,7 @@ function Fill({ fill, ticked, where, busy, onToggle }: Omit<Props, "gaps"> & { f
           )}
         </>
       )}
+      {canOwn(fill) && <OwnClaim fill={fill} ticked={ticked} categories={categories} busy={busy} onToggle={onToggle} />}
     </li>
   );
 }
@@ -99,7 +137,7 @@ export function MissingTerms({ gaps, ...rest }: Props) {
       <h3>Missing key terms</h3>
       <p className="hint">
         {gaps.model} found related experience for {supported.length} of {gaps.terms.length} missing terms. Tick only what's
-        true of you: each change applies to this resume only. <del>Struck red</del> is removed, <ins>green</ins> is added.
+        true of you, such as a course you took: each change applies to this resume only. <del>Struck red</del> is removed, <ins>green</ins> is added.
       </p>
       <ul className="term-fills">
         {ordered.map((fill) => (

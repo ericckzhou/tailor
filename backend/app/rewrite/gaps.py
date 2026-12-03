@@ -9,7 +9,9 @@ bullets, projects or skill categories that do, and proposes a skill line and
 small bullet tweaks. Nothing is trusted as-is: terms that weren't missing,
 cited ids that aren't on the page and unknown categories are dropped, and each
 tweak is fact-checked with only that one term allowed on top of the bullet's
-claims. Nothing is saved; the user confirms each proposal.
+claims. Unsupported terms still carry a suggested skill category, where the
+user may list the term on their own word. Nothing is saved; the user confirms
+each proposal.
 """
 
 from __future__ import annotations
@@ -207,13 +209,17 @@ def _tweak(term: str, bullet: Bullet, raw: str, lexicon: Lexicon) -> BulletTweak
 
 def _fill(missing: TermMatch, answer: dict[str, Any] | None, result: TailorResult, lexicon: Lexicon) -> TermFill:
     if answer is None:
-        return TermFill(missing.term, missing.required, False, "The AI gave no answer for this term.")
+        return TermFill(
+            missing.term, missing.required, False, "The AI gave no answer for this term.", skill=_skill(missing.term, {}, result, lexicon)
+        )
     reason = " ".join(str(answer.get("reason") or "").split())[:400]
     bullets = _page_bullets(result)
     known = {*bullets, *(p.id for p in result.resume.projects), *(c.id for c in result.resume.skills)}
     evidence = tuple(dict.fromkeys(i for i in _strings(answer.get("evidence")) if i in known))
     if answer.get("supported") is not True or not evidence:
-        return TermFill(missing.term, missing.required, False, reason or "No related experience on the resume.")
+        # Where the user would list it if it is true of them anyway, e.g. from a course.
+        skill = _skill(missing.term, answer, result, lexicon)
+        return TermFill(missing.term, missing.required, False, reason or "No related experience on the resume.", skill=skill)
     tweaks: list[BulletTweak] = []
     raw_bullets = answer.get("bullets")
     for item in raw_bullets if isinstance(raw_bullets, list) else []:

@@ -567,6 +567,22 @@ describe("TailorPage filling missing terms", () => {
     expect(screen.getByLabelText("Job posting")).toHaveValue("");
   });
 
+  it("lets the user add a term the AI couldn't back up, under a category they pick", async () => {
+    const calls = mockApi({
+      "POST /api/rewrite/gaps": { body: gaps },
+      "POST /api/tailor/preview": applied,
+      "POST /api/tailor/pdf": fittedPdf,
+    });
+    const user = await tailorThenFill();
+    await user.click(screen.getByRole("button", { name: "Fill missing terms" }));
+    await screen.findByText(/found related experience/);
+
+    await user.click(screen.getByRole("checkbox", { name: "I have this: add Kubernetes to" }));
+    await screen.findByRole("button", { name: "Tailor" });
+    expect(previews(calls).at(-1)?.body).toMatchObject({ skills: { "skills.lang": ["Python", "C#", "Kubernetes"] } });
+    expect(screen.getByRole("checkbox", { name: "I have this: add Kubernetes to" })).toBeChecked();
+  });
+
   it("lets a bullet change be ticked again after unticking it dropped its entry off the page", async () => {
     // Without the change the entry ranks too low to make the page; with it, it's back.
     let ranked = false;

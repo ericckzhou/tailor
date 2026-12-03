@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TermFill } from "../api/types";
-import { bulletKey, combineEdits, fillItems, skillKey, tickFill, tweakOn } from "./termFills";
+import { bulletKey, canOwn, combineEdits, fillItems, ownCategory, ownKey, skillKey, tickFill, tweakOn } from "./termFills";
 
 const tweak = (bullet_id: string, text: string, ok = true) => ({
   bullet_id,
@@ -78,5 +78,42 @@ describe("fillItems and tweakOn", () => {
     expect(tweakOn(FILLS, ticked, "b.n2")).toEqual({ term: "LLM Evaluation", tweak: EVALS.bullets[1] });
     expect(tweakOn(FILLS, ticked, "b.w1")).toBeNull();
     expect(tweakOn(null, ticked, "b.n2")).toBeNull();
+  });
+});
+
+describe("terms the user adds on their own word", () => {
+  const DSA: TermFill = {
+    term: "Data Structures",
+    required: true,
+    supported: false,
+    reason: "The AI gave no answer for this term.",
+    evidence: [],
+    skill: null,
+    bullets: [],
+  };
+  const K8S: TermFill = { ...DSA, term: "Kubernetes", skill: { category_id: "skill.tools", category_label: "Tools", item: "Kubernetes (K8s)" } };
+
+  it("is offered only where the AI proposed no skill line", () => {
+    expect(canOwn(DSA)).toBe(true);
+    expect(canOwn(K8S)).toBe(true);
+    expect(canOwn(TDD)).toBe(false);
+    expect(canOwn({ ...TDD, skill: null })).toBe(true);
+  });
+
+  it("lists the term under one category at a time", () => {
+    const fills = [...FILLS, DSA];
+    const first = tickFill(fills, new Set(), ownKey("Data Structures", "skill.lang"), true);
+    const moved = tickFill(fills, first, ownKey("Data Structures", "skill.tools"), true);
+    expect([...moved]).toEqual([ownKey("Data Structures", "skill.tools")]);
+    expect(ownCategory(moved, "Data Structures")).toBe("skill.tools");
+    expect(ownCategory(moved, "TDD")).toBeNull();
+    expect(fillItems(fills, moved)).toEqual(new Map([["skill.tools", new Set(["Data Structures"])]]));
+  });
+
+  it("uses the suggested item and adds it after the category's skills", () => {
+    const ticked = new Set([ownKey("Kubernetes", "skill.tools")]);
+    expect(combineEdits([K8S], ticked, BASE, {}, {}).skills).toEqual({ "skill.tools": ["Docker", "Git", "Kubernetes (K8s)"] });
+    // An unsupported term's suggested skill line is never added without the user's own tick.
+    expect(combineEdits([K8S], new Set([skillKey("Kubernetes")]), BASE, {}, {}).skills).toEqual({});
   });
 });
