@@ -49,7 +49,7 @@ Open **http://127.0.0.1:8417** in your browser. To stop, press `Ctrl+C` in the t
 
 ### 4. Your first tailored resume
 
-1. **Profile tab:** upload your resume's `.tex` file, check what was found, and import it. It must use [Jake's resume template](https://github.com/jakegut/resume).
+1. **Profile tab:** upload your resume's `.tex` file, check what was found, and import it. [Jake's resume template](https://github.com/jakegut/resume) is read directly; for any other template, tailor offers to have Claude read it into a draft that you review before anything is saved.
 2. **Tailor tab:** paste a job posting (or its link, then **Fetch posting**) and click **Tailor**. Review the preview, then click **Save application**.
 3. **Applications tab:** update each application's status as you hear back.
 
@@ -141,6 +141,9 @@ What the AI sees:
 - **Write cover letter** sends the posting text, but only after you tick the box that allows it (or, for jobs on the To apply tab, while **Draft a cover letter for each job** is ticked; it is on by default). It also sends the company and role, the bullets on the page with their job titles and employers, your projects, schools and degrees, your skills, and what you typed under *Anything to add*. It never sends your name, contact details or locations; the header, greeting and sign-off are added on your computer.
 - **Draft answers** (in the browser extension) runs only when you click it on an application form. It sends the form's open questions, the company and role, the job's posting (the one saved with the application, or the one on the page), and your experience: bullets with their job titles and employers, projects, schools and degrees, and skills, plus the questions you starred (never their answers). It never sends your name, contact details or locations. Each draft is fact-checked like a cover letter; a question the AI says asks the same thing as a starred one gets your starred answer word for word. The To apply tab's prep does the same for a Greenhouse job's written questions.
 
+- **Import a non-Jake resume** runs only when you click **Send to Anthropic and extract** after the Jake's-template reader can't read your file. It sends the whole `.tex` source (comments blanked out), so this one does include your name and contact details. Every value in the draft must appear in the source as written, and nothing is saved until you approve it.
+- **Autofill** (in the browser extension) asks the AI only about form fields its own rules couldn't place. It sends those fields' labels and options and the names of your saved answers (never their values), so nothing personal is sent.
+
 Claude Code runs headless, with no tools, settings, hooks or MCP servers.
 
 ## Settings
@@ -222,7 +225,7 @@ npm run typecheck
 
 ```
 backend/      FastAPI app (Python): import, fact-check, tailoring, PDF export, archive
-  app/          source by feature: latex/, profile/, tailor/, rewrite/, export/ (verify/ backs the importer tests)
+  app/          source by feature: latex/, importing/, profile/, tailor/, rewrite/, letter/, screening/, to_apply/, extension/, export/ (verify/ backs the importer tests)
   tests/
 frontend/     React + Vite UI (TypeScript), built into frontend/dist and served by the backend
 private/      your data: profile/, applications/, ai.json (git-ignored)
