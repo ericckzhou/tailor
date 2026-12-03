@@ -27,7 +27,7 @@ from app.latex.claims import SCOPE_VERBS, extract_metrics
 from app.letter.model import CoverLetter
 from app.lexicon import Lexicon
 from app.models.resume import Bullet, MetricClaim, Resume, ScopeLevel, TechClaim
-from app.tailor.factcheck import SCOPE_RANK, Violation, check_claims, claimed_scope
+from app.tailor.factcheck import SCOPE_RANK, Violation, backed_numbers, check_claims, claimed_scope
 
 __all__ = ["ParagraphCheck", "check_letter", "check_passage", "letter_ok", "letter_problems"]
 
@@ -92,7 +92,7 @@ def _metrics(bullet: Bullet) -> set[str]:
 def _bullets_holding_stated_numbers(text: str, cited: Sequence[Bullet], sources: _Sources) -> list[Bullet]:
     """Uncited bullets of the cited jobs and projects that record a number the text states
     but no cited bullet does: the text is about that entry, so it backs the number."""
-    backed = {m for b in cited for m in _metrics(b)}
+    backed = backed_numbers({m for b in cited for m in _metrics(b)})
     unbacked = set(extract_metrics(text)) - backed
     if not unbacked:
         return []
@@ -102,7 +102,7 @@ def _bullets_holding_stated_numbers(text: str, cited: Sequence[Bullet], sources:
         b
         for owner in owners
         for b in sources.siblings[owner]
-        if b.id not in seen and _metrics(b) & unbacked
+        if b.id not in seen and backed_numbers(_metrics(b)) & unbacked
     ]
 
 

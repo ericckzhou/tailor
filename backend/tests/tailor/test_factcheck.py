@@ -3,7 +3,7 @@ import pytest
 from app.lexicon import default_lexicon
 from app.latex.importer import import_resume
 from app.models.resume import Bullet
-from app.tailor.factcheck import check_wording
+from app.tailor.factcheck import check_claims, check_wording
 
 
 @pytest.fixture(scope="module")
@@ -66,3 +66,14 @@ def test_extra_tech_also_allows_the_terms_it_is_made_of(bullet: Bullet) -> None:
     text = "Cut report time by 35% with an LLM evaluation harness over PostgreSQL."
     assert {v.value for v in check_wording(bullet, text, lexicon)} == {"LLM Evaluation", "LLM"}
     assert check_wording(bullet, text, lexicon, extra_tech={"LLM Evaluation"}) == ()
+
+
+@pytest.mark.parametrize(("recorded", "stated"), [("10+", "over 10 features"), ("+18%", "improved it by 18%")])
+def test_a_number_without_its_plus_sign_is_backed(recorded: str, stated: str) -> None:
+    # "10+" already says "at least 10", so a plain 10 claims no more than the bullet.
+    assert check_claims(stated, default_lexicon(), metrics={recorded}, tech=(), scope="built", stated="built") == ()
+
+
+def test_a_plus_sign_the_bullet_does_not_record_is_flagged() -> None:
+    violations = check_claims("over 10+ features", default_lexicon(), metrics={"10"}, tech=(), scope="built", stated="built")
+    assert [(v.kind, v.value) for v in violations] == [("metric", "10+")]

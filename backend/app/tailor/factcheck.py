@@ -16,7 +16,7 @@ from app.lexicon import Lexicon
 from app.models.resume import Bullet, MetricClaim, ScopeClaim, ScopeLevel, TechClaim
 from app.profile.markup import markup_to_plain
 
-__all__ = ["SCOPE_RANK", "Violation", "check_claims", "check_wording", "claimed_scope"]
+__all__ = ["SCOPE_RANK", "Violation", "backed_numbers", "check_claims", "check_wording", "claimed_scope"]
 
 SCOPE_RANK: dict[ScopeLevel, int] = {"contributed": 0, "built": 1, "owned": 2, "led": 3}
 
@@ -26,6 +26,15 @@ class Violation:
     kind: Literal["metric", "tech", "scope"]
     value: str
     message: str
+
+
+def backed_numbers(recorded: Collection[str]) -> frozenset[str]:
+    """The numbers ``recorded`` lets a wording state: each as written, and without its plus sign.
+
+    "10+" already says "at least 10" and "+18%" is an 18% gain, so a plain "10" or "18%"
+    claims no more; the reverse would add a claim, so it is not allowed.
+    """
+    return frozenset(v for value in recorded for v in (value, value.strip("+")) if v)
 
 
 def claimed_scope(bullet: Bullet) -> ScopeLevel:
@@ -64,10 +73,11 @@ def check_claims(
     ``stated`` is the ownership ``plain`` implies, ``scope`` the most it may imply; ``subject``
     names what backs ``plain`` in the messages.
     """
+    backed = backed_numbers(metrics)
     violations = [
         Violation("metric", value, f"states {value!r}, which is not a recorded number for {subject}")
         for value in dict.fromkeys(extract_metrics(plain))
-        if value not in metrics
+        if value not in backed
     ]
     violations += [
         Violation("tech", term, f"mentions {term}, which {subject} does not claim")

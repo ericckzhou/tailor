@@ -109,6 +109,8 @@ def test_a_number_from_another_bullet_of_a_cited_entry_is_backed(resume: Resume)
     assert sibling.ok, sibling.violations
     [project] = checks(resume, ("My Notebook search improved Recall@5 by +18%.", ("b.notebook.1",)))
     assert project.ok, project.violations
+    [unsigned] = checks(resume, ("My Notebook search improved Recall@5 by 18%.", ("b.notebook.1",)))
+    assert unsigned.ok, unsigned.violations
 
 
 def test_a_number_from_an_uncited_entry_is_still_flagged(resume: Resume) -> None:
