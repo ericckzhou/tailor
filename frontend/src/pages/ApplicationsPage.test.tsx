@@ -533,25 +533,25 @@ describe("ApplicationsPage", () => {
       mockPage({ "GET /api/applications": { body: { applications: [withLetter] } }, ...pdfRoutes });
       render(<ApplicationsPage />);
       fireEvent.click(await screen.findByText("2026-11-30"));
-      const pane = screen.getByRole("complementary", { name: "Dev at Acme" });
+      const pane = screen.getByRole("dialog", { name: "Dev at Acme" });
       expect(within(pane).getByRole("link", { name: "Job posting ↗" })).toHaveAttribute("href", "https://jobs.example/1");
       expect(within(pane).getByRole("link", { name: "Check status ↗" })).toHaveAttribute("href", "https://portal.example/me");
       expect(within(pane).getByText("2026-11-30")).toBeInTheDocument();
       expect(await within(pane).findByTitle("Resume sent")).toHaveAttribute("src", expect.stringMatching(/^blob:pdf/));
       fireEvent.click(within(pane).getByRole("button", { name: "Cover letter" }));
       expect(await within(pane).findByTitle("Cover letter sent")).toBeInTheDocument();
-      fireEvent.click(within(pane).getByRole("button", { name: "Close details" }));
-      expect(screen.queryByRole("complementary", { name: "Dev at Acme" })).not.toBeInTheDocument();
+      fireEvent.click(within(pane).getByRole("button", { name: "Close" }));
+      expect(screen.queryByRole("dialog", { name: "Dev at Acme" })).not.toBeInTheDocument();
     });
 
     it("opens from the company button, offers no letter tab without one, and closes on Escape", async () => {
       mockPage({ "GET /api/applications": { body: { applications: [record] } }, ...pdfRoutes });
       render(<ApplicationsPage />);
       fireEvent.click(await screen.findByRole("button", { name: "Details for Dev at Acme" }));
-      const pane = screen.getByRole("complementary", { name: "Dev at Acme" });
+      const pane = screen.getByRole("dialog", { name: "Dev at Acme" });
       expect(within(pane).queryByRole("button", { name: "Cover letter" })).not.toBeInTheDocument();
-      fireEvent.keyDown(window, { key: "Escape" });
-      expect(screen.queryByRole("complementary", { name: "Dev at Acme" })).not.toBeInTheDocument();
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("dialog", { name: "Dev at Acme" })).not.toBeInTheDocument();
     });
 
     it("does not open when a link or button in the row is clicked", async () => {
@@ -559,7 +559,7 @@ describe("ApplicationsPage", () => {
       render(<ApplicationsPage />);
       fireEvent.click(await screen.findByRole("link", { name: "Dev" }));
       fireEvent.click(screen.getByRole("button", { name: "Key dates for Dev at Acme" }));
-      expect(screen.queryByRole("complementary", { name: "Dev at Acme" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "Dev at Acme" })).not.toBeInTheDocument();
     });
   });
 });

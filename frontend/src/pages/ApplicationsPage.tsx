@@ -456,8 +456,6 @@ export function ApplicationsPage() {
           <InfoNotice>No applications match these filters. Widen them to see more.</InfoNotice>
         </div>
       )}
-      <div className={selectedApp ? "applications-layout has-details" : "applications-layout"}>
-      <div className="applications-main">
       {visible.length > 0 && (
         <div className="card table-card table-wrap" ref={tableRef}>
           <table>
@@ -618,9 +616,7 @@ export function ApplicationsPage() {
           </button>
         </div>
       )}
-      </div>
       {selectedApp && <ApplicationDetails application={selectedApp} onClose={() => setSelected(null)} />}
-      </div>
     </section>
   );
 }

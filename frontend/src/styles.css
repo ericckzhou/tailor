@@ -557,23 +557,16 @@ td a:hover { text-decoration: underline; }
 button.company.link { padding: 0; color: var(--ink); }
 tbody tr[id^="application-"] { cursor: pointer; }
 tbody tr.is-selected, tbody tr.is-selected:hover { background: var(--sunken); }
-.applications-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
-.applications-layout.has-details { grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); }
-.applications-main { min-width: 0; }
-.details-pane { position: sticky; top: 16px; display: flex; flex-direction: column; max-height: calc(100vh - 32px); margin: 0; }
-.details-pane > * { flex: none; }
-.details-pane > .pdf-frame { flex: 1; min-height: 360px; height: auto; }
-.details-pane h3 { margin: 0; }
+.details-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; }
+.details-preview { display: flex; flex-direction: column; min-width: 0; }
+.details-preview > .pdf-frame { height: calc(100vh - 200px); }
 .details-list { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 12px 0; font-size: 13px; }
 .details-list dt { color: var(--muted); }
 .details-list dd { margin: 0; }
 .details-links, .details-docs { margin: 0 0 12px; }
 .details-docs { justify-content: space-between; }
-@media (max-width: 1000px) {
-  .applications-layout.has-details { grid-template-columns: minmax(0, 1fr); }
-  .details-pane { position: static; max-height: none; }
-  .details-pane > .pdf-frame { flex: none; height: 80vh; }
-}
+@media (max-width: 720px) { .details-grid { grid-template-columns: minmax(0, 1fr); } }
+
 
 /* Experience & project bank (Profile tab) */
 .bank { margin-top: 32px; }
