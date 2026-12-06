@@ -124,3 +124,8 @@ def test_a_cited_project_bullet_brings_the_project_tech(resume: Resume) -> None:
     assert check.ok, check.violations
     [other] = checks(bare, ("My export tool runs on Kubernetes.", (ACME,)))
     assert [(v.kind, v.value) for v in other.violations] == [("tech", "Kubernetes")]  # nowhere in the profile
+
+
+def test_numbers_in_words_are_ordinary_prose_in_a_letter(resume: Resume) -> None:
+    [check] = checks(resume, ("Over two years I have doubled down on reliability.", ()))
+    assert check.ok

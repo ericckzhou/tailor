@@ -2,7 +2,8 @@
 
 Claims are what a bullet asserts: every number it states (in digits or in words),
 every technology it names, and the level of ownership its leading verb implies. Tailored wordings
-are later checked against these claims, so derivation is deterministic.
+are later checked against these claims, so derivation is deterministic. Number words are checked on
+bullet rewordings only: a letter's "two years" or "double down" is ordinary prose.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import re
 from app.lexicon import Lexicon
 from app.models.resume import Claim, MetricClaim, ScopeClaim, ScopeLevel, TechClaim
 
-__all__ = ["SCOPE_VERBS", "derive_claims", "extract_metrics", "infer_scope", "stated_scope"]
+__all__ = ["SCOPE_VERBS", "derive_claims", "extract_metrics", "infer_scope", "number_words", "stated_scope"]
 
 # A number not glued to a preceding word ("x86", "v2" and "3.12" stay whole or
 # are skipped), with an optional sign/currency and a unit-like suffix.
@@ -29,9 +30,11 @@ _NUMBER_WORD_RE = re.compile(
     r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
     r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|"
     r"hundreds?|thousands?|millions?|billions?|dozens?|half|twice|"
-    r"doubl(?:e|ed|ing)|tripl(?:e|ed|ing)|quadrupl(?:e|ed|ing)|\w+fold)\b",
+    r"doubl(?:e|ed|es|ing)|tripl(?:e|ed|es|ing)|quadrupl(?:e|ed|es|ing)|"
+    r"(?:two|three|four|five|six|seven|eight|nine|ten)fold)\b",
     re.IGNORECASE,
 )
+_PLURALS = frozenset({"hundreds", "thousands", "millions", "billions", "dozens"})
 _WORD_RE = re.compile(r"[a-z]+")
 
 _LED = frozenset({"led", "managed", "mentored", "directed", "headed", "supervised", "coached"})
@@ -44,9 +47,23 @@ SCOPE_VERBS: dict[ScopeLevel, frozenset[str]] = {"led": _LED, "owned": _OWNED, "
 
 
 def extract_metrics(plain: str) -> tuple[str, ...]:
-    """Every number ``plain`` states: digits as written, then number words lower-cased."""
-    digits = tuple(m.group(0) for m in _METRIC_RE.finditer(plain))
-    return digits + tuple(m.group(0).lower() for m in _NUMBER_WORD_RE.finditer(plain))
+    """Every number ``plain`` states in digits, as written."""
+    return tuple(m.group(0) for m in _METRIC_RE.finditer(plain))
+
+
+def _number_word(word: str) -> str:
+    word = word.lower()
+    if word == "twice":
+        return "double"
+    for stem in ("doubl", "tripl", "quadrupl"):
+        if word.startswith(stem):
+            return f"{stem}e"  # "doubled" and "doubling" state the same figure
+    return word.removesuffix("s") if word in _PLURALS else word
+
+
+def number_words(plain: str) -> tuple[str, ...]:
+    """Every number ``plain`` states in words, in one form per figure ("Doubled" -> "double")."""
+    return tuple(_number_word(m.group(0)) for m in _NUMBER_WORD_RE.finditer(plain))
 
 
 def infer_scope(plain: str) -> ScopeLevel:
@@ -78,7 +95,7 @@ def stated_scope(plain: str, *, backed: str = "") -> ScopeLevel:
 def derive_claims(bullet_id: str, plain: str, lexicon: Lexicon) -> tuple[Claim, ...]:
     metrics = tuple(
         MetricClaim(id=f"{bullet_id}.m{i}", value=value)
-        for i, value in enumerate(extract_metrics(plain), start=1)
+        for i, value in enumerate((*extract_metrics(plain), *number_words(plain)), start=1)
     )
     tech_values = lexicon.find(plain)
     tech = (TechClaim(id=f"{bullet_id}.t1", values=tech_values),) if tech_values else ()

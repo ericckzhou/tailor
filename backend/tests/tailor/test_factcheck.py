@@ -105,3 +105,21 @@ def test_a_name_the_lexicon_does_not_know_is_flagged(bullet: Bullet) -> None:
 
 def test_capitalised_first_words_and_known_names_pass(bullet: Bullet) -> None:
     assert kinds(bullet, "Cached PostgreSQL reports on AWS. Report time fell by 35%.") == []
+
+
+def test_number_words_the_bullet_states_pass_in_any_form() -> None:
+    from app.latex.claims import derive_claims
+    from app.models.resume import Variant
+
+    text = "Doubled throughput of the billing service"
+    own = Bullet(id="b.x.1", claims=derive_claims("b.x.1", text, default_lexicon()), variants=(Variant(id="v1", text=text),))
+    assert kinds(own, "Doubling billing service throughput") == []
+    assert kinds(own, "Tripled billing service throughput") == ["metric"]
+
+
+def test_words_that_only_look_like_numbers_pass(bullet: Bullet) -> None:
+    assert kinds(bullet, "Built a FastAPI caching layer to scaffold reports, cutting report time by 35%.") == []
+
+
+def test_a_known_name_inside_a_hyphenated_word_passes(bullet: Bullet) -> None:
+    assert kinds(bullet, "Built a FastAPI-based cache on PostgreSQL, cutting report time by 35%.") == []

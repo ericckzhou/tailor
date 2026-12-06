@@ -12,7 +12,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal
 
-from app.latex.claims import extract_metrics, stated_scope
+from app.latex.claims import extract_metrics, number_words, stated_scope
 from app.lexicon import Lexicon
 from app.models.resume import Bullet, MetricClaim, ScopeClaim, ScopeLevel, TechClaim
 from app.profile.markup import markup_to_plain
@@ -52,10 +52,8 @@ def check_wording(
     resume only; they, and the terms they are made of, may be named on top of its claims.
     """
     plain = markup_to_plain(text)
-    # The bullet's own wording backs what it says, including number words that profiles imported
-    # before they counted as numbers never recorded as claims.
     original = markup_to_plain(bullet.variants[0].text)
-    metrics = {c.value for c in bullet.claims if isinstance(c, MetricClaim)} | set(extract_metrics(original))
+    metrics = {c.value for c in bullet.claims if isinstance(c, MetricClaim)}
     tech = {v for c in bullet.claims if isinstance(c, TechClaim) for v in c.values}
     for term in extra_tech:
         tech |= {term, *lexicon.parts(term)}
@@ -64,15 +62,26 @@ def check_wording(
         stated=stated_scope(plain, backed=original),
     )
     known = " ".join([*(v.text for v in bullet.variants), *tech, *extra_tech])
-    return violations + _new_names(plain, known, lexicon)
+    return violations + _new_number_words(plain, original, metrics) + _new_names(plain, known, lexicon)
 
 
-_TOKEN = re.compile(r"[A-Za-z][\w.+#/-]*")
+def _new_number_words(plain: str, original: str, metrics: Collection[str]) -> tuple[Violation, ...]:
+    """Numbers in words the bullet doesn't state; its own wording backs them, as profiles imported
+    before number words counted never recorded them as claims."""
+    backed = {*number_words(original), *number_words(" ".join(metrics))}
+    return tuple(
+        Violation("metric", word, f"states {word!r}, which is not a recorded number for this bullet")
+        for word in dict.fromkeys(number_words(plain))
+        if word not in backed
+    )
+
+
+_TOKEN = re.compile(r"[A-Za-z][\w.+#]*")  # "Kafka-based" and "CI/CD" are checked part by part
 _SENTENCE_END = re.compile(r"[.!?:;]\s*$")
 
 
 def _word(token: str) -> str:
-    return token.rstrip(".-/")  # "Pal." ends a sentence; "Fly.io" keeps its dot
+    return token.rstrip(".")  # "Pal." ends a sentence; "Fly.io" keeps its dot
 
 
 def _new_names(plain: str, known: str, lexicon: Lexicon) -> tuple[Violation, ...]:

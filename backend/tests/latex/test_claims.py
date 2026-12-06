@@ -1,6 +1,6 @@
 import pytest
 
-from app.latex.claims import derive_claims, extract_metrics, infer_scope
+from app.latex.claims import derive_claims, extract_metrics, infer_scope, number_words
 from app.lexicon import default_lexicon
 
 
@@ -47,4 +47,12 @@ def test_bullet_without_tech_has_no_tech_claim() -> None:
 
 
 def test_number_words_are_metrics() -> None:
-    assert extract_metrics("Doubled throughput for a team of five, one of the first") == ("doubled", "five")
+    text = "Doubled throughput for a team of five, one of the first"
+    assert extract_metrics(text) == ()
+    assert number_words(text) == ("double", "five")
+    assert [c.value for c in derive_claims("b.x.1", text, default_lexicon()) if c.kind == "metric"] == ["double", "five"]
+
+
+def test_number_words_have_one_form_and_skip_lookalikes() -> None:
+    assert number_words("twice, doubling, Thousands, tenfold") == ("double", "double", "thousand", "tenfold")
+    assert number_words("scaffold a manifold, unfold it") == ()
