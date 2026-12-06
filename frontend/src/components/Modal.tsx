@@ -10,9 +10,12 @@ export function Modal({
   title,
   onClose,
   footer,
+  className,
   children,
 }: {
   title: string;
+  /** Added to the dialog's class, e.g. to size it. */
+  className?: string;
   onClose: () => void;
   footer?: ReactNode;
   children: ReactNode;
@@ -62,7 +65,7 @@ export function Modal({
         if (event.target === event.currentTarget) close.current();
       }}
     >
-      <div ref={panel} className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={onKeyDown}>
+      <div ref={panel} className={className ? `modal ${className}` : "modal"} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={onKeyDown}>
         <div className="modal-head">
           <h3 id={titleId}>{title}</h3>
           <button type="button" className="link" aria-label="Close" onClick={() => close.current()}>

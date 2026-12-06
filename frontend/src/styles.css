@@ -557,6 +557,7 @@ td a:hover { text-decoration: underline; }
 button.company.link { padding: 0; color: var(--ink); }
 tbody tr[id^="application-"] { cursor: pointer; }
 tbody tr.is-selected, tbody tr.is-selected:hover { background: var(--sunken); }
+.modal.modal-wide { width: min(1600px, calc(100vw - 48px)); }
 .details-grid { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; }
 .details-preview { display: flex; flex-direction: column; min-width: 0; }
 .details-preview > .pdf-frame { height: calc(100vh - 200px); }

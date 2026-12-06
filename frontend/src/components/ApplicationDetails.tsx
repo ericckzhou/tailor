@@ -30,7 +30,7 @@ export function ApplicationDetails({ application: a, onClose }: { application: A
   const shownDoc: Doc = doc === "letter" && a.letter_filename ? "letter" : "resume";
   const pay = formatPay(a);
   return (
-    <Modal title={`${a.role} at ${a.company}`} onClose={onClose}>
+    <Modal title={`${a.role} at ${a.company}`} onClose={onClose} className="modal-wide">
       <div className="details-grid">
         <div>
           <dl className="details-list">
