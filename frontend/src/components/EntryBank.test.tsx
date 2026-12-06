@@ -246,6 +246,28 @@ describe("EntryBank", () => {
     });
   });
 
+  it("saves unsaved details when Done is clicked, and only closes when nothing changed", async () => {
+    const renamed: BankChange = { ...bank, profile_version: NEXT_VERSION, entries: [{ ...bank.entries[0]!, title: "Lead" }] };
+    const calls = mockApi({
+      "GET /api/profile/bullets": { body: bank },
+      "PUT /api/profile/entries/experience/exp.acme": { body: renamed },
+    });
+    const user = userEvent.setup();
+    render(<EntryBank aiAvailable={false} />);
+    await user.click(await screen.findByRole("button", { name: "Edit Engineer" }));
+    await user.click(screen.getByRole("button", { name: "Done editing Engineer" }));
+    expect(screen.getByRole("button", { name: "Edit Engineer" })).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Edit Engineer" }));
+    const title = within(screen.getByRole("form", { name: "Details of Engineer" })).getByLabelText("Job title");
+    await user.clear(title);
+    await user.type(title, "Lead");
+    await user.click(screen.getByRole("button", { name: "Done editing Engineer" }));
+    expect(await screen.findByRole("button", { name: "Edit Lead" })).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ title: "Lead" });
+  });
+
   it("rewrites a bullet's text and deletes a bullet after confirming", async () => {
     const edited: BankChange = {
       ...bank,

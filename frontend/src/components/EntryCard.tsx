@@ -135,6 +135,7 @@ interface Props {
 export function EntryCard({ entry, actions, aiAvailable }: Props) {
   const [editing, setEditing] = useState(false);
   const live = entry.bullets.filter((b) => !b.retired).length;
+  const detailsId = `details-${entry.id}`;
 
   return (
     <article className={["card", "bank-entry", editing && "bank-entry-editing"].filter(Boolean).join(" ")} aria-label={entry.title}>
@@ -144,19 +145,27 @@ export function EntryCard({ entry, actions, aiAvailable }: Props) {
           <span className="tag">
             {live} {plural(live, "bullet")}
           </span>
-          <button
-            type="button"
-            className={editing ? "small primary" : "small"}
-            aria-label={editing ? `Done editing ${entry.title}` : `Edit ${entry.title}`}
-            onClick={() => setEditing(!editing)}
-          >
-            {editing ? "Done" : "Edit"}
-          </button>
+          {editing ? (
+            // Submits the details form, which saves unsaved changes before closing.
+            <button type="submit" form={detailsId} data-done className="small primary" aria-label={`Done editing ${entry.title}`}>
+              Done
+            </button>
+          ) : (
+            <button type="button" className="small" aria-label={`Edit ${entry.title}`} onClick={() => setEditing(true)}>
+              Edit
+            </button>
+          )}
         </div>
       </div>
       {editing ? (
         <>
-          <EntryForm kind={entry.kind} initial={entry} onSubmit={(data) => actions.saveDetails(entry.id, data)} />
+          <EntryForm
+            kind={entry.kind}
+            initial={entry}
+            id={detailsId}
+            onSubmit={(data) => actions.saveDetails(entry.id, data)}
+            onDone={() => setEditing(false)}
+          />
           <h4 className="entry-edit-heading">Bullets</h4>
           {entry.bullets.length > 0 ? (
             <ul className="bullets">

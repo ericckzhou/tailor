@@ -14,6 +14,9 @@ interface Props {
   initial?: BankEntry;
   onSubmit: (entry: EntrySubmission) => Promise<void>;
   onCancel?: () => void;
+  /** With `id`: a submit button outside the form marked `data-done` saves any changed details, then calls this. */
+  id?: string;
+  onDone?: () => void;
 }
 
 /** One bullet per non-empty line; a leading "-", "*" or "•" is dropped. */
@@ -31,7 +34,7 @@ export function splitList(text: string): string[] {
     .filter(Boolean);
 }
 
-export function EntryForm({ kind, initial, onSubmit, onCancel }: Props) {
+export function EntryForm({ kind, initial, onSubmit, onCancel, id, onDone }: Props) {
   const [title, setTitle] = useState(initial?.title ?? "");
   const [org, setOrg] = useState(initial?.org ?? "");
   const [location, setLocation] = useState(initial?.location ?? "");
@@ -46,18 +49,26 @@ export function EntryForm({ kind, initial, onSubmit, onCancel }: Props) {
   const editing = initial !== undefined;
   const ready = title.trim() && datesReady(dates) && (isProject || org.trim());
 
+  const submission = (): EntrySubmission => {
+    const common = { ...datesPayload(dates), bullets: splitBullets(bullets) };
+    return isProject
+      ? { kind: "project", data: { ...common, name: title, url: url.trim() || null, tech: splitList(tech) } }
+      : { kind: "experience", data: { ...common, title, company: org, location: location.trim() || null } };
+  };
+  const [saved, setSaved] = useState(() => JSON.stringify(submission()));
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    const done = (event.nativeEvent as SubmitEvent).submitter?.hasAttribute("data-done") ?? false;
     if (!ready) return;
+    const entry = submission();
+    if (done && JSON.stringify(entry) === saved) return onDone?.();
     setBusy(true);
     setError(null);
-    const common = { ...datesPayload(dates), bullets: splitBullets(bullets) };
     try {
-      if (isProject) {
-        await onSubmit({ kind: "project", data: { ...common, name: title, url: url.trim() || null, tech: splitList(tech) } });
-      } else {
-        await onSubmit({ kind: "experience", data: { ...common, title, company: org, location: location.trim() || null } });
-      }
+      await onSubmit(entry);
+      setSaved(JSON.stringify(entry));
+      if (done) onDone?.();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -67,6 +78,7 @@ export function EntryForm({ kind, initial, onSubmit, onCancel }: Props) {
 
   return (
     <form
+      id={id}
       className={editing ? "entry-details" : "card entry-form"}
       onSubmit={submit}
       aria-label={editing ? `Details of ${initial.title}` : isProject ? "New project" : "New experience"}
