@@ -4,6 +4,7 @@ import { links } from "../api/endpoints";
 import type { ApplicationRecord } from "../api/types";
 import { formatPay } from "../pages/payFilter";
 import { STATUS_LABELS } from "../pages/milestones";
+import { coverageColor } from "./coverage";
 import { DownloadButton } from "./DownloadButton";
 import { Modal } from "./Modal";
 import { ErrorNotice } from "./Notice";
@@ -30,20 +31,30 @@ export function ApplicationDetails({ application: a, onClose }: { application: A
   const shownDoc: Doc = doc === "letter" && a.letter_filename ? "letter" : "resume";
   const pay = formatPay(a);
   return (
-    <Modal title={`${a.role} at ${a.company}`} onClose={onClose} className="modal-wide">
+    <Modal title="Application details" onClose={onClose} className="modal-wide">
       <div className="details-grid">
-        <div>
+        <div className="details-side">
+          <div className="details-head">
+            <span className="avatar" aria-hidden="true">
+              {a.company.trim().charAt(0).toUpperCase() || "?"}
+            </span>
+            <div>
+              <p className="details-company">{a.company}</p>
+              <p className="details-role">{a.role}</p>
+            </div>
+          </div>
+          <p className="details-badges">
+            <span className={`tag status-${a.status}`}>{STATUS_LABELS[a.status]}</span>
+            {a.coverage !== null && (
+              <span className="score" title="Share of the posting shown on the resume that was sent">
+                <span className="score-dot" style={{ background: coverageColor(Math.round(a.coverage * 100)) }} aria-hidden="true" />
+                {Math.round(a.coverage * 100)}% match
+              </span>
+            )}
+          </p>
           <dl className="details-list">
             <dt>Applied</dt>
             <dd>{a.date}</dd>
-            <dt>Status</dt>
-            <dd>{STATUS_LABELS[a.status]}</dd>
-            {a.coverage !== null && (
-              <>
-                <dt>Score</dt>
-                <dd>{Math.round(a.coverage * 100)}%</dd>
-              </>
-            )}
             {pay && (
               <>
                 <dt>Pay</dt>
@@ -58,12 +69,12 @@ export function ApplicationDetails({ application: a, onClose }: { application: A
           </dl>
           <p className="row details-links">
             {a.job_url && (
-              <a href={a.job_url} target="_blank" rel="noopener noreferrer">
+              <a className="button small" href={a.job_url} target="_blank" rel="noopener noreferrer">
                 Job posting ↗
               </a>
             )}
             {a.tracking_url && (
-              <a href={a.tracking_url} target="_blank" rel="noopener noreferrer">
+              <a className="button small" href={a.tracking_url} target="_blank" rel="noopener noreferrer">
                 Check status ↗
               </a>
             )}
