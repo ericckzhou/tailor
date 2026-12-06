@@ -117,6 +117,27 @@ describe("fillForm", () => {
     expect(setFiles).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "Upload your resume (e.g. MyResume.pdf)",
+    "e.g. Jane-Doe-Resume.pdf",
+    "Example: resume.docx",
+  ])("still uploads when the hint shows an example file name: %s", async (hint) => {
+    const setFiles = vi.fn();
+    form(`<div class="field"><label>Resume/CV *</label><p>${hint}</p>
+      <input type="file" id="resume" style="display:none"></div>`);
+    await fillForm(document.body, "example.com", DATA, { setFiles });
+    expect(setFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't upload again when the file name sits right beside the Remove button", async () => {
+    const setFiles = vi.fn();
+    form(`<div class="field"><label>Resume/CV *</label>
+      <div>Eric Resume (1).pdf<button type="button">Remove</button></div>
+      <input type="file" id="resume" style="display:none"></div>`);
+    await fillForm(document.body, "example.com", DATA, { setFiles });
+    expect(setFiles).not.toHaveBeenCalled();
+  });
+
   it("still uploads when the box only lists the accepted types", async () => {
     const setFiles = vi.fn();
     form(`<div class="field"><label>Resume/CV *</label><p>Accepted file types: .pdf, .docx (max 5MB)</p>

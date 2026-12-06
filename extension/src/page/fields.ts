@@ -239,9 +239,9 @@ export function collectFields(root: Document | HTMLElement, prefix = "f"): FormF
 }
 
 /** Whether ``field`` already holds an answer, the user's or an earlier fill's. */
-// "Eric-Resume.pdf": a name, then the extension. "Accepted types: .pdf, .docx" has no name before the dot.
-// Text runs into the next element's ("resume.pdfRemove"), so only a lowercase letter ends the match.
-const UPLOADED_NAME = /[\p{L}\p{N}_)\]-]\.(pdf|PDF|docx?|DOCX?|rtf|RTF|odt|ODT|txt|TXT|pages)(?!\p{Ll})/u;
+// A whole text node that is a file name: "Eric Resume (1).pdf". "Accepted types: .pdf, .docx" has no name
+// before the dot; a hint's example ("e.g. MyResume.pdf", "Example: resume.docx") sits inside a sentence.
+const UPLOADED_NAME = /^(?!(e\.?g|i\.?e|example)\b)[^:]*[\p{L}\p{N}_)\]-]\.(pdf|docx?|rtf|odt|txt|pages)$/iu;
 const UPLOADED_ITEM = "[data-automation-id='file-upload-item'], [data-automation-id='file-upload-item-name']";
 
 /**
@@ -257,7 +257,12 @@ function showsUpload(input: HTMLElement): boolean {
     box = node;
   }
   if (!box) return false;
-  return !!box.querySelector(UPLOADED_ITEM) || UPLOADED_NAME.test(box.textContent ?? "");
+  if (box.querySelector(UPLOADED_ITEM)) return true;
+  const texts = box.ownerDocument.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+    if (UPLOADED_NAME.test(text.nodeValue?.trim() ?? "")) return true;
+  }
+  return false;
 }
 
 export function hasAnswer(field: FormField): boolean {
