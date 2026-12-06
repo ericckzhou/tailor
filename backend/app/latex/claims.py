@@ -1,7 +1,7 @@
 """Derive fact-check claims from a bullet's plain text.
 
-Claims are what a bullet asserts: every number it states, every technology it
-names, and the level of ownership its leading verb implies. Tailored wordings
+Claims are what a bullet asserts: every number it states (in digits or in words),
+every technology it names, and the level of ownership its leading verb implies. Tailored wordings
 are later checked against these claims, so derivation is deterministic.
 """
 
@@ -12,7 +12,7 @@ import re
 from app.lexicon import Lexicon
 from app.models.resume import Claim, MetricClaim, ScopeClaim, ScopeLevel, TechClaim
 
-__all__ = ["SCOPE_VERBS", "derive_claims", "extract_metrics", "infer_scope"]
+__all__ = ["SCOPE_VERBS", "derive_claims", "extract_metrics", "infer_scope", "stated_scope"]
 
 # A number not glued to a preceding word ("x86", "v2" and "3.12" stay whole or
 # are skipped), with an optional sign/currency and a unit-like suffix.
@@ -23,6 +23,16 @@ _METRIC_RE = re.compile(
     r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
     r"(?:%|\+|[xX](?![A-Za-z])|[kKmMbB](?![A-Za-z]))?"
 )
+# Numbers written as words state a figure just as digits do ("doubled", "five engineers").
+# "one" is left out: "one of the", "no one" are rarely a claimed figure.
+_NUMBER_WORD_RE = re.compile(
+    r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+    r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|"
+    r"hundreds?|thousands?|millions?|billions?|dozens?|half|twice|"
+    r"doubl(?:e|ed|ing)|tripl(?:e|ed|ing)|quadrupl(?:e|ed|ing)|\w+fold)\b",
+    re.IGNORECASE,
+)
+_WORD_RE = re.compile(r"[a-z]+")
 
 _LED = frozenset({"led", "managed", "mentored", "directed", "headed", "supervised", "coached"})
 _OWNED = frozenset({"owned", "architected", "founded", "spearheaded", "launched", "established", "championed"})
@@ -34,7 +44,9 @@ SCOPE_VERBS: dict[ScopeLevel, frozenset[str]] = {"led": _LED, "owned": _OWNED, "
 
 
 def extract_metrics(plain: str) -> tuple[str, ...]:
-    return tuple(m.group(0) for m in _METRIC_RE.finditer(plain))
+    """Every number ``plain`` states: digits as written, then number words lower-cased."""
+    digits = tuple(m.group(0) for m in _METRIC_RE.finditer(plain))
+    return digits + tuple(m.group(0).lower() for m in _NUMBER_WORD_RE.finditer(plain))
 
 
 def infer_scope(plain: str) -> ScopeLevel:
@@ -47,6 +59,20 @@ def infer_scope(plain: str) -> ScopeLevel:
     if verb in _CONTRIBUTED:
         return "contributed"
     return "built"
+
+
+def stated_scope(plain: str, *, backed: str = "") -> ScopeLevel:
+    """The ownership a wording implies: its leading verb's, raised by a "led" or "owned" verb anywhere
+    in it ("Built X and led a team"). Words already in ``backed`` (the bullet's own text) don't raise it."""
+    lead = infer_scope(plain)
+    if lead == "led":
+        return lead
+    words = set(_WORD_RE.findall(plain.lower())) - set(_WORD_RE.findall(backed.lower()))
+    if words & _LED:
+        return "led"
+    if lead != "owned" and words & _OWNED:
+        return "owned"
+    return lead
 
 
 def derive_claims(bullet_id: str, plain: str, lexicon: Lexicon) -> tuple[Claim, ...]:

@@ -27,6 +27,7 @@ from app.latex.claims import SCOPE_VERBS, extract_metrics
 from app.letter.model import CoverLetter
 from app.lexicon import Lexicon
 from app.models.resume import Bullet, MetricClaim, Resume, ScopeLevel, TechClaim
+from app.profile.markup import markup_to_plain
 from app.tailor.factcheck import SCOPE_RANK, Violation, backed_numbers, check_claims, claimed_scope
 
 __all__ = ["ParagraphCheck", "check_letter", "check_passage", "letter_ok", "letter_problems"]
@@ -86,7 +87,9 @@ def _stated_scope(plain: str) -> ScopeLevel:
 
 
 def _metrics(bullet: Bullet) -> set[str]:
-    return {c.value for c in bullet.claims if isinstance(c, MetricClaim)}
+    """Its recorded numbers, plus those its own wording states (number words in older profiles)."""
+    own = extract_metrics(markup_to_plain(bullet.variants[0].text))
+    return {c.value for c in bullet.claims if isinstance(c, MetricClaim)} | set(own)
 
 
 def _bullets_holding_stated_numbers(text: str, cited: Sequence[Bullet], sources: _Sources) -> list[Bullet]:

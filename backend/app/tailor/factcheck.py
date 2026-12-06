@@ -7,11 +7,12 @@ already recorded as a claim of that bullet.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal
 
-from app.latex.claims import extract_metrics, infer_scope
+from app.latex.claims import extract_metrics, stated_scope
 from app.lexicon import Lexicon
 from app.models.resume import Bullet, MetricClaim, ScopeClaim, ScopeLevel, TechClaim
 from app.profile.markup import markup_to_plain
@@ -51,11 +52,45 @@ def check_wording(
     resume only; they, and the terms they are made of, may be named on top of its claims.
     """
     plain = markup_to_plain(text)
-    metrics = {c.value for c in bullet.claims if isinstance(c, MetricClaim)}
+    # The bullet's own wording backs what it says, including number words that profiles imported
+    # before they counted as numbers never recorded as claims.
+    original = markup_to_plain(bullet.variants[0].text)
+    metrics = {c.value for c in bullet.claims if isinstance(c, MetricClaim)} | set(extract_metrics(original))
     tech = {v for c in bullet.claims if isinstance(c, TechClaim) for v in c.values}
     for term in extra_tech:
         tech |= {term, *lexicon.parts(term)}
-    return check_claims(plain, lexicon, metrics=metrics, tech=tech, scope=claimed_scope(bullet), stated=infer_scope(plain))
+    violations = check_claims(
+        plain, lexicon, metrics=metrics, tech=tech, scope=claimed_scope(bullet),
+        stated=stated_scope(plain, backed=original),
+    )
+    known = " ".join([*(v.text for v in bullet.variants), *tech, *extra_tech])
+    return violations + _new_names(plain, known, lexicon)
+
+
+_TOKEN = re.compile(r"[A-Za-z][\w.+#/-]*")
+_SENTENCE_END = re.compile(r"[.!?:;]\s*$")
+
+
+def _word(token: str) -> str:
+    return token.rstrip(".-/")  # "Pal." ends a sentence; "Fly.io" keeps its dot
+
+
+def _new_names(plain: str, known: str, lexicon: Lexicon) -> tuple[Violation, ...]:
+    """Capitalised names (past a sentence's first word) that no wording of the bullet uses.
+
+    The lexicon only knows so many technologies; this catches one it doesn't ("with Elixir")."""
+    allowed = {_word(w).lower() for w in _TOKEN.findall(known)}
+    for term in lexicon.find(plain):
+        allowed |= {_word(w).lower() for form in (term, *lexicon.aliases(term)) for w in _TOKEN.findall(form)}
+    names: dict[str, None] = {}
+    for match in _TOKEN.finditer(plain):
+        word = _word(match.group(0))
+        start = plain[: match.start()]
+        if not word[0].isupper() or not start.strip() or _SENTENCE_END.search(start):
+            continue
+        if word.lower() not in allowed and lexicon.canonical(word) is None:
+            names[word] = None
+    return tuple(Violation("tech", name, f"names {name}, which no wording of this bullet mentions") for name in names)
 
 
 def check_claims(

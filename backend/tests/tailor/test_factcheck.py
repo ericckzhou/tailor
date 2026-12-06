@@ -77,3 +77,31 @@ def test_a_number_without_its_plus_sign_is_backed(recorded: str, stated: str) ->
 def test_a_plus_sign_the_bullet_does_not_record_is_flagged() -> None:
     violations = check_claims("over 10+ features", default_lexicon(), metrics={"10"}, tech=(), scope="built", stated="built")
     assert [(v.kind, v.value) for v in violations] == [("metric", "10+")]
+
+
+def test_ownership_mid_sentence_is_flagged(bullet: Bullet) -> None:
+    assert kinds(bullet, "Built a FastAPI caching service and led a team, cutting report time by 35%.") == ["scope"]
+
+
+def test_ownership_word_the_bullet_itself_uses_is_allowed() -> None:
+    from app.latex.claims import derive_claims
+    from app.models.resume import Variant
+
+    text = "Built a managed Kafka service for billing"
+    own = Bullet(id="b.x.1", claims=derive_claims("b.x.1", text, default_lexicon()), variants=(Variant(id="v1", text=text),))
+    assert kinds(own, "Built a managed billing service on Kafka") == []
+    assert kinds(own, "Led the billing service on Kafka") == ["scope"]
+
+
+@pytest.mark.parametrize("text", ["Doubled report speed with a FastAPI cache.", "Cut report time by forty percent."])
+def test_numbers_in_words_are_flagged(bullet: Bullet, text: str) -> None:
+    assert kinds(bullet, text) == ["metric"]
+
+
+def test_a_name_the_lexicon_does_not_know_is_flagged(bullet: Bullet) -> None:
+    violations = check_wording(bullet, "Built a caching layer in Elixir, cutting report time by 35%.", default_lexicon())
+    assert [(v.kind, v.value) for v in violations] == [("tech", "Elixir")]
+
+
+def test_capitalised_first_words_and_known_names_pass(bullet: Bullet) -> None:
+    assert kinds(bullet, "Cached PostgreSQL reports on AWS. Report time fell by 35%.") == []

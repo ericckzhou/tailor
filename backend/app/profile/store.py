@@ -14,14 +14,13 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-import os
-import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
 
 from ruamel.yaml import YAML
 
+from app.core.files import atomic_write
 from app.models.resume import SCHEMA_VERSION, Resume
 
 __all__ = ["ProfileConflict", "ProfileCorruptError", "ProfileMissing", "ProfileStore", "profile_version"]
@@ -54,20 +53,6 @@ def _yaml() -> YAML:
     return yaml
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_name, path)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
-
-
 class ProfileStore:
     def __init__(self, home: Path) -> None:
         self.home = Path(home)
@@ -92,7 +77,7 @@ class ProfileStore:
         _yaml().dump(resume.model_dump(mode="json"), buffer)
         with self._lock:
             self._backup_older_schema()
-            _atomic_write(self.resume_path, buffer.getvalue().encode("utf-8"))
+            atomic_write(self.resume_path, buffer.getvalue().encode("utf-8"))
 
     def _backup_older_schema(self) -> None:
         """Before an older-schema profile is first overwritten, keep a copy of it."""
@@ -106,7 +91,7 @@ class ProfileStore:
         if isinstance(version, int) and version < SCHEMA_VERSION:
             backup = self.resume_path.with_name(f"resume.v{version}.yml.bak")
             if not backup.exists():
-                _atomic_write(backup, raw)
+                atomic_write(backup, raw)
 
     def load_source(self) -> str | None:
         if not self.source_path.is_file():
@@ -115,7 +100,7 @@ class ProfileStore:
 
     def save_source(self, tex: str) -> None:
         with self._lock:
-            _atomic_write(self.source_path, tex.encode("utf-8"))
+            atomic_write(self.source_path, tex.encode("utf-8"))
 
     def replace(self, resume: Resume, source: str, *, expected_version: str | None) -> None:
         """Save a new profile and its source together.
@@ -136,7 +121,7 @@ class ProfileStore:
                 if previous is None:
                     self.source_path.unlink(missing_ok=True)
                 else:
-                    _atomic_write(self.source_path, previous)
+                    atomic_write(self.source_path, previous)
                 raise
 
     def update(self, change: Callable[[Resume], Resume], *, expected_version: str) -> Resume:

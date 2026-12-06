@@ -185,13 +185,20 @@ class JobQueue:
             )
         return current.model_copy(update={"application_id": application_id, "applied_at": applied_at})
 
-    def set_prep(self, item_id: str, status: str, prep: dict | None) -> None:
-        """Record where the job's prep stands; ``prep`` replaces what was there (None clears it)."""
+    def set_prep(self, item_id: str, status: str, prep: dict | None, *, only_from: str | None = None) -> bool:
+        """Record where the job's prep stands; ``prep`` replaces what was there (None clears it).
+
+        With ``only_from``, nothing changes unless the job is still at that status (a newer prep was
+        asked for meanwhile); returns whether it changed."""
         text = None if prep is None else json.dumps(prep, ensure_ascii=False)
         with self._lock, connect(self.db_path) as conn, transaction(conn):
-            cur = conn.execute("UPDATE queue SET prep_status = ?, prep = ? WHERE id = ?", (status, text, item_id))
-            if cur.rowcount == 0:
+            row = conn.execute("SELECT prep_status FROM queue WHERE id = ?", (item_id,)).fetchone()
+            if row is None:
                 raise QueueNotFound(item_id)
+            if only_from is not None and row["prep_status"] != only_from:
+                return False
+            conn.execute("UPDATE queue SET prep_status = ?, prep = ? WHERE id = ?", (status, text, item_id))
+            return True
 
     def pending_prep(self) -> list[str]:
         """Ids of waiting jobs whose prep was asked for and never finished, oldest first."""

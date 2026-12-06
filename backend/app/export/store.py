@@ -186,6 +186,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
             " restart tailor to load the update"
         )
     with transaction(conn):
+        # Read again under the write lock: the other process (the app or tailor-mcp) may have just upgraded it.
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version >= SCHEMA_VERSION:
+            return
         if version < 1:
             for statement in filter(str.strip, _SCHEMA.split(";")):
                 conn.execute(statement)

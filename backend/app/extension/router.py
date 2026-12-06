@@ -19,6 +19,7 @@ from app import __version__
 from app.answers.model import BankFull, CustomAnswer, keep_custom, remove_custom
 from app.answers.router import answers_payload
 from app.answers.store import AnswerStore
+from app.core.security import EXTENSION_PREFIX
 from app.export.archive import ApplicationArchive, ApplicationNotFound, ApplicationRecord, JobUrl
 from app.export.matching import find_earlier, normalize_url
 from app.export.router import application_letter_pdf, application_pdf
@@ -46,13 +47,12 @@ from app.screening.draft import (
 )
 from app.tailor.posting import MAX_POSTING_CHARS
 
-__all__ = ["EXTENSION_PREFIX", "ext_router", "ui_router"]
+__all__ = ["ext_router", "ui_router"]
 
-EXTENSION_PREFIX = "/api/ext"
 MAX_RECENT = 15
 
 ui_router = APIRouter(tags=["extension"])
-ext_router = APIRouter(prefix=EXTENSION_PREFIX, tags=["extension"])
+ext_router = APIRouter(prefix=EXTENSION_PREFIX.rstrip("/"), tags=["extension"])
 
 
 def _pairing(request: Request) -> PairingStore:

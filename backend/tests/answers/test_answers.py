@@ -88,6 +88,9 @@ def test_store_round_trips_and_survives_a_bad_file(home) -> None:
     assert AnswerStore(home).load() == bank
     (home / ANSWERS_FILE).write_text("{oops", encoding="utf-8")
     assert AnswerStore(home).load() == AnswerBank()
+    # The next save replaces the unreadable file; a copy of it is kept first.
+    AnswerStore(home).change(lambda b: b)
+    assert (home / f"{ANSWERS_FILE}.unreadable").read_text(encoding="utf-8") == "{oops"
 
 
 # -- API -------------------------------------------------------------------------

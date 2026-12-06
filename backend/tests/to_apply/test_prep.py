@@ -177,6 +177,27 @@ def test_worker_picks_up_jobs_left_unprepared(home, resume: Resume) -> None:
     assert queue.get(item_id).prep_status == "ready"
 
 
+
+def test_a_prep_asked_for_again_midway_is_not_overwritten_by_the_old_one(home, resume: Resume) -> None:
+    from dataclasses import replace
+
+    queue, item_id = queued(home)
+    runs: list[str] = []
+    worker: PrepWorker
+
+    def profile() -> Resume:
+        runs.append(queue.get(item_id).posting)
+        if len(runs) == 1:  # the user edits the posting while the first prep runs
+            queue.update(item_id, {"posting": "The new posting"})
+            worker.enqueue(item_id)
+        return resume
+
+    worker = PrepWorker(queue, replace(deps(resume, FakeRewriter()), profile=profile), background=False)
+    worker.enqueue(item_id)
+    worker.drain()
+    assert runs == [POSTING, "The new posting"]
+    assert queue.get(item_id).prep_status == "ready"
+
 # -- API ------------------------------------------------------------------------------
 
 

@@ -33,6 +33,7 @@ def test_extract_metrics(text: str, expected: tuple[str, ...]) -> None:
         ("Built a CLI", "built"),
         ("Cut costs by half", "built"),
         ("", "built"),
+        ("Built X and led a team", "built"),  # the leading verb only; stated_scope looks further
     ],
 )
 def test_infer_scope(text: str, level: str) -> None:
@@ -43,3 +44,7 @@ def test_bullet_without_tech_has_no_tech_claim() -> None:
     claims = derive_claims("b.x.1", "Organized 3 workshops", default_lexicon())
     assert [c.kind for c in claims] == ["metric", "scope"]
     assert [c.id for c in claims] == ["b.x.1.m1", "b.x.1.s1"]
+
+
+def test_number_words_are_metrics() -> None:
+    assert extract_metrics("Doubled throughput for a team of five, one of the first") == ("doubled", "five")

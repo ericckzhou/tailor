@@ -152,12 +152,15 @@ class PrepWorker:
             if item.applied or item.prep_status != "waiting":
                 return  # applied meanwhile, or already prepared from an earlier place in line
             self._queue.set_prep(item_id, "preparing", None)
+            # Saved only if still "preparing": an edit or "Prepare again" meanwhile set it back to
+            # waiting, and this prep is for what the job was before.
             try:
-                self._queue.set_prep(item_id, "ready", prepare(item, self._deps))
+                self._queue.set_prep(item_id, "ready", prepare(item, self._deps), only_from="preparing")
             except PrepError as exc:
-                self._queue.set_prep(item_id, "failed", {"error": str(exc)})
+                self._queue.set_prep(item_id, "failed", {"error": str(exc)}, only_from="preparing")
             except Exception:  # noqa: BLE001 - one job's failure must not stop the worker
                 log.exception("preparing %s failed", item_id)
-                self._queue.set_prep(item_id, "failed", {"error": "Something went wrong preparing this job. Try again."})
+                failed = {"error": "Something went wrong preparing this job. Try again."}
+                self._queue.set_prep(item_id, "failed", failed, only_from="preparing")
         except QueueNotFound:
             return  # removed meanwhile

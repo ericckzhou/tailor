@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import tempfile
 import threading
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from app.core.files import atomic_write
 
 __all__ = ["MAX_AUTO_REJECT_DAYS", "PREFERENCES_FILE", "Preferences", "PreferencesStore"]
 
@@ -61,13 +61,5 @@ class PreferencesStore:
     def save(self, preferences: Preferences) -> Preferences:
         text = json.dumps(preferences.model_dump(), indent=2) + "\n"
         with self._lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            handle, name = tempfile.mkstemp(dir=self.path.parent, prefix=".tmp-", suffix=".json")
-            try:
-                with os.fdopen(handle, "w", encoding="utf-8") as file:
-                    file.write(text)
-                os.replace(name, self.path)
-            except BaseException:
-                Path(name).unlink(missing_ok=True)
-                raise
+            atomic_write(self.path, text.encode("utf-8"))
         return preferences

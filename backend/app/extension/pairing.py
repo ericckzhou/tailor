@@ -13,12 +13,12 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import secrets
-import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
+
+from app.core.files import atomic_write
 
 __all__ = ["PAIRING_FILE", "TOKEN_PREFIX", "PairingStore"]
 
@@ -71,13 +71,4 @@ class PairingStore:
 
     def _write(self, data: dict) -> None:
         with self._lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            handle, name = tempfile.mkstemp(dir=self.path.parent, prefix=".tmp-", suffix=".json")
-            try:
-                with os.fdopen(handle, "w", encoding="utf-8") as file:
-                    json.dump(data, file, indent=2)
-                    file.write("\n")
-                os.replace(name, self.path)
-            except BaseException:
-                Path(name).unlink(missing_ok=True)
-                raise
+            atomic_write(self.path, (json.dumps(data, indent=2) + "\n").encode("utf-8"))
