@@ -1,6 +1,6 @@
 """Read a job posting from its link, so the user doesn't have to copy and paste it.
 
-Links to Greenhouse, Lever, Ashby and Workable boards are read through each
+Links to Greenhouse, Lever, Ashby, Workable and Workday boards are read through each
 board's public posting API, which gives the full text and the role (and
 usually the company). Any other link, or a board whose API has no answer, is
 read as a web page: its schema.org ``JobPosting`` when it has one, else its
@@ -313,7 +313,30 @@ def _workable(web: _Web, url: str, link: str) -> FetchedPosting | None:
     )
 
 
-_BOARDS = (_greenhouse, _lever, _ashby, _workable)
+_WORKDAY = re.compile(
+    r"^https?://(?P<host>(?P<tenant>[\w-]+)\.wd\d+\.myworkdayjobs\.com)/(?:[a-z]{2}-[A-Z]{2}/)?(?P<site>[\w-]+)/job/(?P<path>[^?#]+)"
+)
+
+
+def _workday(web: _Web, url: str, link: str) -> FetchedPosting | None:
+    """Workday pages are an empty script shell; its careers site reads the posting from this JSON API."""
+    if not (m := _WORKDAY.match(url)):
+        return None
+    data = web.json(f"https://{m['host']}/wday/cxs/{m['tenant']}/{m['site']}/job/{m['path']}")
+    info = data.get("jobPostingInfo")
+    if not isinstance(info, dict):
+        raise _Miss
+    return _posting(
+        role=_str(info.get("title")),
+        company=_organization(data.get("hiringOrganization")),
+        location=_str(info.get("location")),
+        body=html_to_text(_str(info.get("jobDescription")) or ""),
+        url=_str(info.get("externalUrl")),
+        link=link,
+    )
+
+
+_BOARDS = (_greenhouse, _lever, _ashby, _workable, _workday)
 
 
 # ---------- any other page ----------

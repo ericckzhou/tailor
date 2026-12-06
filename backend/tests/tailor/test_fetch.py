@@ -144,6 +144,28 @@ def test_workable_without_the_account_name_guesses_it() -> None:
     assert fetch.fetch("https://apply.workable.com/umbrella/j/AB12CD34EF").company == "Umbrella"
 
 
+WORKDAY_API = "https://initech.wd3.myworkdayjobs.com/wday/cxs/initech/initech_careers/job/Toronto-Ontario/Associate-Software-Engineer_R_123"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://initech.wd3.myworkdayjobs.com/initech_careers/job/Toronto-Ontario/Associate-Software-Engineer_R_123?jr_id=abc",
+        "https://initech.wd3.myworkdayjobs.com/en-US/initech_careers/job/Toronto-Ontario/Associate-Software-Engineer_R_123",
+    ],
+)
+def test_workday(url: str) -> None:
+    fetch, web = fetcher({WORKDAY_API: json_reply("workday_job.json")})
+    posting = fetch.fetch(url)
+    assert web.asked == [WORKDAY_API]
+    assert (posting.company, posting.role) == ("Initech Bank", "Associate Software Engineer")
+    assert posting.url.endswith("/initech_careers/job/Toronto-Ontario/Associate-Software-Engineer_R_123")
+    lines = posting.text.splitlines()
+    assert lines[:3] == ["Associate Software Engineer", "Initech Bank", "Toronto, Ontario"]
+    assert "You will build tools that track software licences & usage." in lines
+    assert "- Python and SQL" in lines
+
+
 def test_board_api_failure_falls_back_to_the_page() -> None:
     url = "https://boards.greenhouse.io/initech/jobs/4012345"
     fetch, web = fetcher({GREENHOUSE_API: httpx.Response(500, text="oops"), url: html_reply("page_jsonld.html")})
