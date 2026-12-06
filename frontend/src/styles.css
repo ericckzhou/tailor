@@ -553,6 +553,27 @@ td a { font-weight: 500; text-decoration: none; }
 td a:hover { text-decoration: underline; }
 .file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .file button.link { padding: 0; font-family: var(--mono); font-size: 12px; font-weight: 400; }
+/* Clicking an application opens its details beside the table. */
+button.company.link { padding: 0; color: var(--ink); }
+tbody tr[id^="application-"] { cursor: pointer; }
+tbody tr.is-selected, tbody tr.is-selected:hover { background: var(--sunken); }
+.applications-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+.applications-layout.has-details { grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); }
+.applications-main { min-width: 0; }
+.details-pane { position: sticky; top: 16px; display: flex; flex-direction: column; max-height: calc(100vh - 32px); margin: 0; }
+.details-pane > * { flex: none; }
+.details-pane > .pdf-frame { flex: 1; min-height: 360px; height: auto; }
+.details-pane h3 { margin: 0; }
+.details-list { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 12px 0; font-size: 13px; }
+.details-list dt { color: var(--muted); }
+.details-list dd { margin: 0; }
+.details-links, .details-docs { margin: 0 0 12px; }
+.details-docs { justify-content: space-between; }
+@media (max-width: 1000px) {
+  .applications-layout.has-details { grid-template-columns: minmax(0, 1fr); }
+  .details-pane { position: static; max-height: none; }
+  .details-pane > .pdf-frame { flex: none; height: 80vh; }
+}
 
 /* Experience & project bank (Profile tab) */
 .bank { margin-top: 32px; }

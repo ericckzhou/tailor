@@ -8,6 +8,7 @@ import {
   type CalendarEvent,
   type StatusSuggestion,
 } from "../api/types";
+import { ApplicationDetails } from "../components/ApplicationDetails";
 import { ApplicationTimeline } from "../components/ApplicationTimeline";
 import { coverageColor } from "../components/coverage";
 import { DownloadButton } from "../components/DownloadButton";
@@ -230,6 +231,7 @@ export function ApplicationsPage() {
   const [linked] = useState(() => linkedApplication(window.location.hash));
   const [expanded, setExpanded] = useState<string | null>(linked);
   const [saving, setSaving] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [preset, setPreset] = useState<DatePreset>("all");
   const [custom, setCustom] = useState<CustomBounds>({ from: "", to: "" });
@@ -289,6 +291,8 @@ export function ApplicationsPage() {
   // A narrower filter can leave fewer pages than the one shown.
   const shown = Math.min(page, pages - 1);
   const pageRows = visible.slice(shown * pageSize, (shown + 1) * pageSize);
+  const selectedApp = applications.find((a) => a.id === selected) ?? null;
+  const toggleSelected = (id: string) => setSelected(selected === id ? null : id);
   const companies = new Set(visible.map((a) => a.company.trim().toLowerCase())).size;
   const interviewing = visible.filter((a) => a.status === "interviewing").length;
   const offers = visible.filter((a) => a.status === "offer").length;
@@ -452,6 +456,8 @@ export function ApplicationsPage() {
           <InfoNotice>No applications match these filters. Widen them to see more.</InfoNotice>
         </div>
       )}
+      <div className={selectedApp ? "applications-layout has-details" : "applications-layout"}>
+      <div className="applications-main">
       {visible.length > 0 && (
         <div className="card table-card table-wrap" ref={tableRef}>
           <table>
@@ -475,16 +481,31 @@ export function ApplicationsPage() {
                 <Fragment key={a.id}>
                   <tr
                     id={`application-${a.id}`}
-                    className={[expanded === a.id && "is-expanded", linked === a.id && "is-linked"].filter(Boolean).join(" ") || undefined}
+                    className={
+                      [expanded === a.id && "is-expanded", linked === a.id && "is-linked", selected === a.id && "is-selected"]
+                        .filter(Boolean)
+                        .join(" ") || undefined
+                    }
+                    onClick={(e) => {
+                      // Links, buttons and pickers in the row do their own thing.
+                      if ((e.target as Element).closest("a, button, input, select, textarea, [role=combobox], [role=listbox], [role=option]")) return;
+                      toggleSelected(a.id);
+                    }}
                   >
                     <td className="date">{a.date}</td>
                     <td>
-                      <span className="company">
+                      <button
+                        type="button"
+                        className="company link"
+                        aria-expanded={selected === a.id}
+                        aria-label={`Details for ${a.role} at ${a.company}`}
+                        onClick={() => toggleSelected(a.id)}
+                      >
                         <span className="avatar avatar-sm" aria-hidden="true">
                           {a.company.trim().charAt(0).toUpperCase() || "?"}
                         </span>
                         {a.company}
-                      </span>
+                      </button>
                     </td>
                     <td>
                       <Score coverage={a.coverage} />
@@ -597,6 +618,9 @@ export function ApplicationsPage() {
           </button>
         </div>
       )}
+      </div>
+      {selectedApp && <ApplicationDetails application={selectedApp} onClose={() => setSelected(null)} />}
+      </div>
     </section>
   );
 }
