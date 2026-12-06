@@ -176,7 +176,7 @@ describe("ApplicationsPage", () => {
     expect(screen.getByText(/Deleted Dev at Acme\./)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await screen.findByRole("link", { name: "Dev" });
-    const roles = screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[2]?.textContent);
+    const roles = screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[3]?.textContent);
     expect(roles).toEqual(["QA", "Dev", "Ops"]);
     expect(screen.queryByText(/Deleted Dev at Acme\./)).not.toBeInTheDocument();
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
