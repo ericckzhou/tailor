@@ -564,7 +564,7 @@ export function ApplicationsPage() {
         </div>
       )}
       {pages > 1 && (
-        <div className="row">
+        <div className="row" style={{ justifyContent: "center" }}>
           <button type="button" className="small" aria-label="Previous page" disabled={shown === 0} onClick={() => setPage(shown - 1)}>
             ‹
           </button>
