@@ -36,6 +36,7 @@ import {
 } from "./milestones";
 
 type StatusFilter = ApplicationStatus | "all";
+const PAGE_SIZE = 20;
 const STATUS_FILTERS: readonly StatusFilter[] = ["all", ...APPLICATION_STATUSES];
 const STATUS_FILTER_LABELS: Record<StatusFilter, string> = { all: "All statuses", ...STATUS_LABELS };
 
@@ -237,14 +238,21 @@ export function ApplicationsPage() {
   const mail = useLoad(api.suggestions);
   // Bumped when an accepted suggestion added a milestone, so an open timeline loads it again.
   const [timelineVersion, setTimelineVersion] = useState(0);
+  const [page, setPage] = useState(0);
   const scrolledToLinked = useRef(false);
   useEffect(() => {
     if (!linked || !list.data || scrolledToLinked.current) return;
+    // The filters start wide open, so the linked row's index in the full list picks its page.
+    const at = list.data.applications.findIndex((a) => a.id === linked);
+    if (at >= 0 && Math.floor(at / PAGE_SIZE) !== page) {
+      setPage(Math.floor(at / PAGE_SIZE));
+      return;
+    }
     scrolledToLinked.current = true;
     document.getElementById(`application-${linked}`)?.scrollIntoView?.({ block: "center" });
     // Drop the id so a reload or a later visit to the tab doesn't reopen it.
     window.history.replaceState(null, "", "#applications");
-  }, [linked, list.data]);
+  }, [linked, list.data, page]);
   if (list.loading && !list.data) return <p className="loading">Loading…</p>;
   const applications = list.data?.applications ?? [];
   const minimum = parseAmount(minPay);
@@ -256,6 +264,10 @@ export function ApplicationsPage() {
       inScoreBand(a.coverage, scoreBand) &&
       paysAtLeast(a, minimum),
   );
+  const pages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  // A narrower filter can leave fewer pages than the one shown.
+  const shown = Math.min(page, pages - 1);
+  const pageRows = visible.slice(shown * PAGE_SIZE, (shown + 1) * PAGE_SIZE);
   const companies = new Set(visible.map((a) => a.company.trim().toLowerCase())).size;
   const interviewing = visible.filter((a) => a.status === "interviewing").length;
   const offers = visible.filter((a) => a.status === "offer").length;
@@ -438,7 +450,7 @@ export function ApplicationsPage() {
               </tr>
             </thead>
             <tbody>
-              {visible.map((a) => (
+              {pageRows.map((a) => (
                 <Fragment key={a.id}>
                   <tr
                     id={`application-${a.id}`}
@@ -549,6 +561,19 @@ export function ApplicationsPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {pages > 1 && (
+        <div className="row">
+          <button type="button" className="small" aria-label="Previous page" disabled={shown === 0} onClick={() => setPage(shown - 1)}>
+            ‹
+          </button>
+          <span className="hint" aria-live="polite">
+            Page {shown + 1} of {pages}
+          </span>
+          <button type="button" className="small" aria-label="Next page" disabled={shown === pages - 1} onClick={() => setPage(shown + 1)}>
+            ›
+          </button>
         </div>
       )}
     </section>

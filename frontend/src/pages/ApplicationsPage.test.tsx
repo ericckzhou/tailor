@@ -50,6 +50,20 @@ describe("ApplicationsPage", () => {
     expect(screen.getAllByRole("button", { name: "Jane-Doe-Resume.pdf" })).toHaveLength(2);
   });
 
+  it("shows 20 applications a page", async () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({ ...record, id: `a${i}`, role: `Role ${i}` }));
+    mockPage({ "GET /api/applications": { body: { applications: many } } });
+    render(<ApplicationsPage />);
+    expect(await screen.findByRole("link", { name: "Role 19" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Role 20" })).not.toBeInTheDocument();
+    expect(screen.getByText("Page 1 of 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByRole("link", { name: "Role 24" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Role 0" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+  });
+
   it("offers the cover letter sent with an application", async () => {
     const withLetter = { ...record, letter_filename: "Jane-Doe-Cover-Letter.pdf" };
     mockPage({ "GET /api/applications": { body: { applications: [withLetter, { ...record, id: "y", letter_filename: null }] } } });
