@@ -22,6 +22,12 @@ export function emit(el: Element, ...types: string[]): void {
   for (const type of types) el.dispatchEvent(new Event(type, { bubbles: true }));
 }
 
+/** Leave a box the way tabbing out would: Workday saves some boxes only then, and React hears focusout, not blur. */
+export function leave(el: Element): void {
+  el.dispatchEvent(new FocusEvent("blur"));
+  el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+}
+
 /** Set a value the way typing would, so React and similar frameworks notice it. */
 export function setValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void {
   const view = el.ownerDocument.defaultView;

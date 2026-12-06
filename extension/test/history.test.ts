@@ -173,6 +173,17 @@ describe("experience step", () => {
     expect(value("#t1")).toBe("Software Engineer Intern");
   });
 
+  it("leaves the description box so a page that saves on blur (Workday) keeps it", async () => {
+    page();
+    // React's onBlur listens for focusout at the root, not for a non-bubbling blur.
+    let saved = "";
+    document.addEventListener("focusout", (e) => {
+      if ((e.target as HTMLElement).id === "d1") saved = (e.target as HTMLTextAreaElement).value;
+    });
+    await fillForm(document.body, "example.com", { ...DATA, history: { ...HISTORY, schools: [], skills: [] } });
+    expect(saved).toBe(HISTORY.jobs[0]!.description);
+  });
+
   it("leaves a listed entry alone when it can't tell which of two roles at that company it is", async () => {
     page();
     document.querySelector<HTMLButtonElement>("[data-automation-id=add-button]")!.click();

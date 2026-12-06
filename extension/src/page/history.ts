@@ -6,7 +6,7 @@
  * uploaded resume). It never deletes an entry and never overwrites what is there.
  */
 import { normalize } from "./classify";
-import { isShown, mark, press, setValue, sleep, waitFor, WAIT } from "./dom";
+import { isShown, leave, mark, press, setValue, sleep, waitFor, WAIT } from "./dom";
 import { collectFields, hasAnswer, type FormField } from "./fields";
 import { pickOption } from "./options";
 import { monthName, pickMonth } from "./matchers";
@@ -125,6 +125,7 @@ async function put(field: FormField, value: string, pick: Picker = pickOption): 
     case "text":
     case "textarea":
       setValue(el, fitted(value, field.maxLength));
+      leave(el);
       mark(el);
       return true;
     case "select": {
@@ -214,7 +215,7 @@ function isDateBox(field: FormField, boxes: DateBoxes): boolean {
 function setDate(input: HTMLInputElement | undefined, text: string | undefined): boolean {
   if (!input || !text || input.value.trim()) return false;
   setValue(input, text);
-  input.dispatchEvent(new FocusEvent("blur"));
+  leave(input);
   mark(input);
   return true;
 }
