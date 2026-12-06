@@ -439,9 +439,9 @@ export function ApplicationsPage() {
                 <th>Date</th>
                 <th>Company</th>
                 <th>Role</th>
+                <th>Score</th>
                 <th>Status</th>
                 <th>Next</th>
-                <th>Score</th>
                 <th>Pay</th>
                 <th>Resume</th>
                 <th>
@@ -473,6 +473,9 @@ export function ApplicationsPage() {
                       ) : (
                         a.role
                       )}
+                    </td>
+                    <td>
+                      <Score coverage={a.coverage} />
                     </td>
                     <td>
                       <StatusPicker
@@ -513,9 +516,6 @@ export function ApplicationsPage() {
                         expanded={expanded === a.id}
                         onToggle={() => setExpanded(expanded === a.id ? null : a.id)}
                       />
-                    </td>
-                    <td>
-                      <Score coverage={a.coverage} />
                     </td>
                     <td className="pay">{formatPay(a) ?? <span className="muted">—</span>}</td>
                     <td>
