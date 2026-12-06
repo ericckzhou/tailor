@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { PrepStatus, QueueSummary } from "../api/types";
@@ -101,6 +101,34 @@ describe("QueuePage", () => {
       job_url: "https://www.linkedin.com/jobs/view/1",
       posting: "We need Go.",
     });
+  });
+
+  it("lets a different link be added after one fails, while nothing is pasted", async () => {
+    let attempts = 0;
+    const calls = mockApi({
+      "GET /api/queue": { body: { items: [] } },
+      "POST /api/queue": () => {
+        attempts += 1;
+        return attempts === 1
+          ? { status: 409, body: { detail: "Zurich Canada is already in your queue" } }
+          : { status: 201, body: job() };
+      },
+    });
+    render(<QueuePage />);
+    await screen.findByText(/Nothing waiting/);
+
+    const link = screen.getByLabelText(/Job link/);
+    await userEvent.type(link, "https://example.com/a");
+    await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
+    expect(await screen.findByText(/already in your queue/)).toBeInTheDocument();
+
+    await userEvent.clear(link);
+    await userEvent.type(link, LINK);
+    expect(screen.queryByText(/already in your queue/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Posting")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add to queue" }));
+    await waitFor(() => expect(link).toHaveValue(""));
+    expect(calls.filter((c) => c.method === "POST")[1]?.body).toEqual({ job_url: LINK });
   });
 
   it("removes a job", async () => {

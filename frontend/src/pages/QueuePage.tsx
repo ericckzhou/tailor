@@ -55,7 +55,14 @@ function AddJob({ onAdded }: { onAdded: () => void }) {
             type="url"
             value={url}
             maxLength={2000}
-            onChange={(e) => setUrl(e.target.value)}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              // A new link gets its own try; keep paste mode only once something is pasted.
+              if (pasting && !posting.trim()) {
+                setPasting(false);
+                setError(null);
+              }
+            }}
             placeholder="https://… Greenhouse, Lever, Ashby, Workable or any job page"
           />
         </label>
