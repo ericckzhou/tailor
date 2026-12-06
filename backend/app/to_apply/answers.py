@@ -4,8 +4,8 @@ The prep agent drafts answers to the questions the job board lists, before the u
 form. When the extension later asks for drafts on that form, a question matching a prepared one
 (the same words, ignoring case, spacing, a required-field star and end punctuation) gets the
 prepared answer instead of a new one from the AI. Written answers are fact-checked again, since the
-application's own term and skill edits can change what the resume backs up; starred answers are the
-user's own words and stay as they are.
+application's own term and skill edits can change what the resume backs up; a starred answer is
+read from the answer bank as it is now, and dropped when it is no longer starred.
 """
 
 from __future__ import annotations
@@ -13,10 +13,11 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
-from app.letter.check import ParagraphCheck, check_passage
+from app.answers.model import CustomAnswer
+from app.letter.check import ParagraphCheck
 from app.lexicon import Lexicon
 from app.models.resume import Resume
-from app.screening.draft import ANSWER_SUBJECT, Draft, JobContext, ScreeningQuestion
+from app.screening.draft import Draft, JobContext, ScreeningQuestion, answer_check
 
 __all__ = ["prepared_drafts", "question_key"]
 
@@ -51,30 +52,34 @@ def prepared_drafts(
     *,
     terms: dict[str, list[str]] | None = None,
     skills: dict[str, list[str]] | None = None,
+    saved: tuple[CustomAnswer, ...] = (),
 ) -> dict[str, Draft]:
     """Question id -> the prepared draft for it, for each of ``questions`` the prep answered.
 
     A prepared answer longer than the field allows is left out, so the AI writes one that fits."""
     known = _prepared((prep or {}).get("answers") or [])
+    starred = {question_key(item.question): item for item in saved}
     drafts: dict[str, Draft] = {}
     for question in questions:
         answer = known.get(question_key(question.question))
         if answer is None:
             continue
         text = answer["text"]
+        saved_question = answer.get("saved_question") if isinstance(answer.get("saved_question"), str) else ""
+        star = starred.get(question_key(saved_question)) if saved_question else None
+        if saved_question and star is None:
+            continue  # unstarred since the prep: let the AI answer afresh
+        if star is not None:
+            text = star.answer
         if question.max_chars is not None and len(text) > question.max_chars:
             continue
-        saved = answer.get("saved_question") if isinstance(answer.get("saved_question"), str) else ""
         reason = answer.get("reason") if isinstance(answer.get("reason"), str) else ""
-        if saved:
-            drafts[question.id] = Draft(question.id, text, (), "", ParagraphCheck(ok=True), saved)
+        if star is not None:
+            drafts[question.id] = Draft(question.id, text, (), "", ParagraphCheck(ok=True), star.question)
         elif not text:
             drafts[question.id] = Draft(question.id, "", (), reason or "Only you can answer this one.", ParagraphCheck(ok=True))
         else:
             evidence = _strings(answer.get("evidence"))
-            check = check_passage(
-                text, evidence, resume, lexicon, terms=terms, skills=skills,
-                company=job.company, role=job.role, subject=ANSWER_SUBJECT,
-            )  # fmt: skip
+            check = answer_check(text, evidence, resume, lexicon, job, terms=terms, skills=skills)
             drafts[question.id] = Draft(question.id, text, evidence, "", check)
     return drafts

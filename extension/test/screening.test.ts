@@ -25,6 +25,9 @@ describe("isScreeningQuestion", () => {
     expect(isScreeningQuestion(field("Which office would you prefer?", { kind: "select" }))).toBe(false);
     expect(isScreeningQuestion(field("What are your salary expectations?"))).toBe(false);
     expect(isScreeningQuestion(field("Will you require visa sponsorship?"))).toBe(false);
+    expect(isScreeningQuestion(field("When can you start?", { kind: "text" }))).toBe(false);
+    expect(isScreeningQuestion(field("Are you legally eligible to work in Canada?", { kind: "text" }))).toBe(false);
+    expect(isScreeningQuestion(field("Describe a high availability system you built"))).toBe(true);
     expect(isScreeningQuestion(field("Why do you want to work here?", { reason: "no_answer" }))).toBe(false);
   });
 });
@@ -151,6 +154,7 @@ describe("drafting in the background", () => {
           { id: "c", text: "x".repeat(20), evidence: [], reason: "", check: PASSED },
           { id: "d", text: "Mine.", evidence: [], reason: "", check: PASSED },
           { id: "e", text: "", evidence: [], reason: "Your call.", check: PASSED },
+          { id: "f", text: "Billing is fun.", evidence: [], reason: "", saved_question: "Why us?", check: PASSED },
         ],
       }),
     );
@@ -160,11 +164,13 @@ describe("drafting in the background", () => {
       field("Describe yourself in a few words", { id: "c", maxLength: 10 }),
       field("Anything else we should know?", { id: "d" }),
       field("Which team would you like to join?", { id: "e" }),
+      field("What draws you to Initech?", { id: "f" }),
     ];
     const put = vi.fn(async (_frame: number, id: string) => (id === "d" ? "not_empty" : "filled"));
     const state = await draft(settings, 7, many, { applicationId: null, company: "", role: "" }, async () => Promise.reject(new Error("none")), put);
     expect(put.mock.calls.map((c) => c[1])).toEqual(["a", "d"]);
-    expect(state.items.map((i) => i.filled)).toEqual([true, false, false, false, false]);
+    // "f" is a starred answer the AI matched: the user puts it in after checking the match.
+    expect(state.items.map((i) => i.filled)).toEqual([true, false, false, false, false, false]);
     expect(state.items[3]?.note).toContain("your own text");
     expect(await loadDrafts(7)).toEqual(state);
   });

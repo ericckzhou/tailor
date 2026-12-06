@@ -119,6 +119,21 @@ def test_unknown_citations_fail_the_draft(resume: Resume) -> None:
     assert draft.check.unknown_evidence == ("b.nope.1",) and not draft.check.ok
 
 
+def test_a_draft_speaking_for_the_candidate_fails(resume: Resume) -> None:
+    text = "I'm a US citizen, can start immediately, and my salary expectation is flexible."
+    rewriter = FakeRewriter({"answers": [{"id": "q1", "text": text, "evidence": [ACME]}]})
+    [draft] = draft_answers(questions("Anything else we should know?"), resume, JOB, rewriter, default_lexicon())
+    assert not draft.check.ok
+    assert [v.value for v in draft.check.violations if v.kind == "personal"] == ["citizen", "start immediately", "my salary"]
+
+
+def test_naming_a_start_or_salary_in_passing_is_not_a_claim(resume: Resume) -> None:
+    text = "I started at Acme Analytics building salary-band reports and cut report generation time by 35%."
+    rewriter = FakeRewriter({"answers": [{"id": "q1", "text": text, "evidence": [ACME]}]})
+    [draft] = draft_answers(questions("Describe a performance win."), resume, JOB, rewriter, default_lexicon())
+    assert not any(v.kind == "personal" for v in draft.check.violations)
+
+
 def test_an_empty_answer_is_an_error(resume: Resume) -> None:
     with pytest.raises(RewriterError):
         draft_answers(questions("A?"), resume, JOB, FakeRewriter({"answers": []}), default_lexicon())

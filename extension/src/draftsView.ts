@@ -60,6 +60,7 @@ function status(item: DraftItem): HTMLElement {
   if (item.maxLength && item.text.length > item.maxLength) {
     return line("error", `Not put in: ${item.text.length} characters, and the box takes ${item.maxLength}.`);
   }
+  if (item.savedQuestion) return line("hint", `Your starred answer to "${item.savedQuestion}". Check it fits, then put it in.`);
   return line("hint", "Not in the form yet.");
 }
 

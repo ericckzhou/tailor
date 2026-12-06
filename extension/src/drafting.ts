@@ -116,8 +116,12 @@ function job(state: DraftState) {
 /** Puts ``text`` into a field, in the frame it is in, and says what happened. */
 export type Put = (frameId: number, fieldId: string, text: string) => Promise<string | undefined>;
 
-/** A draft that may go into the form as it is: written, backed by the resume, and within the box's limit. */
+/**
+ * A draft that may go into the form as it is: written, backed by the resume, and within the box's limit.
+ * A starred answer the AI matched to this question waits for the user: the match may be wrong.
+ */
 export function readyToPut(item: DraftItem): boolean {
+  if (item.savedQuestion) return false;
   return !!item.text.trim() && item.check.ok && !item.filled && !(item.maxLength && item.text.length > item.maxLength);
 }
 

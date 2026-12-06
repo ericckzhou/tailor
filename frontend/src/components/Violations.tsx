@@ -1,6 +1,6 @@
 import type { Violation } from "../api/types";
 
-const LABELS: Record<Violation["kind"], string> = { metric: "Number", tech: "Technology", scope: "Ownership" };
+const LABELS: Record<Violation["kind"], string> = { metric: "Number", tech: "Technology", scope: "Ownership", personal: "Only you" };
 
 export function Violations({ violations }: { violations: Violation[] }) {
   if (violations.length === 0) return null;

@@ -1,7 +1,8 @@
 /**
  * Screening questions: the free-text questions a form asks that no saved answer covers
  * ("Why do you want to work here?", "Describe a project you're proud of"). Tailor's AI
- * can draft these from the resume; the user reviews every draft before it goes in.
+ * can draft these from the resume. A draft that passes its check goes into the form for the user to
+ * read there; one that matched a starred answer waits for the user to put it in.
  */
 import type { LeftField } from "./fill";
 
@@ -11,7 +12,8 @@ const ASKING = /^(why|what|how|describe|tell|explain|share|give|walk|which|when|
  * Questions only the candidate can answer, not worth an AI call. Contact details and EEO questions
  * never get here: the label rules already know them.
  */
-const PERSONAL = /salary|compensation|start\s*date|notice\s*period|sponsor|visa|authori[sz]ed|relocat|referred|referral/i;
+const PERSONAL =
+  /salary|compensation|start\s*date|when\s+(can|could|would)\s+you\s+(start|begin|join)|your\s+availability|when\s+are\s+you\s+available|notice\s*period|sponsor|visa|authori[sz]|eligib|legally|citizen|permanent\s+resident|green\s*card|relocat|referred|referral/i;
 const MIN_QUESTION = 12;
 
 /** A field left for the user that reads as a question to write an answer to. */

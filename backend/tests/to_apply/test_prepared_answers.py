@@ -7,6 +7,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from app.answers.model import AnswerBank, CustomAnswer
+from app.answers.store import AnswerStore
 from app.core.config import Settings
 from app.latex.importer import import_resume
 from app.lexicon import default_lexicon
@@ -35,6 +37,7 @@ PREP = {
          "saved_question": "", "check": {"ok": True, "violations": [], "unknown_evidence": []}},
     ],
 }  # fmt: skip
+STARRED = (CustomAnswer(question="Why do you want to work here?", answer="I like billing."),)
 
 
 @pytest.fixture(scope="module")
@@ -63,11 +66,26 @@ def test_within_link_takes_the_link_and_pages_under_it() -> None:
 
 def test_prepared_drafts_reuses_rechecks_and_leaves_the_rest(resume: Resume) -> None:
     questions = (q("f1", "Tell us about a performance win *"), q("f2", "WHY INITECH"), q("f3", "Start date"), q("f4", "Anything else?"))
-    drafts = prepared_drafts(PREP, questions, resume, default_lexicon(), JobContext("Initech", "Backend Developer"))
+    drafts = prepared_drafts(PREP, questions, resume, default_lexicon(), JobContext("Initech", "Backend Developer"), saved=STARRED)
     assert set(drafts) == {"f1", "f2", "f3"}
     assert drafts["f1"].text == WIN and drafts["f1"].evidence == (ACME,) and drafts["f1"].check.ok
     assert drafts["f2"].saved_question == "Why do you want to work here?"
     assert drafts["f3"].text == "" and drafts["f3"].reason == "Your start date."
+
+
+def test_a_prepared_starred_answer_is_read_from_the_bank_as_it_is_now(resume: Resume) -> None:
+    questions = (q("f2", "Why Initech?"),)
+    edited = (CustomAnswer(question="why do you want to work here", answer="Billing at scale."),)
+    [draft] = prepared_drafts(PREP, questions, resume, default_lexicon(), JobContext(), saved=edited).values()
+    assert draft.text == "Billing at scale." and draft.check.ok
+    # Unstarred since the prep: the AI answers it afresh.
+    assert prepared_drafts(PREP, questions, resume, default_lexicon(), JobContext()) == {}
+
+
+def test_a_prepared_answer_speaking_for_the_candidate_fails(resume: Resume) -> None:
+    prep = {"answers": [{**PREP["answers"][0], "text": WIN + " I am authorized to work in the US."}]}
+    [draft] = prepared_drafts(prep, (q("f1", "Tell us about a performance win"),), resume, default_lexicon(), JobContext()).values()
+    assert not draft.check.ok and draft.check.violations[-1].kind == "personal"
 
 
 def test_a_prepared_answer_that_no_longer_checks_out_says_so(resume: Resume) -> None:
@@ -126,6 +144,7 @@ def rewriter() -> FakeRewriter:
 @pytest.fixture
 def client(home, sample_tex: str, rewriter: FakeRewriter) -> TestClient:
     ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-11-30"))
+    AnswerStore(home).save(AnswerBank(custom=STARRED))
     app = create_app(Settings(home=home, port=PORT), compiler=lambda tex: b"%PDF-1.5 fake", rewriter=rewriter)
     client = TestClient(app, base_url=f"http://127.0.0.1:{PORT}")
     made = client.post("/api/queue", json={"posting": POSTING, "job_url": LINK}, headers=UI).json()

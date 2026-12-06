@@ -24,7 +24,7 @@ SCOPE_RANK: dict[ScopeLevel, int] = {"contributed": 0, "built": 1, "owned": 2, "
 
 @dataclass(frozen=True)
 class Violation:
-    kind: Literal["metric", "tech", "scope"]
+    kind: Literal["metric", "tech", "scope", "personal"]
     value: str
     message: str
 

@@ -1,6 +1,6 @@
 // Shapes of the local API's JSON responses (see backend/app/**/router.py).
 
-export type ViolationKind = "metric" | "tech" | "scope";
+export type ViolationKind = "metric" | "tech" | "scope" | "personal";
 
 export interface Violation {
   kind: ViolationKind;

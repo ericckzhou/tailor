@@ -313,8 +313,9 @@ def extension_draft_answers(body: DraftAnswersBody, request: Request) -> dict:
     lexicon = default_lexicon()
     queue: JobQueue = request.app.state.queue
     queued = queue.find_for(application_id=body.application_id, page_url=body.page_url)
+    saved = _answer_store(request).load().custom
     prepared = prepared_drafts(
-        queued.prep if queued else None, body.questions, resume, lexicon, job, terms=terms, skills=skills
+        queued.prep if queued else None, body.questions, resume, lexicon, job, terms=terms, skills=skills, saved=saved
     )
     rest = tuple(q for q in body.questions if q.id not in prepared)
     model = str((queued.prep or {}).get("model") or "") if queued and prepared else ""
@@ -325,7 +326,7 @@ def extension_draft_answers(body: DraftAnswersBody, request: Request) -> dict:
         try:
             drafts = draft_answers(
                 rest, resume, job, rewriter, lexicon, terms=terms, skills=skills,
-                saved=_answer_store(request).load().custom,
+                saved=saved,
             )  # fmt: skip
         except RewriterTimeout as exc:
             raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, "the AI took too long to answer") from exc

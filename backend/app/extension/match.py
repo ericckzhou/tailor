@@ -19,6 +19,10 @@ __all__ = ["FormField", "MatchRequest", "candidate_keys", "match_fields", "match
 
 MAX_FIELDS = 60
 MAX_OPTIONS = 50
+# Legal yes/no and self-identification answers: a wrong guess puts a false statement in the form,
+# so only the extension's own label rules may place them.
+RULES_ONLY = frozenset({"work_authorization", "needs_sponsorship", "over_18", "former_employee"})
+RULES_ONLY_GROUP = "Voluntary self-identification"
 
 FieldId = Annotated[str, StringConstraints(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
@@ -61,15 +65,19 @@ TOOL: dict[str, Any] = {
 SYSTEM = (
     "You help fill in a job application form. For each form field, pick the saved answer whose name and "
     "description ask for the same information, or null when none does. Only pick an answer when the field "
-    "clearly asks for it: a yes/no question must ask the same thing (sponsorship is not work authorization, and a question about age is never work authorization or sponsorship). "
+    "clearly asks for it: a yes/no question must ask the same thing. "
     "A free-text essay question matches a custom question only when it asks essentially the same thing. "
     "Never invent keys; use only the keys listed. Answer by calling the tool."
 )
 
 
 def candidate_keys(bank: AnswerBank) -> dict[str, str]:
-    """Answer key -> what it holds; custom questions are ``custom:<index>``."""
-    keys = {f.key: f"{f.label}: {f.description}" for f in FIELDS}
+    """Answer key -> what it holds; custom questions are ``custom:<index>``. Rules-only answers are left out."""
+    keys = {
+        f.key: f"{f.label}: {f.description}"
+        for f in FIELDS
+        if f.key not in RULES_ONLY and f.group != RULES_ONLY_GROUP
+    }
     for index, item in enumerate(bank.custom):
         keys[f"custom:{index}"] = f"Custom question: {item.question}"
     return keys

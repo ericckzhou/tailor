@@ -290,10 +290,19 @@ def test_match_rejects_a_bad_shape() -> None:
 
 
 def test_match_fields_route(client: TestClient, rewriter: FakeRewriter) -> None:
-    rewriter.answer = {"matches": [{"id": "q1", "key": "needs_sponsorship"}]}
-    body = {"fields": [{"id": "q1", "label": "Will you require sponsorship?", "kind": "radio", "options": ["Yes", "No"]}]}
+    rewriter.answer = {"matches": [{"id": "q1", "key": "how_heard"}]}
+    body = {"fields": [{"id": "q1", "label": "Where did you find this role?", "kind": "text"}]}
     response = client.post("/api/ext/match-fields", json=body, headers=pair(client))
-    assert response.json() == {"matches": {"q1": "needs_sponsorship"}}
+    assert response.json() == {"matches": {"q1": "how_heard"}}
+
+
+def test_match_never_places_legal_or_self_id_answers() -> None:
+    keys = candidate_keys(AnswerBank())
+    for key in ("work_authorization", "needs_sponsorship", "over_18", "former_employee", "gender", "race", "veteran", "disability"):
+        assert key not in keys
+    fake = FakeRewriter({"matches": [{"id": "f1", "key": "needs_sponsorship"}, {"id": "f2", "key": "gender"}]})
+    request = _request({"id": "f1", "label": "Visa status"}, {"id": "f2", "label": "Identity"})
+    assert match_fields(fake, request, AnswerBank()) == {}
 
 
 def test_match_fields_needs_ai(home) -> None:

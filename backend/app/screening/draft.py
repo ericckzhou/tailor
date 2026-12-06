@@ -27,6 +27,7 @@ from app.letter.check import ParagraphCheck, check_passage
 from app.lexicon import Lexicon
 from app.models.resume import Resume
 from app.rewrite.provider import Rewriter, RewriterError
+from app.tailor.factcheck import Violation
 
 __all__ = [
     "ANSWERS_TOOL",
@@ -36,6 +37,7 @@ __all__ = [
     "Draft",
     "JobContext",
     "ScreeningQuestion",
+    "answer_check",
     "draft_answers",
     "review_answers",
     "screening_system_prompt",
@@ -48,6 +50,14 @@ MAX_EVIDENCE = 12
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 ANSWER_SUBJECT = "the experience this answer cites"
+# Statements only the candidate can make (the prompt asks the AI to leave these questions empty).
+_PERSONAL = re.compile(
+    r"\b(authori[sz]ed to work|work (authori[sz]ation|permit)|(need|require)\w* (visa )?sponsorship|visa (sponsorship|status)"
+    r"|citizen(ship)?|permanent resident|green card|(my|expected|desired) (salary|compensation)|salary (expectation|range)"
+    r"|(start|begin|join) (immediately|right away)|available to start|start date|notice period"
+    r"|(willing|open|happy) to relocate|relocating to)\b",
+    re.IGNORECASE,
+)
 
 FieldId = Annotated[str, StringConstraints(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")]
 
@@ -222,6 +232,29 @@ def review_answers(data: Any, questions: tuple[ScreeningQuestion, ...], saved_co
     return found
 
 
+def answer_check(
+    text: str,
+    evidence: tuple[str, ...],
+    resume: Resume,
+    lexicon: Lexicon,
+    job: JobContext,
+    *,
+    terms: dict[str, list[str]] | None = None,
+    skills: dict[str, list[str]] | None = None,
+) -> ParagraphCheck:
+    """``text`` checked against the resume, and failed when it speaks for the candidate on
+    authorization, sponsorship, start date, salary or relocation."""
+    check = check_passage(
+        text, evidence, resume, lexicon, terms=terms, skills=skills,
+        company=job.company, role=job.role, subject=ANSWER_SUBJECT,
+    )  # fmt: skip
+    said = dict.fromkeys(m.group(0).lower() for m in _PERSONAL.finditer(text))
+    if not said:
+        return check
+    found = tuple(Violation("personal", s, f'says "{s}": only you can answer that') for s in said)
+    return ParagraphCheck(ok=False, violations=check.violations + found, unknown_evidence=check.unknown_evidence)
+
+
 def _missing(question: ScreeningQuestion) -> Draft:
     return Draft(question.id, "", (), "The AI didn't answer this one.", ParagraphCheck(ok=True))
 
@@ -242,10 +275,7 @@ def check_draft(
         return Draft(question.id, item.answer, (), "", ParagraphCheck(ok=True), item.question)
     if not raw.text:
         return Draft(question.id, "", (), raw.reason or "Only you can answer this one.", ParagraphCheck(ok=True))
-    check = check_passage(
-        raw.text, raw.evidence, resume, lexicon, terms=terms, skills=skills,
-        company=job.company, role=job.role, subject=ANSWER_SUBJECT,
-    )  # fmt: skip
+    check = answer_check(raw.text, raw.evidence, resume, lexicon, job, terms=terms, skills=skills)
     return Draft(question.id, raw.text, raw.evidence, "", check)
 
 
