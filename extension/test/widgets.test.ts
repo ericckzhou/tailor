@@ -66,6 +66,16 @@ describe("custom dropdowns", () => {
     expect(document.querySelector("[data-automation-id=selectedItem]")!.textContent).toBe("LinkedIn");
   });
 
+  it("waits past a Workday prompt's default list for its slower search results", async () => {
+    searchPrompt(document.body, "src", "How Did You Hear About Us?", ["Indeed", "LinkedIn", "Referral"], {
+      opening: ["Career Fair", "Indeed"],
+      delay: 60,
+    });
+    const report = await fillForm(document.body, "example.com", DATA);
+    expect(report.filled).toEqual([{ label: "How Did You Hear About Us?", key: "how_heard" }]);
+    expect(document.querySelector("[data-automation-id=selectedItem]")!.textContent).toBe("LinkedIn");
+  });
+
   it("types into a combobox, picks the option and clears what it typed when none matches", async () => {
     comboBox("Country", ["Canada", "Cameroon"]);
     expect((await fillForm(document.body, "example.com", DATA)).filled.map((f) => f.key)).toEqual(["country"]);

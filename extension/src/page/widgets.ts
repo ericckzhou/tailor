@@ -151,9 +151,17 @@ function searchesFor(answer: string): string[] {
 async function findOption(el: HTMLElement, widget: Widget, answer: string, pick: Picker): Promise<HTMLElement | null> {
   const chosen = (options: HTMLElement[]) => options[pick(options.map(optionText), answer)] ?? null;
   if (widget.enterSearches) {
+    // Opening a Workday prompt shows its default list; the search's results replace it only once the server answers.
+    const listOf = () => openOptions(el).map(optionText).join("\n");
+    const before = listOf();
     setValue(el as HTMLInputElement, answer);
     key(el, "Enter");
-    return chosen(await settledOptions(el));
+    const fresh = await waitFor(() => {
+      const options = openOptions(el);
+      return options.length && (chosen(options) || listOf() !== before) ? options : null;
+    }, WAIT.open * 2);
+    if (!fresh) return null;
+    return chosen(fresh) ?? chosen(await settledOptions(el));
   }
   // Read the whole list first: typing filters out options worded differently ("Asian" for "East Asian").
   const listed = await settledOptions(el, widget.typed ? WAIT.settle : WAIT.open);

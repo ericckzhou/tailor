@@ -44,8 +44,17 @@ export function listButton(
   });
 }
 
-/** A Workday-style search prompt: Enter searches, a picked result becomes a pill next to the box. */
-export function searchPrompt(into: HTMLElement, id: string, label: string, catalog: string[]): void {
+/**
+ * A Workday-style search prompt: Enter searches, a picked result becomes a pill next to the box.
+ * ``opening`` is the default list a click shows; ``delay`` is how long the search's results take.
+ */
+export function searchPrompt(
+  into: HTMLElement,
+  id: string,
+  label: string,
+  catalog: string[],
+  { opening = [], delay = 0 }: { opening?: string[]; delay?: number } = {},
+): void {
   const field = document.createElement("div");
   field.setAttribute("data-automation-id", `formField-${id}`);
   field.innerHTML = `<label for="${id}">${label}</label>
@@ -53,12 +62,19 @@ export function searchPrompt(into: HTMLElement, id: string, label: string, catal
       <input id="${id}" data-uxi-widget-type="selectinput" placeholder="Search"></div>`;
   into.append(field);
   const input = field.querySelector("input")!;
+  if (opening.length) input.addEventListener("click", () => showList(opening));
   input.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
+    const query = input.value.toLowerCase();
+    const results = catalog.filter((c) => c.toLowerCase().includes(query));
+    if (delay) setTimeout(() => showList(results), delay);
+    else showList(results);
+  });
+  function showList(texts: string[]): void {
     document.querySelectorAll("[data-automation-id=activeListContainer]").forEach((l) => l.remove());
     const list = document.createElement("div");
     list.setAttribute("data-automation-id", "activeListContainer");
-    for (const text of catalog.filter((c) => c.toLowerCase().includes(input.value.toLowerCase()))) {
+    for (const text of texts) {
       const option = document.createElement("div");
       option.setAttribute("data-automation-id", "promptOption");
       option.setAttribute("data-automation-label", text);
@@ -69,7 +85,7 @@ export function searchPrompt(into: HTMLElement, id: string, label: string, catal
       list.append(option);
     }
     document.body.append(list);
-  });
+  }
 }
 
 /**
