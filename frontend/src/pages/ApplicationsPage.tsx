@@ -459,8 +459,8 @@ export function ApplicationsPage() {
               <tr>
                 <th>Date</th>
                 <th>Company</th>
-                <th>Role</th>
                 <th>Score</th>
+                <th>Role</th>
                 <th>Status</th>
                 <th>Next</th>
                 <th>Pay</th>
@@ -487,6 +487,9 @@ export function ApplicationsPage() {
                       </span>
                     </td>
                     <td>
+                      <Score coverage={a.coverage} />
+                    </td>
+                    <td>
                       {a.job_url ? (
                         <a href={a.job_url} target="_blank" rel="noopener noreferrer">
                           {a.role}
@@ -494,9 +497,6 @@ export function ApplicationsPage() {
                       ) : (
                         a.role
                       )}
-                    </td>
-                    <td>
-                      <Score coverage={a.coverage} />
                     </td>
                     <td>
                       <StatusPicker
