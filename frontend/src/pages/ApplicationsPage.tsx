@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
 import {
@@ -36,7 +36,10 @@ import {
 } from "./milestones";
 
 type StatusFilter = ApplicationStatus | "all";
+/** Rows a page until the window has been measured, and in tests where layout is empty. */
 const PAGE_SIZE = 20;
+/** Space kept under the table: the pager (~48px) and main's 72px bottom padding. */
+const PAGER_SPACE = 124;
 const STATUS_FILTERS: readonly StatusFilter[] = ["all", ...APPLICATION_STATUSES];
 const STATUS_FILTER_LABELS: Record<StatusFilter, string> = { all: "All statuses", ...STATUS_LABELS };
 
@@ -239,20 +242,38 @@ export function ApplicationsPage() {
   // Bumped when an accepted suggestion added a milestone, so an open timeline loads it again.
   const [timelineVersion, setTimelineVersion] = useState(0);
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const tableRef = useRef<HTMLDivElement>(null);
+  // Fit as many rows as the window holds below the table's top, so the page needs no scrollbar.
+  useLayoutEffect(() => {
+    const fit = () => {
+      const card = tableRef.current;
+      if (!card) return;
+      const rows = [...card.querySelectorAll("tbody tr")].map((r) => (r as HTMLElement).offsetHeight);
+      const rowHeight = Math.max(0, ...rows);
+      if (rowHeight === 0) return;
+      const header = card.querySelector("thead")?.offsetHeight ?? 0;
+      const room = window.innerHeight - (card.getBoundingClientRect().top + window.scrollY) - header - PAGER_SPACE;
+      setPageSize(Math.max(5, Math.floor(room / rowHeight)));
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [list.data]);
   const scrolledToLinked = useRef(false);
   useEffect(() => {
     if (!linked || !list.data || scrolledToLinked.current) return;
     // The filters start wide open, so the linked row's index in the full list picks its page.
     const at = list.data.applications.findIndex((a) => a.id === linked);
-    if (at >= 0 && Math.floor(at / PAGE_SIZE) !== page) {
-      setPage(Math.floor(at / PAGE_SIZE));
+    if (at >= 0 && Math.floor(at / pageSize) !== page) {
+      setPage(Math.floor(at / pageSize));
       return;
     }
     scrolledToLinked.current = true;
     document.getElementById(`application-${linked}`)?.scrollIntoView?.({ block: "center" });
     // Drop the id so a reload or a later visit to the tab doesn't reopen it.
     window.history.replaceState(null, "", "#applications");
-  }, [linked, list.data, page]);
+  }, [linked, list.data, page, pageSize]);
   if (list.loading && !list.data) return <p className="loading">Loading…</p>;
   const applications = list.data?.applications ?? [];
   const minimum = parseAmount(minPay);
@@ -264,10 +285,10 @@ export function ApplicationsPage() {
       inScoreBand(a.coverage, scoreBand) &&
       paysAtLeast(a, minimum),
   );
-  const pages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(visible.length / pageSize));
   // A narrower filter can leave fewer pages than the one shown.
   const shown = Math.min(page, pages - 1);
-  const pageRows = visible.slice(shown * PAGE_SIZE, (shown + 1) * PAGE_SIZE);
+  const pageRows = visible.slice(shown * pageSize, (shown + 1) * pageSize);
   const companies = new Set(visible.map((a) => a.company.trim().toLowerCase())).size;
   const interviewing = visible.filter((a) => a.status === "interviewing").length;
   const offers = visible.filter((a) => a.status === "offer").length;
@@ -432,7 +453,7 @@ export function ApplicationsPage() {
         </div>
       )}
       {visible.length > 0 && (
-        <div className="card table-card table-wrap">
+        <div className="card table-card table-wrap" ref={tableRef}>
           <table>
             <thead>
               <tr>
