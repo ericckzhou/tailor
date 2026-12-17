@@ -368,8 +368,12 @@ def approve_application(attempt_id: AttemptId, body: Approval, request: Request)
 
 @router.post("/api/application-attempts/{attempt_id}/confirm")
 def confirm_application(attempt_id: AttemptId, body: Confirmation, request: Request) -> dict:
+    """You sent these documents. A staged attempt is approved on the way, with drift since staging
+    recorded as a warning (the archive must hold what was sent); /approve before sending stays strict."""
     _trusted_review(request)
-    return _attempt_action(_attempts(request).confirm, attempt_id, body.generation, body.manifest_sha256, body.note)
+    resume = request.app.state.store.load()
+    return _attempt_action(_attempts(request).confirm_submitted, attempt_id, body.generation, body.manifest_sha256,
+                           body.note, profile_version(resume) if resume else None)
 
 
 @router.post("/api/application-attempts/{attempt_id}/resolve")

@@ -75,6 +75,38 @@ export const setFilesWithDataTransfer: SetFiles = (input, files) => {
   emit(input, "input", "change");
 };
 
+/** Put the resume or cover letter into an empty file field ``key`` names; the file's name, or "" when there's none to put. */
+function attachOne(field: FormField, key: string | null, files: FillData["files"], setFiles: SetFiles): string {
+  const payload = key === "resume" || key === "cover_letter" ? files[key] : undefined;
+  if (!payload) return "";
+  setFiles(field.elements[0] as HTMLInputElement, [fileFrom(payload)]);
+  return payload.name;
+}
+
+/**
+ * Attach the resume and cover letter to the form's empty file fields, before anything else is filled:
+ * many forms read an uploaded resume and fill fields from it. The fields are added to ``seen`` so a
+ * later fill doesn't try them again. Answers the names of the files attached.
+ */
+export function attachFiles(
+  root: Document | HTMLElement,
+  host: string,
+  files: FillData["files"],
+  { prefix = "f", setFiles = setFilesWithDataTransfer, seen }: { prefix?: string; setFiles?: SetFiles; seen?: WeakSet<Element> } = {},
+): string[] {
+  const known = adapterKeys(root, host);
+  const attached: string[] = [];
+  for (const field of collectFields(root, prefix)) {
+    const el = field.elements[0]!;
+    if (field.kind !== "file" || hasAnswer(field) || seen?.has(el)) continue;
+    const name = attachOne(field, known.get(el) ?? classify(field, []), files, setFiles);
+    if (!name) continue;
+    attached.push(name);
+    seen?.add(el);
+  }
+  return attached;
+}
+
 /** Put ``value`` into ``field``; false when it can't (no option says the same). */
 async function put(field: FormField, value: string, pick: Picker = pickOption): Promise<boolean> {
   const el = field.elements[0] as HTMLInputElement;
@@ -216,10 +248,9 @@ async function fillKnown(
     }
     const key = keyOf(field);
     if (field.kind === "file") {
-      const payload = key === "resume" || key === "cover_letter" ? data.files[key] : undefined;
-      if (payload) {
-        setFiles(field.elements[0] as HTMLInputElement, [fileFrom(payload)]);
-        report.attached.push(payload.name);
+      const name = attachOne(field, key, data.files, setFiles);
+      if (name) {
+        report.attached.push(name);
       } else if (field.required) {
         report.left.push(left(field, key ? "no_answer" : "unknown"));
       }

@@ -126,6 +126,7 @@ AGENT_DENY_DOCUMENTED: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/api/ext/applications/{application_id}/resume.pdf"),
     ("GET", "/api/ext/applications/{application_id}/cover-letter.pdf"), ("GET", "/api/ext/attempts"),
     ("GET", "/api/ext/attempts/match"), ("GET", "/api/ext/attempts/{attempt_id}/generations/{number}/{kind}.pdf"),
+    ("POST", "/api/ext/attempts/{attempt_id}/confirm"),  # only after your click in the extension
     ("GET", "/api/ext/history"), ("POST", "/api/ext/match-fields"), ("POST", "/api/ext/draft-answers"),
     ("POST", "/api/ext/check-answer"), ("POST", "/api/ext/answers/custom/remove"), ("POST", "/api/ext/answers/custom"),
 })

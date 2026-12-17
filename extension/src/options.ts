@@ -1,5 +1,5 @@
-/** Options: where Tailor runs and the token it gave this extension. */
-import { getJson, loadSettings, saveSettings } from "./api";
+/** Options: where Tailor runs, the token it gave this extension, and whether staged forms fill by themselves. */
+import { getJson, loadAutoFill, loadSettings, saveAutoFill, saveSettings } from "./api";
 
 const base = document.getElementById("base") as HTMLInputElement;
 const token = document.getElementById("token") as HTMLInputElement;
@@ -24,5 +24,21 @@ form.addEventListener("submit", async (event) => {
   } catch (error) {
     status.className = "error";
     status.textContent = error instanceof Error ? error.message : String(error);
+  }
+});
+
+const autoFill = document.getElementById("auto-fill") as HTMLInputElement;
+const autoFillStatus = document.getElementById("auto-fill-status") as HTMLElement;
+
+void loadAutoFill().then((on) => (autoFill.checked = on));
+
+autoFill.addEventListener("change", async () => {
+  try {
+    await saveAutoFill(autoFill.checked);
+    autoFillStatus.className = "hint";
+    autoFillStatus.textContent = autoFill.checked ? "Auto-fill is on." : "Auto-fill is off. Use Fill this form in the popup.";
+  } catch (error) {
+    autoFillStatus.className = "error";
+    autoFillStatus.textContent = error instanceof Error ? error.message : String(error);
   }
 });

@@ -10,6 +10,12 @@ import { REASON } from "./reasons";
 
 export const CHECKLIST_ID = "tailor-checklist";
 
+/**
+ * Whether a click on "I submitted this" came from the user rather than a page script (``isTrusted``).
+ * Tests swap the check, since jsdom can't make a trusted event; pages can't reach it (isolated world).
+ */
+export const TRUST = { check: (event: Event) => event.isTrusted };
+
 export interface Checklist {
   /** Add one fill's results. */
   add: (report: FillReport) => void;
@@ -28,6 +34,15 @@ export interface ChecklistOptions {
   following: boolean;
   /** The user pressed Stop or Close. */
   onClose: () => void;
+  /** Offer "I submitted this" for the staged documents Tailor attached in this tab. */
+  confirm?: ConfirmOffer;
+}
+
+export interface ConfirmOffer {
+  /** Whether to show the button now: the page says the application went in. */
+  shown: () => boolean;
+  /** Tell Tailor the user submitted; resolves to an error to show, or null once recorded (the tab then closes). */
+  send: () => Promise<string | null>;
 }
 
 // The extension's palette (static/ui.css), so the panel looks like the popup.
@@ -82,6 +97,11 @@ button.item:hover { background: color-mix(in srgb, var(--accent) 10%, transparen
 .why { display: block; color: var(--faint); font-size: 12px; }
 .req { color: var(--neg); font-size: 12px; }
 .actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.confirm { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+button.primary { width: 100%; background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+button.primary:disabled { opacity: 0.6; cursor: default; }
+.error { color: var(--neg); }
 `;
 
 function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, className = "", text = "") {
@@ -132,6 +152,9 @@ export function createChecklist(doc: Document, options: ChecklistOptions): Check
   let closed = false;
   // What the panel last showed; the page changes often, and redrawing the same list would steal focus.
   let shown = "";
+  // "I submitted this": sending, and what came back (an error, or that it was recorded).
+  let sending = false;
+  let confirmed: { error: string | null } | null = null;
 
   small.addEventListener("click", () => {
     const now = panel.classList.toggle("small");
@@ -157,11 +180,16 @@ export function createChecklist(doc: Document, options: ChecklistOptions): Check
     const open = items.filter((i) => !i.done).length;
     const filled = doc.querySelectorAll("[data-tailor-filled]").length;
     const onStep = Object.keys(findSections(doc)).length > 0;
-    const key = JSON.stringify([running, filled, onStep, experience, items.map((i) => [i.field.id, i.done])]);
+    const offering = !!options.confirm?.shown() || sending || confirmed !== null;
+    const key = JSON.stringify([
+      running, filled, onStep, experience, items.map((i) => [i.field.id, i.done]), offering, sending, confirmed,
+    ]);
     if (key === shown) return;
     shown = key;
 
-    state.textContent = running
+    state.textContent = offering
+      ? "Application sent?"
+      : running
       ? "Filling…"
       : open
         ? `${plural(open, "field")} left for you`
@@ -203,8 +231,9 @@ export function createChecklist(doc: Document, options: ChecklistOptions): Check
         parts.push(el(doc, "p", "head", title), ul);
       }
     }
-    if (!parts.length) parts.push(el(doc, "p", "hint", running ? "Filling this step…" : "Nothing to fill on this step."));
-    parts.push(
+    if (offering) parts.push(confirmSection());
+    else if (!parts.length) parts.push(el(doc, "p", "hint", running ? "Filling this step…" : "Nothing to fill on this step."));
+    if (!offering) parts.push(
       el(
         doc,
         "p",
@@ -222,6 +251,51 @@ export function createChecklist(doc: Document, options: ChecklistOptions): Check
     parts.push(actions);
     body.replaceChildren(...parts);
   };
+
+  /** The button that records the staged documents as sent. Only a real click counts: a page script's doesn't. */
+  function confirmSection(): HTMLElement {
+    const box = el(doc, "div", "confirm");
+    const done = confirmed !== null && confirmed.error === null;
+    box.append(
+      el(
+        doc,
+        "p",
+        "hint",
+        done
+          ? "Recorded as applied. Closing this tab…"
+          : "Submitted the form yourself? Tailor then records the documents it attached here as sent, and closes this tab.",
+      ),
+    );
+    if (!done) {
+      const button = el(doc, "button", "primary", sending ? "Recording…" : "I submitted this");
+      button.type = "button";
+      button.disabled = sending;
+      button.addEventListener("click", (event) => {
+        if (!TRUST.check(event) || sending || !options.confirm) return;
+        sending = true;
+        render();
+        void options.confirm.send().then(
+          (error) => {
+            sending = false;
+            confirmed = { error };
+            render();
+          },
+          (error: unknown) => {
+            sending = false;
+            confirmed = { error: error instanceof Error ? error.message : String(error) };
+            render();
+          },
+        );
+      });
+      box.append(button);
+    }
+    if (confirmed?.error) {
+      const error = el(doc, "p", "error", confirmed.error);
+      error.setAttribute("role", "alert");
+      box.append(error);
+    }
+    return box;
+  }
 
   (doc.body ?? doc.documentElement).append(host);
   render();

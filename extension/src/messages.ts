@@ -13,11 +13,41 @@ export interface Application {
   letter_filename: string | null;
 }
 
+/** Documents staged in Tailor for one job, not yet sent (``GET /api/ext/attempts``). */
+export interface StagedAttempt {
+  id: string;
+  state: string;
+  generation: number;
+  manifest_sha256?: string;
+  manifest?: {
+    company: string;
+    role: string;
+    job_url: string | null;
+    date: string;
+    resume: { filename: string };
+    letter: { filename: string } | null;
+  };
+}
+
+/** What Tailor attached in one tab: the staged attempt and the exact generation, recorded when it went on. */
+export interface Attached {
+  attemptId: string;
+  generation: number;
+  manifest_sha256: string;
+  company: string;
+  role: string;
+}
+
 export interface PageContext {
   title: string;
   company: string;
   matches: Application[];
   recent: Application[];
+  /** Staged applications whose files may go onto a form, and the one this page's job is exactly (or null). */
+  attempts: StagedAttempt[];
+  attemptMatch: string | null;
+  /** The staged documents Tailor attached in this tab, which "I submitted this" records as sent. */
+  attached: Attached | null;
   /** The posting's location line; "" when the page doesn't say. */
   place: string;
   /** The countries the user keeps work answers for, and which of them the job is in ("" when unknown). */
@@ -27,6 +57,8 @@ export interface PageContext {
 
 export interface FillOptions {
   applicationId: string | null;
+  /** A staged application's files instead of a saved one's. */
+  attempt?: { id: string; generation: number } | null;
   /** A work-rights country, ``ELSEWHERE``, or "" to leave the work questions for the user. */
   jobCountry: string;
   attachResume: boolean;
@@ -54,10 +86,19 @@ export type Request =
   | { type: "fillDraft"; tabId: number; id: string; text: string }
   | { type: "keepDraft"; tabId: number; id: string }
   | { type: "unstarDraft"; tabId: number; id: string }
-  | { type: "clearDrafts"; tabId: number };
+  | { type: "clearDrafts"; tabId: number }
+  | { type: "confirm"; tabId: number };
 
-/** What the page itself may ask: to stop following the form (the checklist's Stop), or to save an answer the user gave. */
-export type PageRequest = { type: "stopFollowing" } | { type: "saveAnswer"; question: string; answer: string };
+/**
+ * What the page itself may ask: to stop following the form (the checklist's Stop), to save an answer the
+ * user gave, to say the auto-fill's files went on, or to record the attached documents as sent (the
+ * checklist's "I submitted this"). The last two carry nothing: the background uses what it recorded.
+ */
+export type PageRequest =
+  | { type: "stopFollowing" }
+  | { type: "saveAnswer"; question: string; answer: string }
+  | { type: "attached" }
+  | { type: "confirmSubmitted" };
 
 /** The job the form is for: the picked application, else what the page shows. */
 export interface DraftJob {

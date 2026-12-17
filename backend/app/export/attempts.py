@@ -210,6 +210,15 @@ def _bind(attempt: sqlite3.Row, generation: int, digest: str) -> None:
         raise AttemptConflict("confirmation must match the approved attempt and generation")
 
 
+def _confirm(conn: sqlite3.Connection, attempt: sqlite3.Row, number: int, digest: str, note: str | None) -> None:
+    _bind(attempt, number, digest)
+    if attempt["state"] in {"awaiting_confirmation", "submission_unknown"}:
+        conn.execute("UPDATE application_attempts SET state = 'confirmed_pending_archive', confirmed_at = ?, "
+                     "confirmation_note = ? WHERE id = ?", (_now(), note, attempt["id"]))
+    elif attempt["state"] not in {"confirmed_pending_archive", "applied"}:
+        raise AttemptConflict("only the approved, unresolved attempt can be confirmed")
+
+
 def _verify_file(path: Path, size: int, digest: str) -> None:
     if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
         raise ArtifactConflict("archive file is missing or invalid; archive repair required")
@@ -341,28 +350,37 @@ class ApplicationAttempts:
 
     def approve(self, attempt_id: str, number: int, digest: str, profile_revision: str | None) -> dict:
         with connect(self.db) as conn, transaction(conn):
-            attempt = _attempt(conn, attempt_id)
-            frozen = _generation(conn, attempt)
-            if (attempt["generation"], frozen.digest) != (number, digest):
-                raise AttemptConflict("review is stale: open the current generation")
-            if attempt["state"] == "awaiting_confirmation":
-                _bind(attempt, number, digest)
-                return _summary(conn, attempt)
-            if attempt["state"] != "staged":
-                raise AttemptConflict("only a staged attempt can be approved")
-            if profile_revision != frozen.frozen["profile_revision"]:
-                raise AttemptConflict("profile changed since staging; restage before approval")
-            if attempt["queue_id"] and _queue_snapshot(conn, attempt["queue_id"])[1] != frozen.frozen["queue_revision"]:
-                raise AttemptConflict("queue changed since staging; restage before approval")
-            manifest = frozen.manifest
-            _historical_conflict(conn, attempt["job_key"], manifest["company"], manifest["role"])
-            archive_id = self.archive._free_id(conn, application_dir_name(
-                date.fromisoformat(manifest["date"]), manifest["company"], manifest["role"],
-            ))
-            conn.execute("UPDATE application_attempts SET state = 'awaiting_confirmation', approved_at = ?, "
-                         "approved_generation = ?, review_digest = ?, archive_id = ? WHERE id = ?",
-                         (_now(), number, digest, archive_id, attempt_id))
-            return _summary(conn, _attempt(conn, attempt_id))
+            return self._approve(conn, attempt_id, number, digest, profile_revision, submitted=False)[0]
+
+    def _approve(self, conn: sqlite3.Connection, attempt_id: str, number: int, digest: str,
+                 profile_revision: str | None, *, submitted: bool) -> tuple[dict, list[str]]:
+        """Approve inside the caller's transaction. ``submitted``: the documents are already on a sent form,
+        so drift since staging is returned as warnings rather than refused (the archive must say what was sent)."""
+        attempt = _attempt(conn, attempt_id)
+        frozen = _generation(conn, attempt)
+        if (attempt["generation"], frozen.digest) != (number, digest):
+            raise AttemptConflict("review is stale: open the current generation")
+        if attempt["state"] == "awaiting_confirmation":
+            _bind(attempt, number, digest)
+            return _summary(conn, attempt), []
+        if attempt["state"] != "staged":
+            raise AttemptConflict("only a staged attempt can be approved")
+        drift = []
+        if profile_revision != frozen.frozen["profile_revision"]:
+            drift.append("profile changed since staging")
+        if attempt["queue_id"] and _queue_snapshot(conn, attempt["queue_id"])[1] != frozen.frozen["queue_revision"]:
+            drift.append("queue changed since staging")
+        if drift and not submitted:
+            raise AttemptConflict(f"{drift[0]}; restage before approval")
+        manifest = frozen.manifest
+        _historical_conflict(conn, attempt["job_key"], manifest["company"], manifest["role"])
+        archive_id = self.archive._free_id(conn, application_dir_name(
+            date.fromisoformat(manifest["date"]), manifest["company"], manifest["role"],
+        ))
+        conn.execute("UPDATE application_attempts SET state = 'awaiting_confirmation', approved_at = ?, "
+                     "approved_generation = ?, review_digest = ?, archive_id = ? WHERE id = ?",
+                     (_now(), number, digest, archive_id, attempt_id))
+        return _summary(conn, _attempt(conn, attempt_id)), drift
 
     def resolve(self, attempt_id: str, number: int, digest: str, action: str) -> dict:
         with connect(self.db) as conn, transaction(conn):
@@ -396,16 +414,27 @@ class ApplicationAttempts:
             conn.execute("DELETE FROM application_generations WHERE attempt_id = ?", (attempt_id,))
             return _summary(conn, attempt)
 
-    def confirm(self, attempt_id: str, number: int, digest: str, note: str | None) -> dict:
-        # This commit is intentionally separate from publication. A disk failure cannot erase testimony.
+    def confirm_submitted(self, attempt_id: str, number: int, digest: str, note: str | None,
+                          profile_revision: str | None) -> dict:
+        """The user says they sent exactly this generation (from Tailor or from the extension's tab):
+        approve if not yet approved, with drift since staging noted rather than refused, then confirm
+        and finalize. Bound to the generation and digest; repeating it once applied changes nothing."""
+        # The confirmation commits on its own, before publication: a disk failure cannot erase testimony.
         with connect(self.db) as conn, transaction(conn):
             attempt = _attempt(conn, attempt_id)
-            _bind(attempt, number, digest)
-            if attempt["state"] in {"awaiting_confirmation", "submission_unknown"}:
-                conn.execute("UPDATE application_attempts SET state = 'confirmed_pending_archive', confirmed_at = ?, "
-                             "confirmation_note = ? WHERE id = ?", (_now(), note, attempt_id))
-            elif attempt["state"] not in {"confirmed_pending_archive", "applied"}:
-                raise AttemptConflict("only the approved, unresolved attempt can be confirmed")
+            if attempt["generation"] != number:
+                raise AttemptConflict("the documents confirmed are not the current generation (it was staged again)")
+            if attempt["state"] in {"staged", "awaiting_confirmation"}:
+                _, drift = self._approve(conn, attempt_id, number, digest, profile_revision, submitted=True)
+                warning = "; ".join(f"warning: {d}" for d in drift)
+                note = " | ".join(part for part in (note, warning) if part) or None
+                _confirm(conn, _attempt(conn, attempt_id), number, digest, note)
+            elif attempt["state"] == "submission_unknown":
+                _confirm(conn, attempt, number, digest, note)
+            elif attempt["state"] in {"confirmed_pending_archive", "applied"}:
+                _bind(attempt, number, digest)
+            else:
+                raise AttemptConflict("this attempt was resolved in Tailor; it can't be confirmed from the form")
         return self.finalize(attempt_id)
 
     def finalize(self, attempt_id: str) -> dict:
