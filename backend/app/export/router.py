@@ -158,6 +158,7 @@ def profile_pdf(request: Request) -> Response:
 @router.post("/api/applications", status_code=status.HTTP_201_CREATED)
 def create_application(body: CreateApplicationBody, request: Request) -> dict:
     """Record an application already submitted; to have the extension fill a form, stage an attempt instead."""
+    _require_human(request)
     resume = _profile(request)
     compiler = _compiler(request)
     try:
@@ -271,9 +272,16 @@ def _attempts(request: Request) -> ApplicationAttempts:
     return request.app.state.attempts
 
 
+def _require_human(request: Request) -> None:
+    """Refuse the agent here too, whatever the guard's allow-list says: these actions are yours."""
+    if getattr(request.state, "principal", None) == "agent":
+        raise HTTPException(403, "the agent may not record, approve, confirm or resolve a submission")
+
+
 def _trusted_review(request: Request) -> None:
-    # The middleware has already validated the supplied Origin, UI header and JSON body.
-    # A client without Origin cannot use the human review/attestation surface.
+    # Not a security boundary (see app.core.security): any local program can send
+    # an Origin header. The middleware has already validated the Origin, UI header and JSON body.
+    _require_human(request)
     if not request.headers.get("origin"):
         raise HTTPException(403, "review actions require a trusted local UI Origin")
 
@@ -360,6 +368,7 @@ def resolve_application(attempt_id: AttemptId, body: Resolution, request: Reques
 
 @router.post("/api/application-attempts/{attempt_id}/finalize")
 def finalize_application(attempt_id: AttemptId, body: EmptyBody, request: Request) -> dict:
+    _require_human(request)
     return _attempt_action(_attempts(request).finalize, attempt_id)
 
 

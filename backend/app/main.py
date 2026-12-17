@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__
+from app.agent.router import agent_pairing, router as agent_router
 from app.answers.router import router as answers_router
 from app.answers.store import AnswerStore
 from app.core.config import Settings
@@ -96,6 +97,7 @@ def create_app(
     app.state.answers = AnswerStore(settings.home)
     app.state.queue = JobQueue(settings.home)
     app.state.pairing = PairingStore(settings.home)
+    app.state.agent_pairing = agent_pairing(settings.home)
     app.state.captures = CaptureBox()
     app.state.compiler = find_compiler() if compiler is _DEFAULT else compiler
     app.state.ai = _ai_choice(settings, rewriter, local)
@@ -134,12 +136,16 @@ def create_app(
     app.include_router(queue_router)
     app.include_router(suggestions_router)
     app.include_router(extension_router)
+    app.include_router(agent_router)
     app.include_router(ext_router)
     if settings.ui_dir is not None and (settings.ui_dir / "index.html").is_file():
         # Mounted last, so every /api route above takes precedence.
         app.mount("/", StaticFiles(directory=settings.ui_dir, html=True), name="ui")
     # Added last so it runs first, before any routing or body parsing.
-    policy = GuardPolicy.for_port(settings.port, dev=settings.dev, extension_token=app.state.pairing.verify)
+    policy = GuardPolicy.for_port(
+        settings.port, dev=settings.dev,
+        extension_token=app.state.pairing.verify, agent_token=app.state.agent_pairing.verify,
+    )
     app.add_middleware(GuardMiddleware, policy=policy)
     return app
 

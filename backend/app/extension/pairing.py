@@ -1,10 +1,11 @@
-"""The one token that lets the browser extension in.
+"""The one token that lets the browser extension in (and, as a second store, the agent's).
 
 Web pages can't reach the API (see ``app.core.security``), and the extension is
 not a page of the app, so it proves itself with a bearer token instead. The
 user makes one on the Settings tab and pastes it into the extension once. Only
 the token's SHA-256 is kept (``<home>/extension.json``); making a new token or
-disconnecting invalidates the old one.
+disconnecting invalidates the old one. The agent's token works the same way, kept
+in ``<home>/agent.json`` with the ``tla_`` prefix.
 """
 
 from __future__ import annotations
@@ -33,8 +34,9 @@ def _digest(token: str) -> str:
 
 
 class PairingStore:
-    def __init__(self, home: Path) -> None:
-        self.path = Path(home) / PAIRING_FILE
+    def __init__(self, home: Path, file: str = PAIRING_FILE, prefix: str = TOKEN_PREFIX) -> None:
+        self.path = Path(home) / file
+        self.prefix = prefix
         self._lock = threading.Lock()
 
     def _read(self) -> dict:
@@ -54,7 +56,7 @@ class PairingStore:
 
     def pair(self) -> str:
         """A new token, replacing any earlier one. It is returned once and never stored as is."""
-        token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+        token = self.prefix + secrets.token_urlsafe(32)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         self._write({"token_sha256": _digest(token), "paired_at": now})
         return token
@@ -65,7 +67,7 @@ class PairingStore:
 
     def verify(self, token: str) -> bool:
         expected = self._read().get("token_sha256")
-        if not isinstance(expected, str) or not token:
+        if not isinstance(expected, str) or not token.startswith(self.prefix):
             return False
         return hmac.compare_digest(_digest(token), expected)
 
