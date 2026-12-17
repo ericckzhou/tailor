@@ -18,7 +18,7 @@ from pathlib import Path
 __all__ = ["COLUMNS", "DB_FILE", "SCHEMA_VERSION", "connect", "transaction"]
 
 DB_FILE = "tailor.db"
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 COLUMNS = (
     "id",
@@ -231,6 +231,22 @@ _V11 = (
 )
 
 
+# Version 12: a cancelled or not-submitted attempt's documents may be purged (ApplicationAttempts.purge);
+# everything else about a generation stays immutable, and the attempt row stays for dedupe history.
+#
+# Downgrade to V11 (before running older code on this file; restoring a backup also works):
+#   DROP TRIGGER application_generation_no_delete;
+#   CREATE TRIGGER application_generation_no_delete BEFORE DELETE ON application_generations
+#       BEGIN SELECT RAISE(ABORT, 'staged generation is immutable'); END;
+#   PRAGMA user_version = 11;
+_V12 = (
+    "DROP TRIGGER application_generation_no_delete",
+    """CREATE TRIGGER application_generation_no_delete BEFORE DELETE ON application_generations
+        WHEN COALESCE((SELECT state FROM application_attempts WHERE id = OLD.attempt_id), '')
+             NOT IN ('cancelled', 'not_submitted')
+        BEGIN SELECT RAISE(ABORT, 'staged generation is immutable'); END""",
+)
+
 def _migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
@@ -282,6 +298,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 conn.execute("ALTER TABLE status_suggestions ADD COLUMN event_time TEXT")
         if version < 11:
             for statement in _V11:
+                conn.execute(statement)
+        if version < 12:
+            for statement in _V12:
                 conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

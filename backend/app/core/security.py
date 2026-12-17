@@ -63,7 +63,7 @@ AGENT_ALLOW: tuple[tuple[str, str], ...] = (
     ("GET", "/api/queue/{item_id}"),
     ("PUT", "/api/queue/{item_id}"),
     ("POST", "/api/queue/{item_id}/prepare"),
-    ("POST", "/api/queue/{item_id}/outcome"),  # blocked/failed only; added by P4
+    ("POST", "/api/queue/{item_id}/outcome"),  # blocked/failed only; never applied
     ("GET", "/api/applications"),
     ("GET", "/api/applications/earlier"),
     ("POST", "/api/tailor/preview"),
@@ -98,6 +98,7 @@ AGENT_DENY_DOCUMENTED: frozenset[tuple[str, str]] = frozenset({
     ("POST", "/api/applications"),
     ("POST", "/api/application-attempts/{attempt_id}/approve"), ("POST", "/api/application-attempts/{attempt_id}/confirm"),
     ("POST", "/api/application-attempts/{attempt_id}/resolve"), ("POST", "/api/application-attempts/{attempt_id}/finalize"),
+    ("POST", "/api/application-attempts/{attempt_id}/purge"),  # deleting documents is yours
     # recorded applications: status, milestones, links, removal (decision D3: not the agent's for now)
     ("PUT", "/api/applications/{application_id}/status"), ("POST", "/api/applications/{application_id}/remove"),
     ("POST", "/api/applications/{application_id}/restore"), ("GET", "/api/applications/{application_id}/resume.pdf"),

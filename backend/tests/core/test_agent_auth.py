@@ -77,8 +77,7 @@ def test_every_route_is_either_allowed_or_documented_as_denied(app):
 
 
 def test_the_lists_name_only_real_routes(app):
-    planned = {("POST", "/api/queue/{item_id}/outcome")}  # added by P4
-    stale = (set(AGENT_ALLOW) | AGENT_DENY_DOCUMENTED) - served_routes(app) - planned
+    stale = (set(AGENT_ALLOW) | AGENT_DENY_DOCUMENTED) - served_routes(app)
     assert not stale, f"no such routes: {sorted(stale)}"
 
 
@@ -213,6 +212,7 @@ def test_review_routes_refuse_the_agent_even_past_the_guard(app):
         lambda: export_router.resolve_application(
             attempt_id, export_router.Resolution(**binding, decision="cancelled"), request),
         lambda: export_router.finalize_application(attempt_id, export_router.EmptyBody(), request),
+        lambda: export_router.purge_application(attempt_id, export_router.EmptyBody(), request),
         lambda: export_router.create_application(export_router.CreateApplicationBody(**JOB), request),
     ]
     for route in calls:

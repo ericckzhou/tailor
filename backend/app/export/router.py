@@ -22,7 +22,7 @@ from app.export.archive import (
     export_document,
     prepare_archive,
 )
-from app.export.attempts import ApplicationAttempts, AttemptConflict, AttemptNotFound, live_attempt
+from app.export.attempts import ApplicationAttempts, AttemptConflict, AttemptNotFound, live_attempt, recorded_application
 from app.export.identity import job_key
 from app.export.events import ApplicationEvents, EventBody, EventNotFound
 from app.export.matching import find_earlier
@@ -172,7 +172,13 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
         live = live_attempt(conn, key, body.queue_id)
         if live is not None:
             raise AttemptConflict(f"an application attempt for this job is open ({live}); confirm or cancel it instead")
+        earlier = recorded_application(conn, key, body.company, body.role, besides=application_id)
+        if earlier is not None:
+            raise AttemptConflict(f"you already recorded this job as {earlier}; open that record, or delete it to record again")
         if body.queue_id is not None:
+            queued = conn.execute("SELECT application_id FROM queue WHERE id = ?", (body.queue_id,)).fetchone()
+            if queued is not None and queued["application_id"] is not None:
+                raise AttemptConflict(f"this queued job is already recorded as {queued['application_id']}")
             link_application(conn, body.queue_id, application_id)  # a job removed meanwhile is simply not marked
 
     def archive(*args, **kwargs) -> ApplicationRecord:
@@ -314,9 +320,15 @@ def _stage(request: Request, body: CreateApplicationBody, attempt_id: str | None
         raise HTTPException(422, str(exc)) from exc
     resume = _profile(request)
     draft = _render(body, resume, _compiler(request))
-    return _attempt_action(service.stage, draft, body.model_dump(mode="json", by_alias=True),
-                           queue_id=body.queue_id, queue_revision=queue_revision, profile_revision=profile_version(resume),
-                           attempt_id=attempt_id, previous_generation=previous_generation)
+    staged = _attempt_action(service.stage, draft, body.model_dump(mode="json", by_alias=True),
+                             queue_id=body.queue_id, queue_revision=queue_revision, profile_revision=profile_version(resume),
+                             attempt_id=attempt_id, previous_generation=previous_generation)
+    # A warning only: an exact job_key match was already refused above. These are looser matches
+    # (the same link, or the same company and a similar role) for the user to look at.
+    earlier = find_earlier(_archive(request).list(), company=body.company, role=body.role, url=body.job_url)
+    return {**staged, "possible_duplicates": [
+        {"id": m.record.id, "company": m.record.company, "role": m.record.role, "date": m.record.date} for m in earlier
+    ]}
 
 
 @router.post("/api/application-attempts", status_code=201)
@@ -364,6 +376,13 @@ def confirm_application(attempt_id: AttemptId, body: Confirmation, request: Requ
 def resolve_application(attempt_id: AttemptId, body: Resolution, request: Request) -> dict:
     _trusted_review(request)
     return _attempt_action(_attempts(request).resolve, attempt_id, body.generation, body.manifest_sha256, body.decision)
+
+
+@router.post("/api/application-attempts/{attempt_id}/purge")
+def purge_application(attempt_id: AttemptId, body: EmptyBody, request: Request) -> dict:
+    """Delete the staged documents of an attempt you cancelled or didn't submit."""
+    _trusted_review(request)
+    return _attempt_action(_attempts(request).purge, attempt_id)
 
 
 @router.post("/api/application-attempts/{attempt_id}/finalize")

@@ -80,21 +80,53 @@ def live_attempt(conn: sqlite3.Connection, key: str | None, queue_id: str | None
     return row["id"] if row else None
 
 
+def _manual_key(company: str | None, role: str | None) -> str | None:
+    try:
+        return job_key(None, company or "", role or "")
+    except ValueError:
+        return None  # names with no letters or digits match nothing
+
+
+def _same_job(row: sqlite3.Row, key: str | None, company: str, role: str) -> bool:
+    """Whether the archive ``row`` is the job ``key`` names: by its link or tracking link, or, when
+    either side has no link, by company and role."""
+    try:
+        keys = {job_key(row["job_url"], row["company"], row["role"])}
+        if row["tracking_url"]:
+            keys.add(job_key(row["tracking_url"], row["company"], row["role"]))
+    except ValueError:
+        keys = set()
+    if key is not None and key in keys:
+        return True
+    if row["job_url"] and key is not None and not key.startswith("manual:"):
+        return False
+    names = _manual_key(company, role)
+    return names is not None and names == _manual_key(row["company"], row["role"])
+
+
 def _historical_conflict(conn: sqlite3.Connection, key: str, company: str, role: str) -> None:
     # Removed legacy records still represent prior applications. No assumed confirmation is created.
     for row in conn.execute(
         "SELECT a.job_url, a.tracking_url, a.company, a.role FROM applications a "
         "WHERE NOT EXISTS (SELECT 1 FROM application_attempts t WHERE t.application_pk = a.pk)"
     ):
-        try:
-            keys = {job_key(row["job_url"], row["company"], row["role"])}
-            if row["tracking_url"]:
-                keys.add(job_key(row["tracking_url"], row["company"], row["role"]))
-        except ValueError:
-            keys = set()
-        if key in keys or ((not row["job_url"] or key.startswith("manual:")) and
-                           job_key(None, company, role) == job_key(None, row["company"] or "-", row["role"] or "-")):
+        if _same_job(row, key, company, role):
             raise AttemptConflict("possible duplicate of a historical application; review existing records")
+
+
+def recorded_application(conn: sqlite3.Connection, key: str | None, company: str, role: str,
+                         *, besides: str | None = None) -> str | None:
+    """The id of a listed (not removed) application for the same job, other than ``besides``; None if none.
+
+    Unlike staging, a removed record doesn't count: deleting a wrong record and recording it
+    again is how it is corrected."""
+    for row in conn.execute(
+        "SELECT id, job_url, tracking_url, company, role FROM applications "
+        "WHERE removed_at IS NULL AND id IS NOT ? ORDER BY pk", (besides,),
+    ):
+        if _same_job(row, key, company, role):
+            return row["id"]
+    return None
 
 
 @dataclass(frozen=True)
@@ -119,6 +151,8 @@ def _generation(conn: sqlite3.Connection, attempt: sqlite3.Row, number: int | No
     if row is None:
         if number != attempt["generation"]:
             raise AttemptNotFound("generation does not exist")
+        if attempt["state"] in {"cancelled", "not_submitted"}:
+            raise AttemptNotFound("this abandoned attempt's documents were purged")
         raise ArtifactConflict("current staged generation is missing")
     try:
         manifest = json.loads(row["manifest"])
@@ -160,6 +194,8 @@ def _summary(conn: sqlite3.Connection, attempt: sqlite3.Row) -> dict:
         "SELECT manifest, manifest_sha256 FROM application_generations WHERE attempt_id = ? AND number = ?",
         (attempt["id"], attempt["generation"]),
     ).fetchone()
+    if manifest is None and attempt["state"] in {"cancelled", "not_submitted"}:
+        return {**result, "purged": True}
     if manifest is None or _sha(manifest["manifest"]) != manifest["manifest_sha256"]:
         return {**result, "artifact_error": "staged manifest missing or corrupt"}
     data = json.loads(manifest["manifest"])
@@ -347,6 +383,18 @@ class ApplicationAttempts:
                 conn.execute("UPDATE application_attempts SET state = ?, resolved_at = ? WHERE id = ?",
                              (action, _now() if action != "submission_unknown" else None, attempt_id))
             return _summary(conn, _attempt(conn, attempt_id))
+
+    def purge(self, attempt_id: str) -> dict:
+        """Delete an abandoned (cancelled or not submitted) attempt's staged documents and their inputs.
+
+        The attempt row stays, so its history still shows; purging again is a no-op. The database
+        trigger refuses the delete for any other state, whatever the caller."""
+        with connect(self.db) as conn, transaction(conn):
+            attempt = _attempt(conn, attempt_id)
+            if attempt["state"] not in {"cancelled", "not_submitted"}:
+                raise AttemptConflict("only a cancelled or not-submitted attempt can be purged")
+            conn.execute("DELETE FROM application_generations WHERE attempt_id = ?", (attempt_id,))
+            return _summary(conn, attempt)
 
     def confirm(self, attempt_id: str, number: int, digest: str, note: str | None) -> dict:
         # This commit is intentionally separate from publication. A disk failure cannot erase testimony.

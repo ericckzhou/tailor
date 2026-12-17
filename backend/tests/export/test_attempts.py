@@ -129,3 +129,138 @@ def test_concurrent_record_and_stage_claim_the_job_once(home, sample_tex):
         applications = conn.execute("SELECT COUNT(*) FROM applications").fetchone()[0]
         live = conn.execute("SELECT COUNT(*) FROM application_attempts WHERE state = 'staged'").fetchone()[0]
     assert applications + live == 1
+
+
+# -- recording the same job twice --------------------------------------------------------------
+
+
+def applications_count(home) -> int:
+    with closing(sqlite3.connect(home / "tailor.db")) as conn:
+        return conn.execute("SELECT COUNT(*) FROM applications").fetchone()[0]
+
+
+@pytest.mark.parametrize("again", [
+    JOB,
+    {**JOB, "job_url": "https://jobs.lever.co/example/abc/apply"},  # the same Lever job, its apply page
+    {**JOB, "company": "EXAMPLE", "role": "analyst", "date": "2026-12-01"},  # same link, other names and day
+])
+def test_recording_the_same_job_twice_is_refused(client, home, again):
+    first = client.post("/api/applications", json=JOB, headers=UI)
+    assert first.status_code == 201, first.text
+    refused = client.post("/api/applications", json=again, headers=UI)
+    assert refused.status_code == 409 and first.json()["id"] in refused.json()["detail"]
+    assert applications_count(home) == 1
+    assert sorted(p.name for p in (home / "applications").iterdir()) == [f"{first.json()['id']}.pdf"]
+
+
+def test_recording_without_a_link_matches_by_company_and_role(client, home):
+    no_link = {**JOB, "job_url": None}
+    assert client.post("/api/applications", json=no_link, headers=UI).status_code == 201
+    assert client.post("/api/applications", json={**no_link, "role": "  analyst "}, headers=UI).status_code == 409
+    assert client.post("/api/applications", json=JOB, headers=UI).status_code == 409  # a link now; the names still match
+    assert client.post("/api/applications", json={**no_link, "role": "Senior Analyst"}, headers=UI).status_code == 201
+    assert applications_count(home) == 2
+
+
+def test_other_jobs_at_the_same_company_can_be_recorded(client, home):
+    assert client.post("/api/applications", json=JOB, headers=UI).status_code == 201
+    other = {**JOB, "job_url": "https://jobs.lever.co/example/def"}  # same names, another posting
+    assert client.post("/api/applications", json=other, headers=UI).status_code == 201
+    assert applications_count(home) == 2
+
+
+def test_a_deleted_record_can_be_recorded_again(client, home):
+    first = client.post("/api/applications", json=JOB, headers=UI).json()
+    assert client.post(f"/api/applications/{first['id']}/remove", json={}, headers=UI).status_code == 200
+    assert client.post("/api/applications", json=JOB, headers=UI).status_code == 201
+
+
+def test_a_job_applied_through_an_attempt_cannot_also_be_recorded(client, home):
+    attempt = client.post(ROOT, json=JOB, headers=UI).json()
+    binding = {"generation": 1, "manifest_sha256": attempt["manifest_sha256"]}
+    assert client.post(f"{ROOT}/{attempt['id']}/approve", json={**binding, "decision": "approve_for_manual_submission"}, headers=UI).status_code == 200
+    assert client.post(f"{ROOT}/{attempt['id']}/confirm", json={**binding, "decision": "submitted"}, headers=UI).status_code == 200
+    assert client.post("/api/applications", json={**JOB, "job_url": None}, headers=UI).status_code == 409
+    assert client.post("/api/applications", json=JOB, headers=UI).status_code == 409
+    assert applications_count(home) == 1
+
+
+def test_a_queued_job_is_recorded_once(client, home):
+    queue_id = queued(client)
+    first = client.post("/api/applications", json={**JOB, "queue_id": queue_id}, headers=UI).json()
+    other = {**JOB, "job_url": "https://jobs.lever.co/example/def", "queue_id": queue_id}
+    refused = client.post("/api/applications", json=other, headers=UI)
+    assert refused.status_code == 409 and first["id"] in refused.json()["detail"]
+    assert client.get(f"/api/queue/{queue_id}", headers=UI).json()["application_id"] == first["id"]
+    assert applications_count(home) == 1
+
+
+def test_concurrent_records_of_one_job_keep_one(home, sample_tex):
+    ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-11-30"))
+    both_compiling = threading.Barrier(2)
+
+    def compiler(tex: str) -> bytes:
+        both_compiling.wait(timeout=10)
+        return b"%PDF-1.5 race"
+
+    client = TestClient(create_app(Settings(home=home, port=8417), compiler=compiler, rewriter=None), base_url=UI["Origin"])
+    with ThreadPoolExecutor(2) as pool:
+        results = [pool.submit(client.post, "/api/applications", json=JOB, headers=UI) for _ in range(2)]
+        statuses = sorted(r.result().status_code for r in results)
+    assert statuses == [201, 409]
+    assert applications_count(home) == 1
+    assert len(list((home / "applications").iterdir())) == 1
+
+
+# -- possible duplicates at staging ------------------------------------------------------------
+
+
+def test_staging_warns_of_similar_earlier_applications(client):
+    earlier = client.post("/api/applications", json={**JOB, "job_url": "https://jobs.lever.co/example/old"}, headers=UI).json()
+    staged = client.post(ROOT, json={**JOB, "role": "Senior Analyst"}, headers=UI)
+    assert staged.status_code == 201, staged.text
+    assert staged.json()["possible_duplicates"] == [
+        {"id": earlier["id"], "company": "Example", "role": "Analyst", "date": earlier["date"]}
+    ]
+    other = client.post(ROOT, json={**JOB, "company": "Initech", "job_url": "https://jobs.lever.co/initech/x"}, headers=UI)
+    assert other.json()["possible_duplicates"] == []
+
+
+# -- purging abandoned attempts ----------------------------------------------------------------
+
+
+def generations(home, attempt_id: str) -> int:
+    with closing(sqlite3.connect(home / "tailor.db")) as conn:
+        return conn.execute("SELECT COUNT(*) FROM application_generations WHERE attempt_id = ?", (attempt_id,)).fetchone()[0]
+
+
+def test_purging_a_cancelled_attempt_deletes_its_documents_and_keeps_the_row(client, home):
+    attempt = client.post(ROOT, json=JOB, headers=UI).json()
+    cancel = {"decision": "cancelled", "generation": 1, "manifest_sha256": attempt["manifest_sha256"]}
+    assert client.post(f"{ROOT}/{attempt['id']}/resolve", json=cancel, headers=UI).status_code == 200
+    purged = client.post(f"{ROOT}/{attempt['id']}/purge", json={}, headers=UI)
+    assert purged.status_code == 200, purged.text
+    assert purged.json()["state"] == "cancelled" and purged.json()["purged"] is True
+    assert generations(home, attempt["id"]) == 0
+    assert client.get(f"{ROOT}/{attempt['id']}/generations/1/resume.pdf", headers=UI).status_code == 404
+    assert client.post(f"{ROOT}/{attempt['id']}/purge", json={}, headers=UI).status_code == 200  # again: nothing to do
+    assert client.get(f"{ROOT}/{attempt['id']}", headers=UI).json()["state"] == "cancelled"
+
+
+def test_purging_a_live_or_applied_attempt_is_refused(client, home):
+    attempt = client.post(ROOT, json=JOB, headers=UI).json()
+    assert client.post(f"{ROOT}/{attempt['id']}/purge", json={}, headers=UI).status_code == 409
+    binding = {"generation": 1, "manifest_sha256": attempt["manifest_sha256"]}
+    client.post(f"{ROOT}/{attempt['id']}/approve", json={**binding, "decision": "approve_for_manual_submission"}, headers=UI)
+    assert client.post(f"{ROOT}/{attempt['id']}/purge", json={}, headers=UI).status_code == 409
+    assert client.post(f"{ROOT}/{attempt['id']}/confirm", json={**binding, "decision": "submitted"}, headers=UI).status_code == 200
+    assert client.post(f"{ROOT}/{attempt['id']}/purge", json={}, headers=UI).status_code == 409
+    assert generations(home, attempt["id"]) == 1
+
+
+def test_purging_needs_the_ui_origin(client, home):
+    attempt = client.post(ROOT, json=JOB, headers=UI).json()
+    cancel = {"decision": "cancelled", "generation": 1, "manifest_sha256": attempt["manifest_sha256"]}
+    client.post(f"{ROOT}/{attempt['id']}/resolve", json=cancel, headers=UI)
+    assert client.post(f"{ROOT}/{attempt['id']}/purge", json={}, headers={"X-Tailor-Client": "ui"}).status_code == 403
+    assert generations(home, attempt["id"]) == 1

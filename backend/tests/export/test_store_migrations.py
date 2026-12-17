@@ -135,9 +135,74 @@ def test_v8_database_keeps_every_application_and_queue_row(home: Path) -> None:
         conn.execute("PRAGMA user_version = 8")
 
     with connect(path) as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 11
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 12
         assert [tuple(row) for row in conn.execute("SELECT * FROM applications ORDER BY pk")] == applications
         upgraded = conn.execute("SELECT * FROM queue ORDER BY pk").fetchall()
         assert [tuple(row)[: len(queue[0])] for row in upgraded] == queue
         assert [(row["id"], row["apply_status"]) for row in upgraded] == [("q_applied00", "applied"), ("q_waiting00", None)]
         assert conn.execute("SELECT COUNT(*) FROM application_attempts").fetchone()[0] == 0
+
+
+_V11_TRIGGER = """CREATE TRIGGER application_generation_no_delete BEFORE DELETE ON application_generations
+    BEGIN SELECT RAISE(ABORT, 'staged generation is immutable'); END"""
+
+
+def _v11_with_attempts(path: Path) -> None:
+    """A V11 database holding one attempt in each end state, each with one generation."""
+    with connect(path) as conn:  # the current schema, then put the V11 trigger back
+        conn.execute("DROP TRIGGER application_generation_no_delete")
+        conn.execute(_V11_TRIGGER)
+        conn.execute(
+            "INSERT INTO applications (pk, id, date, company, role, created_at, profile_version, pdf_filename, "
+            "pdf_title, pdf_sha256) VALUES (1, 'app-1', '2026-11-01', 'Acme', 'Analyst', '2026-11-01', 'p', "
+            "'r.pdf', 'R', ?)", ("0" * 64,),
+        )
+        approved = "'2026-11-01', 'd', 1"
+        for attempt_id, state, extra in (
+            ("a_cancelled", "cancelled", "NULL, NULL, NULL, NULL, NULL, NULL"),
+            ("a_notsent", "not_submitted", f"{approved}, NULL, NULL, NULL"),
+            ("a_staged", "staged", "NULL, NULL, NULL, NULL, NULL, NULL"),
+            ("a_applied", "applied", f"{approved}, '2026-11-02', 'app-1', 1"),
+        ):
+            conn.execute(
+                "INSERT INTO application_attempts (id, job_key, queue_id, state, generation, created_at, approved_at, "
+                f"review_digest, approved_generation, confirmed_at, archive_id, application_pk) VALUES "
+                f"(?, ?, NULL, ?, 1, '2026-11-01', {extra})", (attempt_id, f"manual:{attempt_id}:x", state),
+            )
+            conn.execute("INSERT INTO application_generations VALUES (?, 1, '{}', 'm', '{}', X'25504446', NULL)", (attempt_id,))
+        conn.execute("PRAGMA user_version = 11")
+
+
+def test_v11_database_upgrades_with_every_generation_kept(home: Path) -> None:
+    path = home / DB_FILE
+    _v11_with_attempts(path)
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 11
+        before = conn.execute("SELECT * FROM application_generations ORDER BY attempt_id").fetchall()
+        with pytest.raises(sqlite3.IntegrityError, match="immutable"), conn:
+            conn.execute("DELETE FROM application_generations WHERE attempt_id = 'a_cancelled'")  # V11 refuses all
+
+    with connect(path) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 12
+        assert [tuple(r) for r in conn.execute("SELECT * FROM application_generations ORDER BY attempt_id")] == before
+
+
+@pytest.mark.parametrize(("attempt_id", "deletable"), [
+    ("a_cancelled", True), ("a_notsent", True), ("a_staged", False), ("a_applied", False),
+])
+def test_v12_trigger_allows_deleting_only_abandoned_generations_even_in_raw_sql(home: Path, attempt_id, deletable) -> None:
+    path = home / DB_FILE
+    _v11_with_attempts(path)
+    with connect(path):
+        pass  # migrate to V12
+    with closing(sqlite3.connect(path)) as conn:
+        if deletable:
+            with conn:
+                conn.execute("DELETE FROM application_generations WHERE attempt_id = ?", (attempt_id,))
+        else:
+            with pytest.raises(sqlite3.IntegrityError, match="immutable"), conn:
+                conn.execute("DELETE FROM application_generations WHERE attempt_id = ?", (attempt_id,))
+        left = conn.execute("SELECT COUNT(*) FROM application_generations WHERE attempt_id = ?", (attempt_id,)).fetchone()[0]
+        assert left == (0 if deletable else 1)
+        with pytest.raises(sqlite3.IntegrityError, match="immutable"), conn:
+            conn.execute("UPDATE application_generations SET manifest = 'x'")  # updates stay refused for every state
