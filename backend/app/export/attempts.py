@@ -21,6 +21,8 @@ from app.export.store import connect, transaction
 
 log = logging.getLogger(__name__)
 MAX_PDF_SIZE = 20 * 1024 * 1024
+# States whose staged documents the extension may attach to an application form.
+ATTACHABLE = ("staged", "awaiting_confirmation")
 
 
 class AttemptNotFound(LookupError):
@@ -273,6 +275,27 @@ class ApplicationAttempts:
                 "AND state NOT IN ('cancelled', 'not_submitted')", (key, queue_id),
             ).fetchone()
             return row["id"] if row else None
+
+    def attachable(self, key: str | None = None) -> list[dict]:
+        """Attempts whose documents may still go onto a form, newest first; with ``key``, only that job's."""
+        if not self.db.exists():
+            return []
+        with connect(self.db) as conn, conn_snapshot(conn):
+            rows = conn.execute(
+                f"SELECT * FROM application_attempts WHERE state IN ({', '.join('?' for _ in ATTACHABLE)}) "
+                "AND (? IS NULL OR job_key = ?) ORDER BY rowid DESC", (*ATTACHABLE, key, key),
+            ).fetchall()
+            return [_summary(conn, row) for row in rows]
+
+    def match(self, key: str) -> dict | None:
+        """The one attachable attempt for exactly this job key; None when there are none or several."""
+        found = self.attachable(key)
+        if len(found) != 1 or "manifest" not in found[0]:
+            return None
+        attempt = found[0]
+        manifest = attempt["manifest"]
+        return {"id": attempt["id"], "generation": attempt["generation"], "manifest_sha256": attempt["manifest_sha256"],
+                "company": manifest["company"], "role": manifest["role"], "has_letter": manifest["letter"] is not None}
 
     def artifact(self, attempt_id: str, number: int, kind: Literal["resume", "letter"]) -> tuple[bytes, str]:
         with connect(self.db) as conn, conn_snapshot(conn):
