@@ -24,7 +24,12 @@ const ATTEMPT = {
   manifest_sha256: "1".repeat(64),
 } as ApplicationAttempt;
 
-function form(jobUrl: string, queueId: string | null = null, onCreated?: (record: ApplicationRecord) => void) {
+function form(
+  jobUrl: string,
+  queueId: string | null = null,
+  onCreated?: (record: ApplicationRecord) => void,
+  onStaged?: (attempt: ApplicationAttempt, opened: boolean) => void,
+) {
   const noop = () => {};
   return (
     <ExportForm
@@ -41,6 +46,7 @@ function form(jobUrl: string, queueId: string | null = null, onCreated?: (record
       onJobUrlChange={noop}
       queueId={queueId}
       onCreated={onCreated}
+      onStaged={onStaged}
     />
   );
 }
@@ -61,26 +67,31 @@ describe("ExportForm Save and apply", () => {
     const tab = fakeTab();
     const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     const onCreated = vi.fn();
-    render(form(LINK, "q_abcdefgh12", onCreated));
+    const onStaged = vi.fn();
+    render(form(LINK, "q_abcdefgh12", onCreated, onStaged));
 
     await userEvent.click(screen.getByRole("button", { name: "Save and apply" }));
     expect(open).toHaveBeenCalledWith("", "_blank");
-    expect(await screen.findByText("Not recorded as applied yet. Attach these PDFs on the job's application form.")).toBeInTheDocument();
+    expect(await screen.findByText("Initech · Dev. Not recorded as applied yet.")).toBeInTheDocument();
+    expect(screen.getByText(/The Tailor extension attaches these PDFs there and fills the empty fields/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /A-Resume.pdf/ })).toBeInTheDocument();
     expect(tab.location.href).toBe(LINK);
     expect(tab.opener).toBeNull();
     expect(calls.map((call) => call.path)).toEqual(["/api/application-attempts"]);
     expect((calls[0]?.body as { queue_id?: string }).queue_id).toBe("q_abcdefgh12");
     expect(onCreated).not.toHaveBeenCalled();
+    expect(onStaged).toHaveBeenCalledWith(ATTEMPT, true);
   });
 
   it("stages even when the browser blocks the new tab", async () => {
     const calls = mockApi({ "POST /api/application-attempts": { status: 201, body: ATTEMPT } });
     vi.spyOn(window, "open").mockReturnValue(null);
-    render(form(LINK));
+    const onStaged = vi.fn();
+    render(form(LINK, null, undefined, onStaged));
 
     await userEvent.click(screen.getByRole("button", { name: "Save and apply" }));
     expect(await screen.findByRole("heading", { name: "Application staged" })).toBeInTheDocument();
+    expect(onStaged).toHaveBeenCalledWith(ATTEMPT, false);
     expect(calls.map((call) => call.path)).toEqual(["/api/application-attempts"]);
   });
 

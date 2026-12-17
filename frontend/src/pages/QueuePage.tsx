@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
-import type { PrepSummary, QueueSummary } from "../api/types";
+import type { ApplicationAttempt, PrepSummary, QueueSummary } from "../api/types";
 import { DeleteIcon } from "../components/DeleteIcon";
 import { ErrorNotice, InfoNotice } from "../components/Notice";
 import { PageHeader, plural, Stats } from "../components/PageHeader";
@@ -189,6 +189,138 @@ function PrepLetters() {
   );
 }
 
+// Staged applications still open: not yet recorded as sent, cancelled or marked not sent.
+const OPEN: ApplicationAttempt["state"][] = ["staged", "awaiting_confirmation", "submission_unknown", "confirmed_pending_archive"];
+
+const STATE_TEXT: Partial<Record<ApplicationAttempt["state"], string>> = {
+  staged: "Not sent yet",
+  awaiting_confirmation: "Approved for sending, not confirmed yet",
+  submission_unknown: "Not sure it was sent",
+  confirmed_pending_archive: "Confirmed sent; its files still need saving",
+};
+
+/**
+ * Applications staged by "Save and apply" and not yet settled. The extension confirms them from the job's
+ * tab; this is the way when that tab is gone: confirm it was sent, say it wasn't, or cancel it.
+ */
+function OpenApplications({ onChange }: { onChange: () => void }) {
+  const list = useLoad(() => api.attempts());
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const open = (list.data?.attempts ?? []).filter((a) => OPEN.includes(a.state));
+
+  const act = async (attempt: ApplicationAttempt, work: () => Promise<unknown>) => {
+    setBusy(attempt.id);
+    setError(null);
+    try {
+      await work();
+      onChange();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+      void list.reload();
+    }
+  };
+
+  const bound = (attempt: ApplicationAttempt) => ({
+    id: attempt.id,
+    generation: attempt.generation,
+    manifest_sha256: attempt.manifest_sha256 ?? "",
+  });
+  // A staged one is approved first: you are saying these exact documents went out.
+  const confirmSent = (attempt: ApplicationAttempt) =>
+    act(attempt, async () => {
+      if (attempt.state === "staged") await api.approveAttempt(bound(attempt));
+      await api.confirmAttempt(bound(attempt));
+    });
+
+  if (!open.length && !list.error) return null;
+  return (
+    <>
+      <ErrorNotice error={list.error} />
+      <ErrorNotice error={error} />
+      {open.length > 0 && (
+        <>
+          <h3 className="queue-heading">Staged, not recorded yet</h3>
+          <ul className="card table-card queue-list" aria-label="Staged applications">
+            {open.map((attempt) => {
+              const manifest = attempt.manifest;
+              const role = manifest?.role ?? "Untitled role";
+              const name = `${role} at ${manifest?.company ?? "this company"}`;
+              const disabled = busy === attempt.id;
+              const intact = !!manifest && !!attempt.manifest_sha256;
+              return (
+                <li key={attempt.id} className="queue-item">
+                  <span className="queue-name">
+                    <span className="company">{manifest?.company ?? <span className="muted">Unknown company</span>}</span>
+                    {" · "}
+                    {manifest?.job_url ? (
+                      <a href={manifest.job_url} target="_blank" rel="noopener noreferrer">
+                        {role}
+                      </a>
+                    ) : (
+                      role
+                    )}
+                    <span className="queue-prep muted">{attempt.artifact_error ?? STATE_TEXT[attempt.state]}</span>
+                  </span>
+                  <span className="muted queue-when">Staged {localDay(attempt.created_at)}</span>
+                  <span className="row row-actions">
+                    {attempt.state === "confirmed_pending_archive" ? (
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={disabled}
+                        aria-label={`Finish saving ${name}`}
+                        onClick={() => void act(attempt, () => api.finalizeAttempt(attempt.id))}
+                      >
+                        Finish saving
+                      </button>
+                    ) : (
+                      <>
+                        {intact && (
+                          <button
+                            type="button"
+                            className="primary"
+                            disabled={disabled}
+                            aria-label={`Confirm submitted: ${name}`}
+                            onClick={() => void confirmSent(attempt)}
+                          >
+                            Confirm submitted
+                          </button>
+                        )}
+                        {attempt.state === "staged" ? (
+                          <button
+                            type="button"
+                            disabled={disabled || !attempt.manifest_sha256}
+                            aria-label={`Cancel ${name}`}
+                            onClick={() => void act(attempt, () => api.resolveAttempt(bound(attempt), "cancelled"))}
+                          >
+                            Cancel
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={disabled || !intact}
+                            aria-label={`Not submitted: ${name}`}
+                            onClick={() => void act(attempt, () => api.resolveAttempt(bound(attempt), "not_submitted"))}
+                          >
+                            Not submitted
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}
+
 /** Jobs to apply to: add them as you find them, then tailor each in turn. */
 export function QueuePage() {
   const list = useLoad(() => api.queue());
@@ -261,6 +393,7 @@ export function QueuePage() {
       <PrepLetters />
       <ErrorNotice error={list.error} />
       <ErrorNotice error={error} />
+      <OpenApplications onChange={() => void list.reload()} />
       {list.data && waiting.length === 0 && (
         <div className="empty">
           <InfoNotice>Nothing waiting. Add jobs as you find them, then tailor each one when you're ready to apply.</InfoNotice>

@@ -30,6 +30,53 @@ async function fetchPosting(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("TailorPage posting link", () => {
+  it("clears for the next job after Save and apply, and says the job page opened", async () => {
+    const attempt = {
+      id: "a_0123456789abcdef0123456789abcdef",
+      state: "staged",
+      queue_id: null,
+      generation: 1,
+      created_at: "2026-12-17T10:00:00",
+      manifest: {
+        company: "Initech",
+        role: "Backend Developer",
+        job_url: FETCHED.url,
+        date: "2026-12-17",
+        resume: { filename: "Jane-Doe-Resume-Initech.pdf", bytes: 10, pages: 1, sha256: "0".repeat(64) },
+        letter: null,
+      },
+      manifest_sha256: "1".repeat(64),
+    };
+    const calls = mockApi({
+      "POST /api/tailor/fetch-posting": { body: FETCHED },
+      "POST /api/tailor/preview": { body: tailored },
+      "POST /api/tailor/pdf": fittedPdf,
+      "POST /api/application-attempts": { status: 201, body: attempt },
+    });
+    const tab = { opener: {} as unknown, location: { href: "" }, close: vi.fn() };
+    vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    const user = userEvent.setup();
+    render(<TailorPage aiAvailable={false} />);
+    await fetchPosting(user);
+    await user.click(screen.getByRole("button", { name: "Tailor" }));
+    await screen.findByText("Fits on one page");
+
+    await user.click(screen.getByRole("button", { name: "Save and apply" }));
+    expect(await screen.findByRole("heading", { name: "Application staged" })).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { name: "Application staged" })).toHaveLength(1);
+    expect(screen.getByText(/Opened the job page in a new tab/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download Jane-Doe-Resume-Initech.pdf" })).toBeInTheDocument();
+    expect(tab.location.href).toBe(FETCHED.url);
+    // Ready for the next job: the posting, company, role and link are gone, and nothing was recorded as sent.
+    expect(screen.getByLabelText("Job posting")).toHaveValue("");
+    expect(screen.getByLabelText(/Posting link/)).toHaveValue("");
+    expect(screen.queryByLabelText("Company")).not.toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/api/applications")).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("heading", { name: "Application staged" })).not.toBeInTheDocument();
+  });
+
   it("fills in the posting, company and role from the link, and keeps the link with the application", async () => {
     const calls = mockApi({
       "POST /api/tailor/fetch-posting": { body: FETCHED },

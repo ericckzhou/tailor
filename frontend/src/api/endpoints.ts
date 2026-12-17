@@ -227,6 +227,27 @@ export const api = {
   /** Stage the documents for the extension to put on the job's form; nothing counts as applied yet. */
   stageApplication: ({ rewordings, skills, wordings, terms, arrangement, ...application }: NewApplication) =>
     postJson<ApplicationAttempt>("/api/application-attempts", withEdits(application, { rewordings, skills, wordings, terms, arrangement })),
+  /** Every staged application, newest first, whatever became of it. */
+  attempts: () => getJson<{ attempts: ApplicationAttempt[] }>("/api/application-attempts"),
+  /** Approve the staged documents for sending by hand; bound to the generation reviewed. */
+  approveAttempt: ({ id, generation, manifest_sha256 }: AttemptBinding) =>
+    postJson<ApplicationAttempt>(`/api/application-attempts/${encodeURIComponent(id)}/approve`, {
+      generation,
+      manifest_sha256,
+      decision: "approve_for_manual_submission",
+    }),
+  /** The user sent the approved documents: archive them as an application. */
+  confirmAttempt: ({ id, generation, manifest_sha256 }: AttemptBinding) =>
+    postJson<{ attempt: ApplicationAttempt; record: ApplicationRecord }>(
+      `/api/application-attempts/${encodeURIComponent(id)}/confirm`,
+      { generation, manifest_sha256, decision: "submitted" },
+    ),
+  /** Cancel a staged application, or say an approved one was not sent. */
+  resolveAttempt: ({ id, generation, manifest_sha256 }: AttemptBinding, decision: "cancelled" | "not_submitted") =>
+    postJson<ApplicationAttempt>(`/api/application-attempts/${encodeURIComponent(id)}/resolve`, { generation, manifest_sha256, decision }),
+  /** Finish archiving a confirmed application whose files couldn't be saved the first time. */
+  finalizeAttempt: (id: string) =>
+    postJson<{ attempt: ApplicationAttempt; record: ApplicationRecord }>(`/api/application-attempts/${encodeURIComponent(id)}/finalize`, {}),
 
   /** A cover letter for the page tailored with ``edits``; the AI reads the posting, so only call this once the user agreed. */
   draftLetter: (
@@ -270,6 +291,13 @@ export const api = {
   /** Line the job up for the prep agent again. */
   prepareQueued: (id: string) => postJson<QueueSummary>(`/api/queue/${encodeURIComponent(id)}/prepare`, {}),
 };
+
+/** Which staged documents an action is about: the attempt and the exact generation reviewed. */
+export interface AttemptBinding {
+  id: string;
+  generation: number;
+  manifest_sha256: string;
+}
 
 export const links = {
   profilePdf: "/api/profile/resume.pdf",

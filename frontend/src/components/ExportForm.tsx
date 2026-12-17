@@ -34,8 +34,10 @@ interface Props {
   coverLetter?: CoverLetter | null;
   /** Why the cover letter can't be saved yet; saving waits until it's fixed or left out. */
   letterProblem?: string | null;
-  /** Called once recorded as sent ("Save application"); staging for "Save and apply" records nothing yet. */
+  /** Called once recorded as sent ("Save application"). */
   onCreated?: (record: ApplicationRecord, opened: boolean) => void;
+  /** Called once staged by "Save and apply" (nothing is recorded as sent yet); ``opened`` when the job link opened in a new tab. */
+  onStaged?: (attempt: ApplicationAttempt, opened: boolean) => void;
   /** The "To apply" queue job this is for; recording marks it applied, staging only reserves it. */
   queueId?: string | null;
 }
@@ -63,7 +65,7 @@ function Field({ label, area, value, onChange, optional, ...input }: FieldProps)
 /** Record this tailored resume as a sent application, or stage it for the extension to put on the job's form. */
 export function ExportForm(props: Props) {
   const { posting, options, fitOnePage, edits, company, role, onCompanyChange, onRoleChange, pay, onPayChange, jobUrl, onJobUrlChange } = props;
-  const { guessed, coverLetter, letterProblem, onCreated, queueId } = props;
+  const { guessed, coverLetter, letterProblem, onCreated, onStaged, queueId } = props;
   const [date, setDate] = useState(today());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,6 +102,7 @@ export function ExportForm(props: Props) {
         }
         setRecord(null);
         setStaged(attempt);
+        onStaged?.(attempt, tab !== null);
       } else {
         const created = await api.createApplication(application);
         setStaged(null);
@@ -167,16 +170,41 @@ const CHECK_MARK = (
   </span>
 );
 
-/** Documents staged for the job's form, with the PDFs to download; nothing is recorded as sent yet. */
-function StagedApplication({ attempt }: { attempt: ApplicationAttempt }) {
+/**
+ * Documents staged for the job's form, with the PDFs to download; nothing is recorded as sent yet.
+ * ``opened`` when the job link opened in a new tab; ``onDismiss`` adds a close button.
+ */
+export function StagedApplication({
+  attempt,
+  opened = false,
+  onDismiss,
+}: {
+  attempt: ApplicationAttempt;
+  opened?: boolean;
+  onDismiss?: () => void;
+}) {
   const { id, generation, manifest } = attempt;
   return (
     <section className="card saved-card" role="status" aria-labelledby={`staged-${id}`}>
       <div className="saved-card-head">
         {CHECK_MARK}
         <h3 id={`staged-${id}`}>Application staged</h3>
+        {onDismiss && (
+          <button type="button" className="icon-delete" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}>
+            <DeleteIcon />
+          </button>
+        )}
       </div>
-      <p>Not recorded as applied yet. Attach these PDFs on the job's application form.</p>
+      {manifest && (
+        <p>
+          {manifest.company} · {manifest.role}. Not recorded as applied yet.
+        </p>
+      )}
+      <p className="hint">
+        {opened ? "Opened the job page in a new tab. " : "Open the job's application form. "}
+        The Tailor extension attaches these PDFs there and fills the empty fields. Check the form and submit it yourself,
+        then click <strong>I submitted this</strong> in the extension, or Confirm submitted on the To apply page.
+      </p>
       {manifest && (
         <p className="saved-card-files">
           <DownloadButton className="link" path={links.stagedPdf(id, generation, "resume")} filename={manifest.resume.filename}>

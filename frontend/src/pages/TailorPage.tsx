@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
 import type {
+  ApplicationAttempt,
   ApplicationRecord,
   Arrangement,
   FetchedPosting,
@@ -20,7 +21,7 @@ import { useAiName } from "../components/aiContext";
 import { AlreadyApplied } from "../components/AlreadyApplied";
 import { CoverLetterCard, letterProblem, type LetterState } from "../components/CoverLetterCard";
 import { NO_ARRANGEMENT } from "../components/arrange";
-import { ExportForm, SavedApplication } from "../components/ExportForm";
+import { ExportForm, SavedApplication, StagedApplication } from "../components/ExportForm";
 import { MissingTerms } from "../components/MissingTerms";
 import { ErrorNotice, InfoNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
@@ -161,8 +162,10 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   const [preparedNote, setPreparedNote] = useState<string | null>(null);
   // Set when a prepared job was opened: tailor it once its posting is in place.
   const [tailorPrepared, setTailorPrepared] = useState(false);
-  // The application just saved, shown with its downloads after the page clears for the next job.
-  const [saved, setSaved] = useState<{ record: ApplicationRecord; opened: boolean } | null>(null);
+  // The application just saved or staged, shown with its downloads after the page clears for the next job.
+  const [saved, setSaved] = useState<
+    { record: ApplicationRecord; opened: boolean } | { attempt: ApplicationAttempt; opened: boolean } | null
+  >(null);
 
   useEffect(() => {
     const saved: TailorDraft = {
@@ -419,8 +422,8 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
   }, [tailorPrepared]);
   useCapturedPosting(takeFetched, setError);
 
-  /** Saved: clear this job away for the next one; the limits and one-page choice stay. */
-  const startNext = (record: ApplicationRecord, opened: boolean) => {
+  /** Saved or staged: clear this job away for the next one; the limits and one-page choice stay. */
+  const startNext = (done: { record: ApplicationRecord } | { attempt: ApplicationAttempt }, opened: boolean) => {
     fetched.current = null;
     onPostingChange("");
     setCompany(EMPTY);
@@ -430,7 +433,7 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
     setQueueId(null);
     setError(null);
     setPostingOpen(true);
-    setSaved({ record, opened });
+    setSaved({ ...done, opened });
   };
 
   const stale = built !== null && (built.fitOnePage !== fitOnePage || !sameLimits(built.options, options));
@@ -447,7 +450,12 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
       <PageHeader step="Step 3 · Tailor" title="Tailor to a job" />
       <div className="tailor-layout">
         <div className="tailor-main">
-          {saved && <SavedApplication record={saved.record} opened={saved.opened} onDismiss={() => setSaved(null)} />}
+          {saved && "record" in saved && (
+            <SavedApplication record={saved.record} opened={saved.opened} onDismiss={() => setSaved(null)} />
+          )}
+          {saved && "attempt" in saved && (
+            <StagedApplication attempt={saved.attempt} opened={saved.opened} onDismiss={() => setSaved(null)} />
+          )}
           <div className="card">
             {(postingOpen || !posting.trim()) && (
               <PostingLink url={jobUrl} onUrlChange={setJobUrl} onFetched={(found) => takeFetched(found)} disabled={busy !== null} />
@@ -513,7 +521,8 @@ export function TailorPage({ aiAvailable }: { aiAvailable: boolean }) {
                 coverLetter={letter?.include ? letter.letter : null}
                 letterProblem={letterProblem(letter)}
                 queueId={queueId}
-                onCreated={startNext}
+                onCreated={(record, opened) => startNext({ record }, opened)}
+                onStaged={(attempt, opened) => startNext({ attempt }, opened)}
               />
               <CoverLetterCard
                 posting={posting}

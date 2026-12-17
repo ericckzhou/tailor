@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { PrepStatus, QueueSummary } from "../api/types";
+import type { ApplicationAttempt, PrepStatus, QueueSummary } from "../api/types";
 import { mockApi } from "../test/mockApi";
 import { localDay, QueuePage } from "./QueuePage";
 
@@ -198,5 +198,125 @@ describe("QueuePage", () => {
     expect(localDay(null)).toBe("");
     expect(localDay("nonsense")).toBe("");
     expect(localDay("2026-12-02T12:00:00")).toBe("2026-12-02");
+  });
+});
+
+describe("QueuePage staged applications", () => {
+  const ROOT = "/api/application-attempts";
+  function attempt(overrides: Partial<ApplicationAttempt> = {}): ApplicationAttempt {
+    return {
+      id: "a_" + "1".repeat(32),
+      state: "staged",
+      queue_id: "q_waiting0001",
+      generation: 2,
+      created_at: "2026-12-17T10:00:00",
+      manifest: {
+        company: "Initech",
+        role: "Backend Developer",
+        job_url: LINK,
+        date: "2026-12-17",
+        resume: { filename: "R.pdf", bytes: 10, pages: 1, sha256: "0".repeat(64) },
+        letter: null,
+      },
+      manifest_sha256: "f".repeat(64),
+      ...overrides,
+    };
+  }
+  const BINDING = { generation: 2, manifest_sha256: "f".repeat(64) };
+  const A = attempt().id;
+
+  it("lists only the open ones", async () => {
+    mockApi({
+      "GET /api/queue": { body: { items: [job()] } },
+      [`GET ${ROOT}`]: {
+        body: {
+          attempts: [
+            attempt(),
+            attempt({ id: "a_" + "2".repeat(32), state: "applied" }),
+            attempt({ id: "a_" + "3".repeat(32), state: "cancelled" }),
+          ],
+        },
+      },
+    });
+    render(<QueuePage />);
+    const staged = await screen.findByRole("list", { name: "Staged applications" });
+    expect(within(staged).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(staged).getByText("Not sent yet")).toBeInTheDocument();
+  });
+
+  it("confirms a staged one as sent: approves exactly that generation, then confirms it", async () => {
+    let attempts = [attempt()];
+    const calls = mockApi({
+      "GET /api/queue": { body: { items: [job()] } },
+      [`GET ${ROOT}`]: () => ({ body: { attempts } }),
+      [`POST ${ROOT}/${A}/approve`]: { body: attempt({ state: "awaiting_confirmation" }) },
+      [`POST ${ROOT}/${A}/confirm`]: () => {
+        attempts = [attempt({ state: "applied" })];
+        return { body: { attempt: attempts[0], record: { id: "2026-12-17_initech_dev" } } };
+      },
+    });
+    render(<QueuePage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Confirm submitted: Backend Developer at Initech" }));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Staged applications" })).not.toBeInTheDocument());
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts.map((c) => c.path)).toEqual([`${ROOT}/${A}/approve`, `${ROOT}/${A}/confirm`]);
+    expect(posts[0]!.body).toEqual({ ...BINDING, decision: "approve_for_manual_submission" });
+    expect(posts[1]!.body).toEqual({ ...BINDING, decision: "submitted" });
+    expect(calls.filter((c) => c.path === "/api/queue")).toHaveLength(2); // the job moves to Applied
+  });
+
+  it("shows why it couldn't confirm and keeps the item", async () => {
+    mockApi({
+      "GET /api/queue": { body: { items: [] } },
+      [`GET ${ROOT}`]: { body: { attempts: [attempt()] } },
+      [`POST ${ROOT}/${A}/approve`]: { status: 409, body: { detail: "profile changed since staging; restage before approval" } },
+    });
+    render(<QueuePage />);
+    await userEvent.click(await screen.findByRole("button", { name: /Confirm submitted/ }));
+    expect(await screen.findByText("profile changed since staging; restage before approval")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Staged applications" })).toBeInTheDocument();
+  });
+
+  it("cancels a staged one", async () => {
+    const calls = mockApi({
+      "GET /api/queue": { body: { items: [] } },
+      [`GET ${ROOT}`]: { body: { attempts: [attempt()] } },
+      [`POST ${ROOT}/${A}/resolve`]: { body: attempt({ state: "cancelled" }) },
+    });
+    render(<QueuePage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel Backend Developer at Initech" }));
+    await waitFor(() => expect(calls.some((c) => c.path === `${ROOT}/${A}/resolve`)).toBe(true));
+    expect(calls.find((c) => c.path === `${ROOT}/${A}/resolve`)!.body).toEqual({ ...BINDING, decision: "cancelled" });
+    expect(screen.queryByRole("button", { name: /Not submitted/ })).not.toBeInTheDocument();
+  });
+
+  it("says an approved one wasn't sent, and confirms it without approving again", async () => {
+    const awaiting = attempt({ state: "awaiting_confirmation" });
+    const calls = mockApi({
+      "GET /api/queue": { body: { items: [] } },
+      [`GET ${ROOT}`]: { body: { attempts: [awaiting] } },
+      [`POST ${ROOT}/${A}/resolve`]: { body: attempt({ state: "not_submitted" }) },
+      [`POST ${ROOT}/${A}/confirm`]: { body: { attempt: attempt({ state: "applied" }), record: {} } },
+    });
+    render(<QueuePage />);
+    expect(await screen.findByText("Approved for sending, not confirmed yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Cancel/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Not submitted: Backend Developer at Initech" }));
+    await waitFor(() => expect(calls.some((c) => c.path === `${ROOT}/${A}/resolve`)).toBe(true));
+    expect(calls.find((c) => c.path === `${ROOT}/${A}/resolve`)!.body).toEqual({ ...BINDING, decision: "not_submitted" });
+    await userEvent.click(screen.getByRole("button", { name: /Confirm submitted/ }));
+    await waitFor(() => expect(calls.some((c) => c.path === `${ROOT}/${A}/confirm`)).toBe(true));
+    expect(calls.some((c) => c.path.endsWith("/approve"))).toBe(false);
+  });
+
+  it("finishes saving one confirmed but not yet archived", async () => {
+    const calls = mockApi({
+      "GET /api/queue": { body: { items: [] } },
+      [`GET ${ROOT}`]: { body: { attempts: [attempt({ state: "confirmed_pending_archive" })] } },
+      [`POST ${ROOT}/${A}/finalize`]: { body: { attempt: attempt({ state: "applied" }), record: {} } },
+    });
+    render(<QueuePage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Finish saving Backend Developer at Initech" }));
+    await waitFor(() => expect(calls.find((c) => c.path === `${ROOT}/${A}/finalize`)?.body).toEqual({}));
   });
 });
