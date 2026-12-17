@@ -226,6 +226,8 @@ def test_old_database_is_upgraded(home: Path, archive, suggestions, resume) -> N
         conn.execute("DROP TABLE status_suggestions")
         conn.execute("ALTER TABLE queue DROP COLUMN apply_status")
         conn.execute("ALTER TABLE queue DROP COLUMN apply_note")
+        conn.execute("DROP TABLE application_generations")  # V11 tables, and their indexes and triggers
+        conn.execute("DROP TABLE application_attempts")
         conn.execute("PRAGMA user_version = 6")
     outcome, _ = suggestions.add(app_id, body())
     assert outcome == "created"
@@ -322,6 +324,8 @@ def test_version_7_database_gains_the_date_columns(home: Path, archive, suggesti
         conn.execute("ALTER TABLE status_suggestions DROP COLUMN event_time")
         conn.execute("ALTER TABLE queue DROP COLUMN apply_status")
         conn.execute("ALTER TABLE queue DROP COLUMN apply_note")
+        conn.execute("DROP TABLE application_generations")  # V11 tables, and their indexes and triggers
+        conn.execute("DROP TABLE application_attempts")
         conn.execute("PRAGMA user_version = 7")
     outcome, made = suggestions.add(app_id, body(event_date="2026-12-09"))
     assert (outcome, made.event_date) == ("created", "2026-12-09")

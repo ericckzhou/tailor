@@ -180,7 +180,7 @@ class JobQueue:
         applied_at = _now()
         with self._lock, connect(self.db_path) as conn, transaction(conn):
             conn.execute(
-                "UPDATE queue SET application_id = ?, applied_at = ? WHERE id = ?",
+                "UPDATE queue SET application_id = ?, applied_at = ?, apply_status = 'applied', apply_note = NULL WHERE id = ?",
                 (application_id, applied_at, item_id),
             )
         return current.model_copy(update={"application_id": application_id, "applied_at": applied_at})

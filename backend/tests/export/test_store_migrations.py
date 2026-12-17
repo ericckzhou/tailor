@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app.export.store import DB_FILE, SCHEMA_VERSION, _SCHEMA, _V2, _V3, _V4, _V5, _V6, _V7, connect
+from app.export.store import DB_FILE, SCHEMA_VERSION, _SCHEMA, _V2, _V3, _V4, _V5, _V6, _V7, _V8, connect
 
 
 @pytest.mark.parametrize(
@@ -109,3 +109,35 @@ def test_unrecognized_v9_layout_does_not_advance_version(home: Path) -> None:
     with closing(sqlite3.connect(path)) as conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
         assert "event_time" not in {row[1] for row in conn.execute("PRAGMA table_info(status_suggestions)")}
+
+
+def test_v8_database_keeps_every_application_and_queue_row(home: Path) -> None:
+    path = home / DB_FILE
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.executescript(_SCHEMA)
+        for batch in (_V2, _V3, _V4, _V5, _V6, _V7, _V8):
+            for statement in batch:
+                conn.execute(statement)
+        for pk, company in ((1, "Acme"), (2, "Initech"), (3, "Globex")):
+            conn.execute(
+                "INSERT INTO applications (pk, id, date, company, role, created_at, profile_version, "
+                "pdf_filename, pdf_title, pdf_sha256, status) VALUES "
+                "(?, ?, '2026-11-0' || ?, ?, 'Analyst', '2026-11-01', 'p', 'r.pdf', 'R', ?, 'applied')",
+                (pk, f"app-{pk}", pk, company, f"{pk:064x}"),
+            )
+        conn.execute(
+            "INSERT INTO queue (id, added_at, posting, company, application_id, applied_at) VALUES "
+            "('q_applied00', '2026-11-01', 'Posting one', 'Acme', 'app-1', '2026-11-02'), "
+            "('q_waiting00', '2026-11-03', 'Posting two', 'Umbrella', NULL, NULL)"
+        )
+        applications = conn.execute("SELECT * FROM applications ORDER BY pk").fetchall()
+        queue = conn.execute("SELECT * FROM queue ORDER BY pk").fetchall()
+        conn.execute("PRAGMA user_version = 8")
+
+    with connect(path) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 11
+        assert [tuple(row) for row in conn.execute("SELECT * FROM applications ORDER BY pk")] == applications
+        upgraded = conn.execute("SELECT * FROM queue ORDER BY pk").fetchall()
+        assert [tuple(row)[: len(queue[0])] for row in upgraded] == queue
+        assert [(row["id"], row["apply_status"]) for row in upgraded] == [("q_applied00", "applied"), ("q_waiting00", None)]
+        assert conn.execute("SELECT COUNT(*) FROM application_attempts").fetchone()[0] == 0

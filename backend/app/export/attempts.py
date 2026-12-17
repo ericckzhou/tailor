@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -32,6 +33,16 @@ class AttemptConflict(ValueError):
 
 class ArtifactConflict(AttemptConflict):
     pass
+
+
+@contextmanager
+def conn_snapshot(conn: sqlite3.Connection):
+    """A consistent read of several tables; nothing in it is ever committed."""
+    conn.execute("BEGIN")
+    try:
+        yield
+    finally:
+        conn.execute("ROLLBACK")
 
 
 def _json(value: Any) -> str:
@@ -252,6 +263,17 @@ class ApplicationAttempts:
         with connect(self.db) as conn, conn_snapshot(conn):
             return [_summary(conn, row) for row in conn.execute("SELECT * FROM application_attempts ORDER BY rowid DESC")]
 
+    def live_for(self, key: str | None, queue_id: str | None) -> str | None:
+        """The id of an attempt that still holds this job or queue item (any state but cancelled/not_submitted)."""
+        if not self.db.exists() or (key is None and queue_id is None):
+            return None
+        with connect(self.db) as conn, conn_snapshot(conn):
+            row = conn.execute(
+                "SELECT id FROM application_attempts WHERE (job_key = ? OR queue_id = ?) "
+                "AND state NOT IN ('cancelled', 'not_submitted')", (key, queue_id),
+            ).fetchone()
+            return row["id"] if row else None
+
     def artifact(self, attempt_id: str, number: int, kind: Literal["resume", "letter"]) -> tuple[bytes, str]:
         with connect(self.db) as conn, conn_snapshot(conn):
             generation = _generation(conn, _attempt(conn, attempt_id), number)
@@ -373,14 +395,3 @@ class ApplicationAttempts:
             except (AttemptConflict, OSError, sqlite3.Error):
                 log.warning("Could not recover the confirmed application attempt %s; repair or retry finalization", row["id"])
 
-
-from contextlib import contextmanager
-
-
-@contextmanager
-def conn_snapshot(conn: sqlite3.Connection):
-    conn.execute("BEGIN")
-    try:
-        yield
-    finally:
-        conn.execute("ROLLBACK")

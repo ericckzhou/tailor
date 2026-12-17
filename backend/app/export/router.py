@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import asdict
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Callable, Literal, TypeVar
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, status
 from fastapi.responses import FileResponse, Response
@@ -18,7 +18,6 @@ from app.export.archive import (
     ApplicationStatus,
     ArchiveProtected,
     JobUrl,
-    PreparedArchive,
     export_document,
     prepare_archive,
 )
@@ -40,6 +39,7 @@ from app.tailor.posting import MAX_POSTING_CHARS
 from app.tailor.arrangement import Arrangement
 from app.tailor.rewordings import AddedTerms, Rewordings, WordingChoices
 from app.tailor.skill_edits import SkillEdits
+from app.to_apply.store import QueueNotFound
 
 __all__ = ["router"]
 
@@ -154,12 +154,35 @@ def profile_pdf(request: Request) -> Response:
     return Response(pdf, media_type="application/pdf", headers=_attachment(doc.filename))
 
 
-@router.post("/api/applications", status_code=status.HTTP_410_GONE)
-def create_application() -> None:
-    raise HTTPException(410, "direct archive creation was retired; stage and confirm an application attempt")
+@router.post("/api/applications", status_code=status.HTTP_201_CREATED)
+def create_application(body: CreateApplicationBody, request: Request) -> dict:
+    """Record an application already submitted; to have the extension fill a form, stage an attempt instead."""
+    resume = _profile(request)
+    compiler = _compiler(request)
+    try:
+        key: str | None = job_key(body.job_url, body.company, body.role)
+    except ValueError:
+        key = None  # staging needs a valid key, so no attempt can hold this job by key
+    # Checked before archiving, in its own read: two requests racing for the same job within
+    # one compile could both pass. Staging re-checks recorded applications, so only that race remains.
+    live = _attempt_action(_attempts(request).live_for, key, body.queue_id)
+    if live is not None:
+        raise HTTPException(409, f"an application attempt for this job is open ({live}); confirm or cancel it instead")
+    record = _render(body, resume, compiler, _archive(request).create)
+    if body.queue_id is not None:
+        try:
+            request.app.state.queue.mark_applied(body.queue_id, record.id)
+        except QueueNotFound:
+            pass  # removed from the queue meanwhile; the application stands on its own
+    return record.model_dump()
 
 
-def _prepare_stage(body: CreateApplicationBody, resume: Resume, compiler: Compiler) -> PreparedArchive:
+Built = TypeVar("Built")
+
+
+def _render(body: CreateApplicationBody, resume: Resume, compiler: Compiler,
+            build: Callable[..., Built] = prepare_archive) -> Built:
+    """Check the letter, tailor ``resume`` to the posting and hand it to ``build`` (stage or archive)."""
     if body.cover_letter is not None:
         checks = check_letter(
             body.cover_letter, resume, default_lexicon(),
@@ -199,7 +222,7 @@ def _prepare_stage(body: CreateApplicationBody, resume: Resume, compiler: Compil
                 "arrangement": {} if body.arrangement.is_empty() else body.arrangement.model_dump(),
             }
             edits = {kind: edit for kind, edit in made.items() if edit}
-        return prepare_archive(
+        return build(
             resume, body, compiler, tailored=body.posting is not None, coverage=coverage,
             posting=body.posting, report=report, edits=edits, pay=body.pay(), letter=body.cover_letter,
         )  # fmt: skip
@@ -275,7 +298,7 @@ def _stage(request: Request, body: CreateApplicationBody, attempt_id: str | None
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     resume = _profile(request)
-    draft = _prepare_stage(body, resume, _compiler(request))
+    draft = _render(body, resume, _compiler(request))
     return _attempt_action(service.stage, draft, body.model_dump(mode="json", by_alias=True),
                            queue_id=body.queue_id, queue_revision=queue_revision, profile_revision=profile_version(resume),
                            attempt_id=attempt_id, previous_generation=previous_generation)
