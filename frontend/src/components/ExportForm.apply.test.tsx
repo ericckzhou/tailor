@@ -1,14 +1,30 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { ApplicationRecord } from "../api/types";
+import type { ApplicationAttempt, ApplicationRecord } from "../api/types";
 import { mockApi } from "../test/mockApi";
 import { ExportForm } from "./ExportForm";
 
 const RECORD = { id: "2026-12-01_initech_dev", pages: 1, pdf_filename: "A-Resume.pdf", letter_filename: null } as ApplicationRecord;
 const LINK = "https://boards.greenhouse.io/initech/jobs/1";
+const ATTEMPT = {
+  id: "a_0123456789abcdef0123456789abcdef",
+  state: "staged",
+  queue_id: null,
+  generation: 1,
+  created_at: "2026-12-16T10:00:00",
+  manifest: {
+    company: "Initech",
+    role: "Dev",
+    job_url: LINK,
+    date: "2026-12-16",
+    resume: { filename: "A-Resume.pdf", bytes: 10, pages: 1, sha256: "0".repeat(64) },
+    letter: null,
+  },
+  manifest_sha256: "1".repeat(64),
+} as ApplicationAttempt;
 
-function form(jobUrl: string, queueId: string | null = null) {
+function form(jobUrl: string, queueId: string | null = null, onCreated?: (record: ApplicationRecord) => void) {
   const noop = () => {};
   return (
     <ExportForm
@@ -24,6 +40,7 @@ function form(jobUrl: string, queueId: string | null = null) {
       jobUrl={jobUrl}
       onJobUrlChange={noop}
       queueId={queueId}
+      onCreated={onCreated}
     />
   );
 }
@@ -39,27 +56,42 @@ describe("ExportForm Save and apply", () => {
     expect(screen.queryByRole("button", { name: "Save and apply" })).not.toBeInTheDocument();
   });
 
-  it("saves, then sends the tab it opened on the click to the job link", async () => {
-    mockApi({ "POST /api/applications": { status: 201, body: RECORD } });
+  it("stages without recording, then sends the tab it opened on the click to the job link", async () => {
+    const calls = mockApi({ "POST /api/application-attempts": { status: 201, body: ATTEMPT } });
     const tab = fakeTab();
     const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
-    render(form(LINK));
+    const onCreated = vi.fn();
+    render(form(LINK, "q_abcdefgh12", onCreated));
 
     await userEvent.click(screen.getByRole("button", { name: "Save and apply" }));
     expect(open).toHaveBeenCalledWith("", "_blank");
-    expect(await screen.findByText(/Opened the job page in a new tab/)).toBeInTheDocument();
+    expect(await screen.findByText("Staged: open the application form and Tailor fills it.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /A-Resume.pdf/ })).toBeInTheDocument();
     expect(tab.location.href).toBe(LINK);
     expect(tab.opener).toBeNull();
+    expect(calls.map((call) => call.path)).toEqual(["/api/application-attempts"]);
+    expect((calls[0]?.body as { queue_id?: string }).queue_id).toBe("q_abcdefgh12");
+    expect(onCreated).not.toHaveBeenCalled();
   });
 
-  it("closes the opened tab when saving fails", async () => {
-    mockApi({ "POST /api/applications": { status: 422, body: { detail: "role: too long" } } });
+  it("stages even when the browser blocks the new tab", async () => {
+    const calls = mockApi({ "POST /api/application-attempts": { status: 201, body: ATTEMPT } });
+    vi.spyOn(window, "open").mockReturnValue(null);
+    render(form(LINK));
+
+    await userEvent.click(screen.getByRole("button", { name: "Save and apply" }));
+    expect(await screen.findByText(/^Staged:/)).toBeInTheDocument();
+    expect(calls.map((call) => call.path)).toEqual(["/api/application-attempts"]);
+  });
+
+  it("closes the opened tab when staging fails", async () => {
+    mockApi({ "POST /api/application-attempts": { status: 409, body: { detail: "application attempt already exists" } } });
     const tab = fakeTab();
     vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
     render(form(LINK));
 
     await userEvent.click(screen.getByRole("button", { name: "Save and apply" }));
-    expect(await screen.findByText("role: too long")).toBeInTheDocument();
+    expect(await screen.findByText("application attempt already exists")).toBeInTheDocument();
     expect(tab.close).toHaveBeenCalled();
     expect(tab.location.href).toBe("");
   });

@@ -1,5 +1,6 @@
 import { getJson, postForResponse, postJson, putJson } from "./client";
 import type {
+  ApplicationAttempt,
   StatusSuggestion,
   AnswerBank,
   AnswersResponse,
@@ -220,8 +221,12 @@ export const api = {
   /** Milestones of listed applications dated ``from`` through ``to`` (local YYYY-MM-DD, inclusive). */
   events: (from: string, to: string) =>
     getJson<{ events: CalendarEvent[] }>(`/api/events?${new URLSearchParams({ from, to })}`),
+  /** Record an application already sent; it is archived as submitted. */
   createApplication: ({ rewordings, skills, wordings, terms, arrangement, ...application }: NewApplication) =>
     postJson<ApplicationRecord>("/api/applications", withEdits(application, { rewordings, skills, wordings, terms, arrangement })),
+  /** Stage the documents for the extension to put on the job's form; nothing counts as applied yet. */
+  stageApplication: ({ rewordings, skills, wordings, terms, arrangement, ...application }: NewApplication) =>
+    postJson<ApplicationAttempt>("/api/application-attempts", withEdits(application, { rewordings, skills, wordings, terms, arrangement })),
 
   /** A cover letter for the page tailored with ``edits``; the AI reads the posting, so only call this once the user agreed. */
   draftLetter: (
@@ -266,4 +271,6 @@ export const links = {
   profilePdf: "/api/profile/resume.pdf",
   applicationPdf: (id: string) => `/api/applications/${encodeURIComponent(id)}/resume.pdf`,
   applicationLetterPdf: (id: string) => `/api/applications/${encodeURIComponent(id)}/cover-letter.pdf`,
+  stagedPdf: (id: string, generation: number, kind: "resume" | "letter") =>
+    `/api/application-attempts/${encodeURIComponent(id)}/generations/${generation}/${kind}.pdf`,
 };

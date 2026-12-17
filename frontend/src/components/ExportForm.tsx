@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type InputHTMLAttributes } from "react";
 import { errorMessage } from "../api/client";
 import { api, links } from "../api/endpoints";
-import type { ApplicationRecord, CoverLetter, ResumeEdits, TailorOptions } from "../api/types";
+import type { ApplicationAttempt, ApplicationRecord, CoverLetter, ResumeEdits, TailorOptions } from "../api/types";
 import { DownloadButton } from "./DownloadButton";
 import { DeleteIcon } from "./DeleteIcon";
 import { ErrorNotice } from "./Notice";
@@ -34,9 +34,9 @@ interface Props {
   coverLetter?: CoverLetter | null;
   /** Why the cover letter can't be saved yet; saving waits until it's fixed or left out. */
   letterProblem?: string | null;
-  /** Called once saved; ``opened`` when the job link was opened in a new tab to apply there. */
+  /** Called once recorded as sent ("Save application"); staging for "Save and apply" records nothing yet. */
   onCreated?: (record: ApplicationRecord, opened: boolean) => void;
-  /** The "To apply" queue job this is for; saving marks it applied. */
+  /** The "To apply" queue job this is for; recording marks it applied, staging only reserves it. */
   queueId?: string | null;
 }
 
@@ -60,7 +60,7 @@ function Field({ label, area, value, onChange, optional, ...input }: FieldProps)
   );
 }
 
-/** Archive this tailored resume as an application and offer the PDF to send. */
+/** Record this tailored resume as a sent application, or stage it for the extension to put on the job's form. */
 export function ExportForm(props: Props) {
   const { posting, options, fitOnePage, edits, company, role, onCompanyChange, onRoleChange, pay, onPayChange, jobUrl, onJobUrlChange } = props;
   const { guessed, coverLetter, letterProblem, onCreated, queueId } = props;
@@ -68,16 +68,14 @@ export function ExportForm(props: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [record, setRecord] = useState<ApplicationRecord | null>(null);
+  const [staged, setStaged] = useState<ApplicationAttempt | null>(null);
 
-  const [applying, setApplying] = useState(false);
-
-  /** Save; with ``tab`` (opened on the click, so it isn't blocked as a popup) go on to the job link there. */
-  const save = async (tab: Window | null = null) => {
+  /** Record it as sent; or stage it and send ``tab`` (opened on the click, so it isn't blocked as a popup) to the job link. */
+  const save = async (mode: "record" | "stage", tab: Window | null = null) => {
     setBusy(true);
     setError(null);
-    setApplying(false);
     try {
-      const created = await api.createApplication({
+      const application = {
         company: company.trim(),
         role: role.trim(),
         date,
@@ -93,14 +91,21 @@ export function ExportForm(props: Props) {
         arrangement: edits?.arrangement,
         ...(coverLetter ? { cover_letter: coverLetter } : {}),
         ...(queueId ? { queue_id: queueId } : {}),
-      });
-      if (tab) {
-        tab.opener = null;
-        tab.location.href = jobUrl.trim();
-        setApplying(true);
+      };
+      if (mode === "stage") {
+        const attempt = await api.stageApplication(application);
+        if (tab) {
+          tab.opener = null;
+          tab.location.href = jobUrl.trim();
+        }
+        setRecord(null);
+        setStaged(attempt);
+      } else {
+        const created = await api.createApplication(application);
+        setStaged(null);
+        setRecord(created);
+        onCreated?.(created, false);
       }
-      setRecord(created);
-      onCreated?.(created, tab !== null);
     } catch (err) {
       tab?.close();
       setError(errorMessage(err));
@@ -111,7 +116,7 @@ export function ExportForm(props: Props) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void save();
+    void save("record");
   };
   const link = jobUrl.trim();
   const canApply = /^https?:\/\//i.test(link);
@@ -141,15 +146,53 @@ export function ExportForm(props: Props) {
           {busy ? "Saving…" : "Save application"}
         </button>
         {canApply && (
-          <button type="button" disabled={!ready} onClick={() => void save(window.open("", "_blank"))}>
+          <button type="button" disabled={!ready} onClick={() => void save("stage", window.open("", "_blank"))}>
             Save and apply
           </button>
         )}
       </div>
       {letterProblem && <p className="notice notice-warn">{letterProblem}</p>}
       <ErrorNotice error={error} />
-      {record && <SavedApplication record={record} opened={applying} />}
+      {record && <SavedApplication record={record} />}
+      {staged && <StagedApplication attempt={staged} />}
     </form>
+  );
+}
+
+const CHECK_MARK = (
+  <span className="saved-card-mark" aria-hidden="true">
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3.5 8.5l3 3 6-7" />
+    </svg>
+  </span>
+);
+
+/** Documents staged for the job's form, with the PDFs to download; nothing is recorded as sent yet. */
+function StagedApplication({ attempt }: { attempt: ApplicationAttempt }) {
+  const { id, generation, manifest } = attempt;
+  return (
+    <section className="card saved-card" role="status" aria-labelledby={`staged-${id}`}>
+      <div className="saved-card-head">
+        {CHECK_MARK}
+        <h3 id={`staged-${id}`}>Application staged</h3>
+      </div>
+      <p>Staged: open the application form and Tailor fills it.</p>
+      {manifest && (
+        <p className="saved-card-files">
+          <DownloadButton className="link" path={links.stagedPdf(id, generation, "resume")} filename={manifest.resume.filename}>
+            Download {manifest.resume.filename}
+          </DownloadButton>
+          {manifest.letter && (
+            <>
+              {" · "}
+              <DownloadButton className="link" path={links.stagedPdf(id, generation, "letter")} filename={manifest.letter.filename}>
+                Download {manifest.letter.filename}
+              </DownloadButton>
+            </>
+          )}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -166,11 +209,7 @@ export function SavedApplication({
   return (
     <section className="card saved-card" role="status" aria-labelledby={`saved-${record.id}`}>
       <div className="saved-card-head">
-        <span className="saved-card-mark" aria-hidden="true">
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M3.5 8.5l3 3 6-7" />
-          </svg>
-        </span>
+        {CHECK_MARK}
         <h3 id={`saved-${record.id}`}>Application saved</h3>
         {onDismiss && (
           <button type="button" className="icon-delete" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}>
