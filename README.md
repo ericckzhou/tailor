@@ -35,6 +35,28 @@ cd backend;  uv run pytest          # ~800 tests; those needing pdflatex skip wi
 cd ../frontend;  npm test;  npm run typecheck
 ```
 
+## Security
+
+Tailor listens on `127.0.0.1` only, and every request names one of three callers:
+
+- **the app** (`X-Tailor-Client: ui`): everything, including recording, approving and confirming an application;
+- **the browser extension** (`Authorization: Bearer tlr_...`, from Settings -> Connect extension): only `/api/ext/...`;
+- **an agent** such as Hermes (`Authorization: Bearer tla_...`, from Settings -> Connect agent, shown once; keep it in the agent's own environment, e.g. `TAILOR_AGENT_TOKEN`): only the routes in `AGENT_ALLOW` in `backend/app/core/security.py`. It can queue, preview and stage, but never record, approve, confirm, cancel or delete an application, and never pair anything. Sent with `X-Tailor-Client` or an `Origin`, it is refused.
+
+Applications are sent by you: **Save and apply** stages the documents, the extension attaches them and fills empty fields on the job's form (it never submits), you click Submit, and **I submitted this** (in the extension, or Confirm submitted on the To apply page) archives exactly what was attached.
+
+### Limits of protection against your own processes
+
+The agent token stops **accidental** unauthorized operations, such as a wrong skill step or a mistake by the model. It is **not a security boundary** against a hostile process running as your Windows user. Such a process can:
+- send `X-Tailor-Client: ui` (with or without a made-up `Origin`) and reach every UI endpoint, including approve and confirm;
+- read the extension token from Chrome's extension storage on disk, and read `<home>/agent.json` digests, `private/`, the database and the Chrome profile;
+- drive the browser through screen input.
+
+Separating Windows users or sandboxing Hermes is **deferred** until a threat assessment justifies it. Origin checks and SKILL.md instructions are **not** counted as boundaries anywhere in this plan. What actually protects you:
+1. The extension structurally cannot click Submit.
+2. Hermes has no actuator in application tabs.
+3. Agent requests are refused on the server even when the model asks for something else.
+
 ## Layout
 
 ```
