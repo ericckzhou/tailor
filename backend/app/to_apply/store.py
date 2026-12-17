@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.export.store import DB_FILE, connect, transaction
 
-__all__ = ["JobQueue", "PREP_PENDING", "QueueItem", "QueueNotFound", "AlreadyQueued", "same_link", "summarize", "within_link"]
+__all__ = ["JobQueue", "PREP_PENDING", "QueueItem", "QueueNotFound", "AlreadyQueued", "same_link", "summarize", "within_link", "link_application"]
 
 log = logging.getLogger(__name__)
 
@@ -115,6 +115,15 @@ def _prep(text: str | None) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def link_application(conn: sqlite3.Connection, item_id: str, application_id: str, applied_at: str | None = None) -> bool:
+    """Mark the queued job applied as ``application_id``, inside the caller's transaction; False if it is gone."""
+    cur = conn.execute(
+        "UPDATE queue SET application_id = ?, applied_at = ?, apply_status = 'applied', apply_note = NULL WHERE id = ?",
+        (application_id, applied_at or _now(), item_id),
+    )
+    return cur.rowcount > 0
+
+
 def _item(row: sqlite3.Row) -> QueueItem:
     fields = {key: row[key] for key in QueueItem.model_fields if key != "prep"}
     return QueueItem(**fields, prep=_prep(row["prep"]))
@@ -179,10 +188,7 @@ class JobQueue:
         current = self.get(item_id)
         applied_at = _now()
         with self._lock, connect(self.db_path) as conn, transaction(conn):
-            conn.execute(
-                "UPDATE queue SET application_id = ?, applied_at = ?, apply_status = 'applied', apply_note = NULL WHERE id = ?",
-                (application_id, applied_at, item_id),
-            )
+            link_application(conn, item_id, application_id, applied_at)
         return current.model_copy(update={"application_id": application_id, "applied_at": applied_at})
 
     def set_prep(self, item_id: str, status: str, prep: dict | None, *, only_from: str | None = None) -> bool:

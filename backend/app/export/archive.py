@@ -27,6 +27,7 @@ import re
 import sqlite3
 import tempfile
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -297,10 +298,13 @@ class ApplicationArchive:
         edits: dict[str, Any] | None = None,
         pay: Compensation | None = None,
         letter: CoverLetter | None = None,
+        claim: Callable[[sqlite3.Connection, str], None] | None = None,
     ) -> ApplicationRecord:
         """Compile ``resume`` (and ``letter``, signed from its header) and archive them.
 
-        Raises whatever ``compiler`` raises, writing nothing.
+        ``claim(conn, application_id)`` runs in the same write transaction as the new row, so its
+        checks and updates commit with it or not at all. Raises whatever ``compiler`` or ``claim``
+        raises, writing nothing.
         """
         draft = prepare_archive(
             resume, request, compiler, tailored=tailored, coverage=coverage, posting=posting,
@@ -321,6 +325,8 @@ class ApplicationArchive:
                 with connect(self.db_path) as conn, transaction(conn):
                     application_id = self._free_id(conn, application_dir_name(request.on, request.company, request.role))
                     insert_row(conn, {**row, "id": application_id})
+                    if claim is not None:
+                        claim(conn, application_id)
                     for staging, _, where in files:
                         os.replace(staging, where(application_id))
                         placed.append(where(application_id))  # only the commit is left; if it fails, these go too

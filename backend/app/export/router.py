@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.export.archive import (
     ApplicationArchive,
     ApplicationNotFound,
+    ApplicationRecord,
     ApplicationRequest,
     ApplicationStatus,
     ArchiveProtected,
@@ -21,7 +22,7 @@ from app.export.archive import (
     export_document,
     prepare_archive,
 )
-from app.export.attempts import ApplicationAttempts, AttemptConflict, AttemptNotFound
+from app.export.attempts import ApplicationAttempts, AttemptConflict, AttemptNotFound, live_attempt
 from app.export.identity import job_key
 from app.export.events import ApplicationEvents, EventBody, EventNotFound
 from app.export.matching import find_earlier
@@ -39,7 +40,7 @@ from app.tailor.posting import MAX_POSTING_CHARS
 from app.tailor.arrangement import Arrangement
 from app.tailor.rewordings import AddedTerms, Rewordings, WordingChoices
 from app.tailor.skill_edits import SkillEdits
-from app.to_apply.store import QueueNotFound
+from app.to_apply.store import link_application
 
 __all__ = ["router"]
 
@@ -163,17 +164,23 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
         key: str | None = job_key(body.job_url, body.company, body.role)
     except ValueError:
         key = None  # staging needs a valid key, so no attempt can hold this job by key
-    # Checked before archiving, in its own read: two requests racing for the same job within
-    # one compile could both pass. Staging re-checks recorded applications, so only that race remains.
-    live = _attempt_action(_attempts(request).live_for, key, body.queue_id)
-    if live is not None:
-        raise HTTPException(409, f"an application attempt for this job is open ({live}); confirm or cancel it instead")
-    record = _render(body, resume, compiler, _archive(request).create)
-    if body.queue_id is not None:
-        try:
-            request.app.state.queue.mark_applied(body.queue_id, record.id)
-        except QueueNotFound:
-            pass  # removed from the queue meanwhile; the application stands on its own
+
+    def claim(conn: sqlite3.Connection, application_id: str) -> None:
+        # In the archive's write transaction (BEGIN IMMEDIATE), as staging checks recorded
+        # applications in its own: whichever commits first, the other sees it and is refused.
+        live = live_attempt(conn, key, body.queue_id)
+        if live is not None:
+            raise AttemptConflict(f"an application attempt for this job is open ({live}); confirm or cancel it instead")
+        if body.queue_id is not None:
+            link_application(conn, body.queue_id, application_id)  # a job removed meanwhile is simply not marked
+
+    def archive(*args, **kwargs) -> ApplicationRecord:
+        return _archive(request).create(*args, claim=claim, **kwargs)
+
+    try:
+        record = _render(body, resume, compiler, archive)
+    except AttemptConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     return record.model_dump()
 
 

@@ -71,6 +71,15 @@ def _queue_snapshot(conn: sqlite3.Connection, queue_id: str) -> tuple[sqlite3.Ro
     return row, _sha(_json([row[field] for field in fields]))
 
 
+def live_attempt(conn: sqlite3.Connection, key: str | None, queue_id: str | None) -> str | None:
+    """The id of an attempt that still holds this job or queue item (any state but cancelled/not_submitted)."""
+    row = conn.execute(
+        "SELECT id FROM application_attempts WHERE (job_key = ? OR queue_id = ?) "
+        "AND state NOT IN ('cancelled', 'not_submitted')", (key, queue_id),
+    ).fetchone()
+    return row["id"] if row else None
+
+
 def _historical_conflict(conn: sqlite3.Connection, key: str, company: str, role: str) -> None:
     # Removed legacy records still represent prior applications. No assumed confirmation is created.
     for row in conn.execute(
@@ -264,17 +273,6 @@ class ApplicationAttempts:
             return []
         with connect(self.db) as conn, conn_snapshot(conn):
             return [_summary(conn, row) for row in conn.execute("SELECT * FROM application_attempts ORDER BY rowid DESC")]
-
-    def live_for(self, key: str | None, queue_id: str | None) -> str | None:
-        """The id of an attempt that still holds this job or queue item (any state but cancelled/not_submitted)."""
-        if not self.db.exists() or (key is None and queue_id is None):
-            return None
-        with connect(self.db) as conn, conn_snapshot(conn):
-            row = conn.execute(
-                "SELECT id FROM application_attempts WHERE (job_key = ? OR queue_id = ?) "
-                "AND state NOT IN ('cancelled', 'not_submitted')", (key, queue_id),
-            ).fetchone()
-            return row["id"] if row else None
 
     def attachable(self, key: str | None = None) -> list[dict]:
         """Attempts whose documents may still go onto a form, newest first; with ``key``, only that job's."""
