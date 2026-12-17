@@ -414,20 +414,16 @@ class ApplicationAttempts:
             conn.execute("DELETE FROM application_generations WHERE attempt_id = ?", (attempt_id,))
             return _summary(conn, attempt)
 
-    def confirm(self, attempt_id: str, number: int, digest: str, note: str | None) -> dict:
-        # This commit is intentionally separate from publication. A disk failure cannot erase testimony.
-        with connect(self.db) as conn, transaction(conn):
-            _confirm(conn, _attempt(conn, attempt_id), number, digest, note)
-        return self.finalize(attempt_id)
-
     def confirm_submitted(self, attempt_id: str, number: int, digest: str, note: str | None,
                           profile_revision: str | None) -> dict:
-        """The user says they sent the documents attached in their tab: approve (drift is noted, not refused),
-        confirm and finalize. Bound to exactly that generation; repeating it once applied changes nothing."""
+        """The user says they sent exactly this generation (from Tailor or from the extension's tab):
+        approve if not yet approved, with drift since staging noted rather than refused, then confirm
+        and finalize. Bound to the generation and digest; repeating it once applied changes nothing."""
+        # The confirmation commits on its own, before publication: a disk failure cannot erase testimony.
         with connect(self.db) as conn, transaction(conn):
             attempt = _attempt(conn, attempt_id)
             if attempt["generation"] != number:
-                raise AttemptConflict("the documents attached in this tab are not the current generation")
+                raise AttemptConflict("the documents confirmed are not the current generation (it was staged again)")
             if attempt["state"] in {"staged", "awaiting_confirmation"}:
                 _, drift = self._approve(conn, attempt_id, number, digest, profile_revision, submitted=True)
                 warning = "; ".join(f"warning: {d}" for d in drift)

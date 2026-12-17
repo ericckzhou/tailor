@@ -229,14 +229,7 @@ export const api = {
     postJson<ApplicationAttempt>("/api/application-attempts", withEdits(application, { rewordings, skills, wordings, terms, arrangement })),
   /** Every staged application, newest first, whatever became of it. */
   attempts: () => getJson<{ attempts: ApplicationAttempt[] }>("/api/application-attempts"),
-  /** Approve the staged documents for sending by hand; bound to the generation reviewed. */
-  approveAttempt: ({ id, generation, manifest_sha256 }: AttemptBinding) =>
-    postJson<ApplicationAttempt>(`/api/application-attempts/${encodeURIComponent(id)}/approve`, {
-      generation,
-      manifest_sha256,
-      decision: "approve_for_manual_submission",
-    }),
-  /** The user sent the approved documents: archive them as an application. */
+  /** The user sent exactly these staged documents: archive them as an application (any profile change since is noted). */
   confirmAttempt: ({ id, generation, manifest_sha256 }: AttemptBinding) =>
     postJson<{ attempt: ApplicationAttempt; record: ApplicationRecord }>(
       `/api/application-attempts/${encodeURIComponent(id)}/confirm`,

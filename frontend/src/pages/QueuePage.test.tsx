@@ -244,12 +244,11 @@ describe("QueuePage staged applications", () => {
     expect(within(staged).getByText("Not sent yet")).toBeInTheDocument();
   });
 
-  it("confirms a staged one as sent: approves exactly that generation, then confirms it", async () => {
+  it("confirms a staged one as sent, bound to exactly that generation", async () => {
     let attempts = [attempt()];
     const calls = mockApi({
       "GET /api/queue": { body: { items: [job()] } },
       [`GET ${ROOT}`]: () => ({ body: { attempts } }),
-      [`POST ${ROOT}/${A}/approve`]: { body: attempt({ state: "awaiting_confirmation" }) },
       [`POST ${ROOT}/${A}/confirm`]: () => {
         attempts = [attempt({ state: "applied" })];
         return { body: { attempt: attempts[0], record: { id: "2026-12-17_initech_dev" } } };
@@ -259,9 +258,8 @@ describe("QueuePage staged applications", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Confirm submitted: Backend Developer at Initech" }));
     await waitFor(() => expect(screen.queryByRole("list", { name: "Staged applications" })).not.toBeInTheDocument());
     const posts = calls.filter((c) => c.method === "POST");
-    expect(posts.map((c) => c.path)).toEqual([`${ROOT}/${A}/approve`, `${ROOT}/${A}/confirm`]);
-    expect(posts[0]!.body).toEqual({ ...BINDING, decision: "approve_for_manual_submission" });
-    expect(posts[1]!.body).toEqual({ ...BINDING, decision: "submitted" });
+    expect(posts.map((c) => c.path)).toEqual([`${ROOT}/${A}/confirm`]);
+    expect(posts[0]!.body).toEqual({ ...BINDING, decision: "submitted" });
     expect(calls.filter((c) => c.path === "/api/queue")).toHaveLength(2); // the job moves to Applied
   });
 
@@ -269,11 +267,11 @@ describe("QueuePage staged applications", () => {
     mockApi({
       "GET /api/queue": { body: { items: [] } },
       [`GET ${ROOT}`]: { body: { attempts: [attempt()] } },
-      [`POST ${ROOT}/${A}/approve`]: { status: 409, body: { detail: "profile changed since staging; restage before approval" } },
+      [`POST ${ROOT}/${A}/confirm`]: { status: 409, body: { detail: "the documents confirmed are not the current generation (it was staged again)" } },
     });
     render(<QueuePage />);
     await userEvent.click(await screen.findByRole("button", { name: /Confirm submitted/ }));
-    expect(await screen.findByText("profile changed since staging; restage before approval")).toBeInTheDocument();
+    expect(await screen.findByText(/not the current generation/)).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Staged applications" })).toBeInTheDocument();
   });
 
@@ -290,7 +288,7 @@ describe("QueuePage staged applications", () => {
     expect(screen.queryByRole("button", { name: /Not submitted/ })).not.toBeInTheDocument();
   });
 
-  it("says an approved one wasn't sent, and confirms it without approving again", async () => {
+  it("says an approved one wasn't sent, or confirms it", async () => {
     const awaiting = attempt({ state: "awaiting_confirmation" });
     const calls = mockApi({
       "GET /api/queue": { body: { items: [] } },

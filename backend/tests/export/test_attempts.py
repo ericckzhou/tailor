@@ -1,5 +1,6 @@
 """The submission fact is separate from generating documents or opening a tab."""
 
+import hashlib
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -264,3 +265,65 @@ def test_purging_needs_the_ui_origin(client, home):
     client.post(f"{ROOT}/{attempt['id']}/resolve", json=cancel, headers=UI)
     assert client.post(f"{ROOT}/{attempt['id']}/purge", json={}, headers={"X-Tailor-Client": "ui"}).status_code == 403
     assert generations(home, attempt["id"]) == 1
+
+
+# -- confirming from Tailor that a staged application was sent --------------------------------------
+
+
+def _confirm(client, attempt, **changes):
+    body = {"generation": attempt["generation"], "manifest_sha256": attempt["manifest_sha256"], "decision": "submitted", **changes}
+    return client.post(f"{ROOT}/{attempt['id']}/confirm", json=body, headers=UI)
+
+
+def _note(home, attempt_id):
+    with closing(sqlite3.connect(home / "tailor.db")) as conn:
+        return conn.execute("SELECT confirmation_note FROM application_attempts WHERE id = ?", (attempt_id,)).fetchone()[0]
+
+
+def test_confirming_a_staged_attempt_archives_it_and_notes_profile_drift(client, home, sample_tex):
+    attempt = client.post(ROOT, json=JOB, headers=UI).json()
+    ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-12-01"))  # edited after it was sent
+    review = {"generation": 1, "manifest_sha256": attempt["manifest_sha256"], "decision": "approve_for_manual_submission"}
+    # Before sending, approval still refuses a staged version the profile has moved on from.
+    assert client.post(f"{ROOT}/{attempt['id']}/approve", json=review, headers=UI).status_code == 409
+    done = _confirm(client, attempt)
+    assert done.status_code == 200, done.text
+    assert done.json()["attempt"]["state"] == "applied"
+    archived = client.get(f"/api/applications/{done.json()['record']['id']}/resume.pdf", headers=UI)
+    assert hashlib.sha256(archived.content).hexdigest() == attempt["manifest"]["resume"]["sha256"]
+    assert _note(home, attempt["id"]) == "warning: profile changed since staging"
+    assert applications_count(home) == 1
+
+
+def test_confirming_a_staged_attempt_without_drift_records_no_warning(client, home):
+    attempt = client.post(ROOT, json=JOB, headers=UI).json()
+    assert _confirm(client, attempt, note="sent by hand").status_code == 200
+    assert _note(home, attempt["id"]) == "sent by hand"
+    assert _confirm(client, attempt).status_code == 200  # again: nothing changes
+    assert applications_count(home) == 1
+
+
+def test_confirming_still_binds_the_exact_version(client, home):
+    attempt = client.post(ROOT, json=JOB, headers=UI).json()
+    assert _confirm(client, attempt, manifest_sha256="0" * 64).status_code == 409
+    restaged = client.post(f"{ROOT}/{attempt['id']}/restage", json={**JOB, "previous_generation": 1}, headers=UI)
+    assert restaged.status_code == 201
+    assert _confirm(client, attempt).status_code == 409  # generation 1 is no longer the one held
+    assert applications_count(home) == 0
+
+
+def test_confirming_needs_the_ui_origin_and_never_the_agent(client, home):
+    attempt = client.post(ROOT, json=JOB, headers=UI).json()
+    body = {"generation": 1, "manifest_sha256": attempt["manifest_sha256"], "decision": "submitted"}
+    path = f"{ROOT}/{attempt['id']}/confirm"
+    assert client.post(path, json=body, headers={"X-Tailor-Client": "ui"}).status_code == 403
+    token = client.post("/api/agent/pair", json={}, headers=UI).json()["token"]
+    assert client.post(path, json=body, headers={"Authorization": f"Bearer {token}"}).status_code == 403
+    assert applications_count(home) == 0
+
+
+def test_a_cancelled_attempt_cannot_be_confirmed(client, home):
+    attempt = client.post(ROOT, json=JOB, headers=UI).json()
+    binding = {"generation": 1, "manifest_sha256": attempt["manifest_sha256"]}
+    assert client.post(f"{ROOT}/{attempt['id']}/resolve", json={**binding, "decision": "cancelled"}, headers=UI).status_code == 200
+    assert _confirm(client, attempt).status_code == 409

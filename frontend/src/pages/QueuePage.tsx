@@ -228,12 +228,8 @@ function OpenApplications({ onChange }: { onChange: () => void }) {
     generation: attempt.generation,
     manifest_sha256: attempt.manifest_sha256 ?? "",
   });
-  // A staged one is approved first: you are saying these exact documents went out.
-  const confirmSent = (attempt: ApplicationAttempt) =>
-    act(attempt, async () => {
-      if (attempt.state === "staged") await api.approveAttempt(bound(attempt));
-      await api.confirmAttempt(bound(attempt));
-    });
+  // You are saying these exact documents went out: Tailor archives them, noting any profile change since staging.
+  const confirmSent = (attempt: ApplicationAttempt) => act(attempt, () => api.confirmAttempt(bound(attempt)));
 
   if (!open.length && !list.error) return null;
   return (
