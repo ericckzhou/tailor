@@ -255,6 +255,10 @@ export const api = {
   /** A new token for the browser extension; any earlier one stops working. */
   pairExtension: () => postJson<ExtensionStatus>("/api/extension/pair", {}),
   unpairExtension: () => postJson<ExtensionStatus>("/api/extension/unpair", {}),
+  agent: () => getJson<ExtensionStatus>("/api/agent"),
+  /** A new token for an agent such as Hermes; any earlier one stops working. */
+  pairAgent: () => postJson<ExtensionStatus>("/api/agent/pair", {}),
+  unpairAgent: () => postJson<ExtensionStatus>("/api/agent/unpair", {}),
   capture: (id: string) => getJson<CapturedPosting>(`/api/captures/${encodeURIComponent(id)}`),
 
   queue: () => getJson<{ items: QueueSummary[] }>("/api/queue"),
