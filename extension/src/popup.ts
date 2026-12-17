@@ -1,6 +1,6 @@
 /** The popup: send the posting to Tailor, or fill the form on this page. */
 import { draftOffer, restoreDrafts } from "./draftsView";
-import type { Application, DraftJob, FillOptions, PageContext, TabReport } from "./messages";
+import type { Application, DraftJob, FillOptions, PageContext, StagedAttempt, TabReport } from "./messages";
 import { ELSEWHERE } from "./page/answers";
 import { REASON } from "./page/reasons";
 import { $, ask, busy, showError } from "./popupKit";
@@ -9,11 +9,38 @@ function describe(app: Application): string {
   return `${app.company} · ${app.role} (${app.date})`;
 }
 
-let page: PageContext = { title: "", company: "", matches: [], recent: [], place: "", countries: [], jobCountry: "" };
+let page: PageContext = {
+  title: "",
+  company: "",
+  matches: [],
+  recent: [],
+  place: "",
+  countries: [],
+  jobCountry: "",
+  attempts: [],
+  attemptMatch: null,
+  attached: null,
+};
+
+// "Files from" values: a saved application's id, or a staged one as "staged:<id>:<generation>".
+const STAGED = "staged:";
+const stagedValue = (a: StagedAttempt) => `${STAGED}${a.id}:${a.generation}`;
+
+/** What "Files from" picked: a saved application, a staged one, or neither. */
+function picked(): Pick<FillOptions, "applicationId" | "attempt"> {
+  const value = $<HTMLSelectElement>("application").value;
+  if (!value.startsWith(STAGED)) return { applicationId: value || null, attempt: null };
+  const [id = "", generation = ""] = value.slice(STAGED.length).split(":");
+  return { applicationId: null, attempt: { id, generation: Number(generation) } };
+}
 
 /** The job the form is for: the picked application, else the title and company read off the page. */
 function currentJob(): DraftJob {
-  return { applicationId: $<HTMLSelectElement>("application").value || null, company: page.company, role: page.title };
+  return { applicationId: picked().applicationId, company: page.company, role: page.title };
+}
+
+function describeStaged(attempt: StagedAttempt): string {
+  return `${attempt.manifest?.company ?? "?"} · ${attempt.manifest?.role ?? "?"} (staged ${attempt.manifest?.date ?? ""})`;
 }
 
 function fillApplications(context: PageContext): void {
@@ -27,6 +54,13 @@ function fillApplications(context: PageContext): void {
     parent.append(option);
   };
   add(select, "", "No files, answers only");
+  // Staged first: they are the jobs about to be sent. Picking one is always the user's choice.
+  if (context.attempts.length) {
+    const group = document.createElement("optgroup");
+    group.label = "Staged, not sent yet";
+    context.attempts.forEach((a) => add(group, stagedValue(a), describeStaged(a)));
+    select.append(group);
+  }
   const groups: [string, Application[]][] = [
     ["Matches this page", context.matches],
     ["Recent", context.recent.filter((r) => !context.matches.some((m) => m.id === r.id))],
@@ -38,13 +72,36 @@ function fillApplications(context: PageContext): void {
     apps.forEach((app) => add(group, app.id, describe(app)));
     select.append(group);
   }
-  select.value = context.matches[0]?.id ?? "";
+  // Preselected only when its job key is exactly this page's job.
+  const exact = context.attempts.find((a) => a.id === context.attemptMatch);
+  select.value = exact ? stagedValue(exact) : (context.matches[0]?.id ?? "");
   const job = [context.title, context.company].filter(Boolean).join(" at ");
-  $("page-job").textContent = context.matches.length
+  $("page-job").textContent = exact
+    ? `Staged for this job: ${describeStaged(exact)}.`
+    : context.matches.length
     ? `This page looks like ${describe(context.matches[0]!)}.`
     : job
       ? `No saved application matches ${job}. Save one in Tailor first to attach its files.`
       : "Pick which application's files to attach.";
+}
+
+/** "I submitted this", when Tailor attached a staged application's files in this tab. */
+function offerConfirm(tabId: number, context: PageContext): void {
+  const attached = context.attached;
+  $("confirm").hidden = !attached;
+  if (!attached) return;
+  $("confirm-job").textContent =
+    `Tailor attached the staged files for ${attached.role} at ${attached.company} here. ` +
+    "Once you have submitted the form yourself, this records them as sent and closes the tab.";
+  const button = $<HTMLButtonElement>("confirm-submitted");
+  button.onclick = (event) => {
+    if (!event.isTrusted) return;
+    void busy(button, "Recording…", async () => {
+      const what = await ask<string>({ type: "confirm", tabId });
+      $("status").textContent = `Recorded ${what} as applied.`;
+      $("confirm").hidden = true;
+    });
+  };
 }
 
 /** Where the job is decides the work authorization answers; shown only when the user keeps them per country. */
@@ -149,9 +206,18 @@ async function main(): Promise<void> {
   ask<PageContext>({ type: "context", tabId })
     .then((reply) => {
       // An older background worker (still running until the extension reloads) leaves newer fields out.
-      const context = { ...page, ...reply, countries: reply.countries ?? [], jobCountry: reply.jobCountry ?? "" };
+      const context = {
+        ...page,
+        ...reply,
+        countries: reply.countries ?? [],
+        jobCountry: reply.jobCountry ?? "",
+        attempts: reply.attempts ?? [],
+        attemptMatch: reply.attemptMatch ?? null,
+        attached: reply.attached ?? null,
+      };
       fillApplications(context);
       fillJobCountry(context);
+      offerConfirm(tabId, context);
     })
     .catch(showError);
   restoreDrafts(tabId).catch(showError);
@@ -176,7 +242,7 @@ async function main(): Promise<void> {
   fill.addEventListener("click", () =>
     busy(fill, "Filling…", async () => {
       const options: FillOptions = {
-        applicationId: $<HTMLSelectElement>("application").value || null,
+        ...picked(),
         jobCountry: jobCountry(),
         attachResume: $<HTMLInputElement>("attach-resume").checked,
         attachLetter: $<HTMLInputElement>("attach-letter").checked,

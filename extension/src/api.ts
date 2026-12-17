@@ -28,6 +28,16 @@ export async function saveSettings(settings: Settings): Promise<void> {
   await chrome.storage.local.set({ base: checkBase(settings.base), token: settings.token.trim() });
 }
 
+/** Whether to fill a staged application's form by itself when its page opens; on unless switched off in Options. */
+export async function loadAutoFill(): Promise<boolean> {
+  const stored = await chrome.storage.local.get("autoFill");
+  return stored.autoFill !== false;
+}
+
+export async function saveAutoFill(on: boolean): Promise<void> {
+  await chrome.storage.local.set({ autoFill: on });
+}
+
 export class ApiError extends Error {}
 
 async function detail(response: Response): Promise<string> {

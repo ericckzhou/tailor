@@ -32,9 +32,26 @@ A Chrome/Edge extension (Manifest V3) that works alongside Tailor on your machin
   answers** keeps it on the Profile tab so the next form with that question fills without the AI.
   Drafting takes a while, so you can close the popup: the drafts are there when you open it again on
   the same page.
+- **Auto-fill for staged applications** (on by default; **Fill automatically on job forms** in
+  Options): after **Save and apply** in Tailor stages a job, opening that job's application form on
+  Greenhouse, Lever, Ashby or Workday fills it by itself. Tailor picks the staged application
+  only when its job key is exactly this page's job (never a guess). The resume and cover letter go on
+  first; the extension then waits until the page has been still for 1.5 s (15 s at most) while the
+  site reads the resume, and fills only what is still empty, so fields the site filled from the
+  resume and fields you typed are left alone. On Workday this happens on the step with the upload.
+  Each staged version fills once per tab; **Stop filling** turns auto-fill off for that tab. Other
+  sites (an embedded form on a company's own page) use **Fill this form**, where staged
+  applications are listed first under **Files from** for you to pick.
+- **I submitted this**: you check the form and click Submit yourself. Then, on the site's "application
+  received" page (or from the popup at any time), **I submitted this** records the documents the
+  extension attached in that tab as sent, exactly that version, and closes the tab once Tailor has
+  saved it. Only your own click counts: a click made by a page script is ignored. If Tailor refuses
+  (say the job was staged again after the files went on), the tab stays open with the reason, and the
+  **To apply** page in Tailor can confirm, cancel or mark it not sent.
 
-It runs only when you click it (`activeTab`), and it only ever talks to Tailor on `127.0.0.1` or
-`localhost`.
+Clicking it uses `activeTab`. Auto-fill and the confirmation only run on the job sites in the
+manifest's host permissions, which it already had; it asks for no new permission. It only ever talks
+to Tailor on `127.0.0.1` or `localhost`, and it never clicks Submit or Next.
 
 ## Install
 

@@ -3,6 +3,7 @@
  * Application Questions...). Each step is filled once, when its fields appear; nothing is tried twice,
  * nothing is clicked to move on, and nothing is submitted.
  */
+import { adapterKeys } from "./adapters";
 import { collectFields, hasAnswer } from "./fields";
 import { fillForm, type FillData, type FillReport } from "./fill";
 import { findSections } from "./history";
@@ -93,4 +94,44 @@ export function watchSteps(doc: Document, data: FillData, options: WatchOptions)
       clear();
     },
   };
+}
+
+/** How long the page must stay still after the resume goes on, and the longest wait regardless. */
+export const ATTACH_QUIET = { quietMs: 1500, maxMs: 15000 };
+
+/**
+ * Resolve once ``doc`` has had no changes for ``quietMs``, or after ``maxMs`` at most: a site that reads
+ * the uploaded resume fills fields from it meanwhile, and those then count as answered. ``ignore`` skips
+ * changes that are not the page's own.
+ */
+export function waitForQuiet(
+  doc: Document,
+  { quietMs, maxMs }: { quietMs: number; maxMs: number } = ATTACH_QUIET,
+  ignore: (mutation: MutationRecord) => boolean = () => false,
+): Promise<void> {
+  return new Promise((resolve) => {
+    let still: ReturnType<typeof setTimeout>;
+    const done = () => {
+      observer.disconnect();
+      clearTimeout(still);
+      clearTimeout(most);
+      resolve();
+    };
+    const observer = new MutationObserver((mutations) => {
+      if (mutations.every(ignore)) return;
+      clearTimeout(still);
+      still = setTimeout(done, quietMs);
+    });
+    observer.observe(doc.body ?? doc.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+    still = setTimeout(done, quietMs);
+    const most = setTimeout(done, maxMs);
+  });
+}
+
+/**
+ * Whether ``doc`` is an application form: the page's tracking system shows its resume upload (on Workday,
+ * the step that has it). A posting page with only an Apply button is not one.
+ */
+export function isApplicationForm(doc: Document, host: string): boolean {
+  return [...adapterKeys(doc, host).values()].includes("resume");
 }

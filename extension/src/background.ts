@@ -1,7 +1,17 @@
 /** The background worker: the only part that talks to Tailor, and the only part that touches pages. */
-import { ApiError, getBase64, getJson, loadSettings, postJson, type Settings } from "./api";
+import { ApiError, getBase64, getJson, loadAutoFill, loadSettings, postJson, type Settings } from "./api";
 import { clearDrafts, draft, fillDraft, keepDraft, loadDrafts, pageKey, unstarDraft } from "./drafting";
-import type { Application, FillOptions, PageContext, PageRequest, Reply, Request, TabReport } from "./messages";
+import type {
+  Application,
+  Attached,
+  FillOptions,
+  PageContext,
+  PageRequest,
+  Reply,
+  Request,
+  StagedAttempt,
+  TabReport,
+} from "./messages";
 import { type Answers, ELSEWHERE } from "./page/answers";
 import type { FillData, FillReport, FilePayload } from "./page/fill";
 import type { History } from "./page/history";
@@ -41,15 +51,50 @@ async function context(settings: Settings, tabId: number): Promise<PageContext> 
   if (tab.url && /^https?:/.test(tab.url)) query.set("url", tab.url);
   if (posting?.company) query.set("company", posting.company);
   if (posting?.title) query.set("role", posting.title);
-  const [found, saved, place] = await Promise.all([
+  const [found, saved, place, staged, attemptMatch, attached] = await Promise.all([
     getJson<{ matches: Application[]; recent: Application[] }>(settings, `/api/ext/applications?${query}`),
     answers(settings),
     jobPlace(tabId),
+    // The rest of the popup still works without them (an older Tailor has no staged applications).
+    getJson<{ attempts: StagedAttempt[] }>(settings, "/api/ext/attempts").catch(() => ({ attempts: [] })),
+    matchFor(settings, tab.url).then((m) => m?.id ?? null),
+    attachedIn(tabId),
   ]);
   const countries = (saved.work_rights ?? []).map((r) => r.country);
   // Somewhere else only when the place names another country or region; a bare city is unknown.
   const jobCountry = jobCountryFor(place, countries, saved.answers, ELSEWHERE);
-  return { title: posting?.title ?? "", company: posting?.company ?? "", ...found, place, countries, jobCountry };
+  const attempts = staged.attempts.filter((a) => a.manifest);
+  return {
+    title: posting?.title ?? "",
+    company: posting?.company ?? "",
+    ...found,
+    place,
+    countries,
+    jobCountry,
+    attempts,
+    attemptMatch,
+    attached,
+  };
+}
+
+/** The staged application for exactly this page's job (by its job key, never a guess), or null. */
+interface AttemptMatch {
+  id: string;
+  generation: number;
+  manifest_sha256: string;
+  company: string;
+  role: string;
+  has_letter: boolean;
+}
+
+async function matchFor(settings: Settings, url: string | undefined): Promise<AttemptMatch | null> {
+  if (!url || !/^https:/.test(url)) return null;
+  try {
+    const found = await getJson<{ match: AttemptMatch | null }>(settings, `/api/ext/attempts/match?${new URLSearchParams({ url })}`);
+    return found.match;
+  } catch {
+    return null; // a link Tailor won't key matches nothing
+  }
 }
 
 /** The posting's location line, from whichever frame shows one. */
@@ -90,7 +135,29 @@ async function answers(settings: Settings): Promise<Answers> {
   return { answers: body.answers, custom: body.custom, work_rights: body.work_rights ?? [], employers: body.employers ?? [] };
 }
 
+/** A staged application's files, exactly the generation named; refused once it is no longer waiting to be sent. */
+async function stagedFiles(
+  settings: Settings,
+  attempt: { id: string; generation: number },
+  { resume, letter }: { resume: boolean; letter: boolean },
+): Promise<{ files: FillData["files"]; staged: StagedAttempt }> {
+  const { attempts } = await getJson<{ attempts: StagedAttempt[] }>(settings, "/api/ext/attempts");
+  const staged = attempts.find((a) => a.id === attempt.id && a.generation === attempt.generation);
+  if (!staged?.manifest) throw new ApiError("Those staged files changed or were sent already. Open the popup again.");
+  const base = `/api/ext/attempts/${encodeURIComponent(staged.id)}/generations/${staged.generation}`;
+  const files: FillData["files"] = {};
+  if (resume) files.resume = { name: staged.manifest.resume.filename, base64: await getBase64(settings, `${base}/resume.pdf`) };
+  if (letter && staged.manifest.letter) {
+    files.cover_letter = { name: staged.manifest.letter.filename, base64: await getBase64(settings, `${base}/letter.pdf`) };
+  }
+  return { files, staged };
+}
+
 async function files(settings: Settings, options: FillOptions): Promise<FillData["files"]> {
+  if (options.attempt) {
+    const want = { resume: options.attachResume, letter: options.attachLetter };
+    return (await stagedFiles(settings, options.attempt, want)).files;
+  }
   if (!options.applicationId) return {};
   const app = await getJson<Application>(settings, `/api/ext/applications/${encodeURIComponent(options.applicationId)}`);
   const base = `/api/ext/applications/${encodeURIComponent(app.id)}`;
@@ -133,11 +200,17 @@ async function fill(settings: Settings, tabId: number, options: FillOptions): Pr
     history: await history(settings, options),
   };
   await inject(tabId);
+  // A staged application's files going on now binds this tab to them, for "I submitted this".
+  const staging = options.attempt && Object.keys(data.files).length > 0;
+  const confirmable = staging || (await attachedIn(tabId)) !== null;
   const report = merge(
-    await inFrames(tabId, (d: FillData, follow: boolean, save: boolean) => globalThis.__tailor?.fill(d, follow, save),
-      [data, options.follow, options.autosave ?? false],
+    await inFrames(
+      tabId,
+      (d: FillData, follow: boolean, save: boolean, confirm: boolean) => globalThis.__tailor?.fill(d, follow, save, confirm),
+      [data, options.follow, options.autosave ?? false, confirmable],
     ),
   );
+  if (staging && report.attached.length) await bindStaged(settings, tabId, options.attempt!);
   if (options.follow) await follow(tabId, options);
   else await unfollow(tabId);
   return report;
@@ -160,6 +233,155 @@ async function follow(tabId: number, options: FillOptions): Promise<void> {
 
 async function unfollow(tabId: number): Promise<void> {
   await chrome.storage.session.remove(followKey(tabId));
+}
+
+// What Tailor offered to attach in a tab (waiting for the form), what it attached there, and whether the
+// user stopped filling the tab. Kept in session storage, so they go when the browser closes.
+const armedKey = (tabId: number) => `armed:${tabId}`;
+const attachedKey = (tabId: number) => `attached:${tabId}`;
+const stoppedKey = (tabId: number) => `stopped:${tabId}`;
+
+interface Armed extends Attached {
+  jobCountry: string;
+}
+
+async function attachedIn(tabId: number): Promise<Attached | null> {
+  const key = attachedKey(tabId);
+  return ((await chrome.storage.session.get(key))[key] as Attached | undefined) ?? null;
+}
+
+/** The popup's fill put a staged application's files on this tab's form. */
+async function bindStaged(settings: Settings, tabId: number, attempt: { id: string; generation: number }): Promise<void> {
+  const { attempts } = await getJson<{ attempts: StagedAttempt[] }>(settings, "/api/ext/attempts");
+  const staged = attempts.find((a) => a.id === attempt.id && a.generation === attempt.generation);
+  if (!staged?.manifest || !staged.manifest_sha256) return;
+  const value: Attached = {
+    attemptId: staged.id,
+    generation: staged.generation,
+    manifest_sha256: staged.manifest_sha256,
+    company: staged.manifest.company,
+    role: staged.manifest.role,
+  };
+  await chrome.storage.session.set({ [attachedKey(tabId)]: value });
+}
+
+/** Whether ``url`` is on a job site the manifest lets the extension into (https only, never Tailor itself). */
+export function onJobSite(url: string, patterns: string[] = chrome.runtime.getManifest().host_permissions ?? []): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  return patterns.some((pattern) => {
+    const found = /^https:\/\/(\*\.)?([^/*]+)\/\*$/.exec(pattern);
+    if (!found) return false;
+    const [, any, host] = found;
+    return parsed.hostname === host || (!!any && parsed.hostname.endsWith(`.${host}`));
+  });
+}
+
+/**
+ * A job site's page finished loading: when exactly one staged application is this page's job, hand the
+ * page its files and answers to fill once the form shows. Nothing happens when auto-fill is off, the user
+ * stopped filling this tab, Tailor already follows the tab, or this generation was attached here already.
+ */
+async function autoFill(tabId: number, url: string | undefined): Promise<void> {
+  if (!url || !onJobSite(url)) return;
+  const keys = [followKey(tabId), stoppedKey(tabId), attachedKey(tabId)];
+  const stored = await chrome.storage.session.get(keys);
+  if (stored[followKey(tabId)] || stored[stoppedKey(tabId)]) return;
+  if (!(await loadAutoFill())) return;
+  const settings = await loadSettings();
+  const match = await matchFor(settings, url);
+  if (!match) return;
+  const done = stored[attachedKey(tabId)] as Attached | undefined;
+  if (done && done.attemptId === match.id && done.generation === match.generation) return;
+
+  const [{ files }, saved, history] = await Promise.all([
+    stagedFiles(settings, match, { resume: true, letter: true }),
+    answers(settings),
+    getJson<History>(settings, "/api/ext/history").catch(() => undefined),
+  ]);
+  await inject(tabId);
+  const countries = (saved.work_rights ?? []).map((r) => r.country);
+  const jobCountry = jobCountryFor(await jobPlace(tabId), countries, saved.answers, ELSEWHERE);
+  const armed: Armed = {
+    attemptId: match.id,
+    generation: match.generation,
+    manifest_sha256: match.manifest_sha256,
+    company: match.company,
+    role: match.role,
+    jobCountry,
+  };
+  await chrome.storage.session.set({ [armedKey(tabId)]: armed });
+  const data: FillData = { ...saved, jobCountry, files, history };
+  await inFrames(tabId, (d: FillData) => globalThis.__tailor?.autoFill(d), [data]);
+}
+
+/** The page put the armed files on its form: bind the tab to them, and keep following the form's steps. */
+async function attachedNow(tabId: number): Promise<void> {
+  const key = armedKey(tabId);
+  const armed = (await chrome.storage.session.get(key))[key] as Armed | undefined;
+  if (!armed) return;
+  const { jobCountry, ...attached } = armed;
+  await chrome.storage.session.set({ [attachedKey(tabId)]: attached });
+  await chrome.storage.session.remove(key);
+  await follow(tabId, {
+    applicationId: null,
+    attempt: null,
+    jobCountry,
+    attachResume: false,
+    attachLetter: false,
+    follow: true,
+    autosave: false,
+  });
+}
+
+/**
+ * "I submitted this": record the documents Tailor attached in this tab as sent, then close the tab. Uses
+ * only what was recorded at attach time, never anything the page says. The tab stays open on any error.
+ */
+async function confirmSubmitted(settings: Settings, tabId: number): Promise<string> {
+  const attached = await attachedIn(tabId);
+  if (!attached) throw new ApiError("Tailor didn't attach a staged application's files in this tab, so there's nothing to confirm here.");
+  const done = await postJson<{ attempt?: { state?: string } }>(
+    settings,
+    `/api/ext/attempts/${encodeURIComponent(attached.attemptId)}/confirm`,
+    { generation: attached.generation, manifest_sha256: attached.manifest_sha256, decision: "submitted" },
+  );
+  const state = done.attempt?.state;
+  if (state !== "applied") {
+    throw new ApiError(`Tailor has your confirmation but couldn't finish saving it (${state ?? "unknown"}). Finish it on the To apply page.`);
+  }
+  await forget(tabId);
+  await chrome.tabs.remove(tabId);
+  return `${attached.role} at ${attached.company}`;
+}
+
+/** Drop everything kept about a tab's application. */
+async function forget(tabId: number): Promise<void> {
+  await chrome.storage.session.remove([armedKey(tabId), attachedKey(tabId), stoppedKey(tabId), followKey(tabId)]);
+}
+
+/** On a page that says the application went in, offer "I submitted this" for what was attached here. */
+async function offerConfirm(tabId: number): Promise<void> {
+  if (!(await attachedIn(tabId))) return;
+  await inject(tabId);
+  await inFrames(tabId, () => globalThis.__tailor?.offerConfirm() ?? false, []);
+}
+
+/** A tab finished loading: fill a followed form again, start an auto-fill, or offer the confirmation. */
+async function loaded(tabId: number, url: string | undefined): Promise<void> {
+  await refollow(tabId, url);
+  for (const step of [() => autoFill(tabId, url), () => offerConfirm(tabId)]) {
+    try {
+      await step();
+    } catch {
+      // Tailor isn't running or connected, or the page can't be scripted: the popup still works.
+    }
+  }
 }
 
 /**
@@ -274,6 +496,8 @@ async function handle(request: Request): Promise<unknown> {
       return unstarDraft(settings, request.tabId, request.id);
     case "clearDrafts":
       return clearDrafts(request.tabId);
+    case "confirm":
+      return confirmSubmitted(settings, request.tabId);
   }
 }
 
@@ -301,6 +525,25 @@ function message(error: unknown): string {
 chrome.runtime.onMessage.addListener((request: Request | PageRequest, sender, respond: (reply: Reply<unknown>) => void) => {
   if (sender.id !== chrome.runtime.id) return false;
   if (sender.tab) {
+    const tabId = sender.tab.id;
+    if (tabId === undefined) return false;
+    if (request.type === "attached") {
+      attachedNow(tabId).then(
+        () => respond({ ok: true, value: null }),
+        (error: unknown) => respond({ ok: false, error: message(error) }),
+      );
+      return true;
+    }
+    if (request.type === "confirmSubmitted") {
+      // Only the tab's own record counts; the message carries nothing else.
+      loadSettings()
+        .then((settings) => confirmSubmitted(settings, tabId))
+        .then(
+          (value) => respond({ ok: true, value }),
+          (error: unknown) => respond({ ok: false, error: message(error) }),
+        );
+      return true;
+    }
     if (request.type === "saveAnswer") {
       saveAnswer(request).then(
         () => respond({ ok: true, value: null }),
@@ -309,16 +552,28 @@ chrome.runtime.onMessage.addListener((request: Request | PageRequest, sender, re
       return true;
     }
     // Otherwise a page's content script may only stop following its own tab.
-    if (request.type !== "stopFollowing" || sender.tab.id === undefined) return false;
-    const tabId = sender.tab.id;
-    // Every frame of the tab stops, not only the one whose checklist was closed.
-    Promise.all([unfollow(tabId), inFrames(tabId, () => globalThis.__tailor?.stop(), [])]).then(
+    if (request.type !== "stopFollowing") return false;
+    // Every frame of the tab stops, not only the one whose checklist was closed; no auto-fill starts here again.
+    Promise.all([
+      unfollow(tabId),
+      chrome.storage.session.remove(armedKey(tabId)),
+      chrome.storage.session.set({ [stoppedKey(tabId)]: true }),
+      inFrames(tabId, () => globalThis.__tailor?.stop(), []),
+    ]).then(
       () => respond({ ok: true, value: null }),
       (error: unknown) => respond({ ok: false, error: message(error) }),
     );
     return true;
   }
-  if (request.type === "stopFollowing" || request.type === "saveAnswer") return false;
+  // A page's requests never come without a tab.
+  if (
+    request.type === "stopFollowing" ||
+    request.type === "saveAnswer" ||
+    request.type === "attached" ||
+    request.type === "confirmSubmitted"
+  ) {
+    return false;
+  }
   handle(request).then(
     (value) => respond({ ok: true, value }),
     (error: unknown) => respond({ ok: false, error: message(error) }),
@@ -328,9 +583,9 @@ chrome.runtime.onMessage.addListener((request: Request | PageRequest, sender, re
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   void clearDrafts(tabId);
-  void unfollow(tabId);
+  void forget(tabId);
 });
 
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
-  if (change.status === "complete") void refollow(tabId, tab.url);
+  if (change.status === "complete") void loaded(tabId, tab.url);
 });
