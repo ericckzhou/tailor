@@ -18,7 +18,7 @@ from pathlib import Path
 __all__ = ["COLUMNS", "DB_FILE", "SCHEMA_VERSION", "connect", "transaction"]
 
 DB_FILE = "tailor.db"
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 11
 
 COLUMNS = (
     "id",
@@ -175,6 +175,61 @@ _V8 = (
     "ALTER TABLE status_suggestions ADD COLUMN event_time TEXT",
 )
 
+# Version 9: the outcome of applying to a queued job. ``apply_status`` is NULL (queued, not
+# attempted yet), staged, blocked, failed or applied (terminal); ``apply_note`` is the one-line
+# reason the outcome endpoint requires for blocked/failed. Backfilled from rows that already have
+# an application saved, so an upgraded database keeps its history. (State machine:
+# .hermes/plans/2026-12-15_030100-tailor-autoapply.md.)
+_V9 = (
+    "ALTER TABLE queue ADD COLUMN apply_status TEXT",
+    "ALTER TABLE queue ADD COLUMN apply_note TEXT",
+    "UPDATE queue SET apply_status = 'applied' WHERE application_id IS NOT NULL",
+)
+
+
+# V11 is additive: no historical row is promoted into a confirmed attempt.
+_V11 = (
+    """CREATE TABLE application_attempts (
+        id TEXT PRIMARY KEY NOT NULL,
+        job_key TEXT NOT NULL,
+        queue_id TEXT,
+        state TEXT NOT NULL CHECK (state IN (
+            'staged', 'awaiting_confirmation', 'submission_unknown',
+            'confirmed_pending_archive', 'applied', 'cancelled', 'not_submitted'
+        )),
+        generation INTEGER NOT NULL CHECK (generation > 0),
+        created_at TEXT NOT NULL,
+        approved_at TEXT,
+        review_digest TEXT,
+        approved_generation INTEGER,
+        confirmed_at TEXT,
+        confirmation_note TEXT,
+        resolved_at TEXT,
+        archive_id TEXT UNIQUE,
+        application_pk INTEGER UNIQUE REFERENCES applications(pk),
+        CHECK (state NOT IN ('awaiting_confirmation', 'submission_unknown', 'confirmed_pending_archive', 'applied')
+               OR (approved_at IS NOT NULL AND review_digest IS NOT NULL AND approved_generation IS generation)),
+        CHECK (state NOT IN ('confirmed_pending_archive', 'applied') OR (confirmed_at IS NOT NULL AND archive_id IS NOT NULL)),
+        CHECK ((state = 'applied') = (application_pk IS NOT NULL))
+    )""",
+    "CREATE UNIQUE INDEX attempts_job_live ON application_attempts(job_key) WHERE state NOT IN ('cancelled', 'not_submitted')",
+    "CREATE UNIQUE INDEX attempts_queue_live ON application_attempts(queue_id) WHERE state NOT IN ('cancelled', 'not_submitted')",
+    """CREATE TABLE application_generations (
+        attempt_id TEXT NOT NULL REFERENCES application_attempts(id),
+        number INTEGER NOT NULL CHECK (number > 0),
+        manifest TEXT NOT NULL,
+        manifest_sha256 TEXT NOT NULL,
+        frozen TEXT NOT NULL,
+        resume_pdf BLOB NOT NULL,
+        letter_pdf BLOB,
+        PRIMARY KEY (attempt_id, number)
+    )""",
+    """CREATE TRIGGER application_generation_immutable BEFORE UPDATE ON application_generations
+        BEGIN SELECT RAISE(ABORT, 'staged generation is immutable'); END""",
+    """CREATE TRIGGER application_generation_no_delete BEFORE DELETE ON application_generations
+        BEGIN SELECT RAISE(ABORT, 'staged generation is immutable'); END""",
+)
+
 
 def _migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -213,6 +268,20 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 conn.execute(statement)
         if version < 8:
             for statement in _V8:
+                conn.execute(statement)
+        if version < 9:
+            for statement in _V9:
+                conn.execute(statement)
+        if version < 10:
+            # Some V9 files ran a broken V8 migration that added applied_at instead.
+            # Keep that column and any values: they are not known to be event times.
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(status_suggestions)")}
+            if "event_time" not in columns:
+                if not {"event_date", "applied_at"} <= columns:
+                    raise RuntimeError("unexpected status_suggestions schema; cannot repair event_time")
+                conn.execute("ALTER TABLE status_suggestions ADD COLUMN event_time TEXT")
+        if version < 11:
+            for statement in _V11:
                 conn.execute(statement)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

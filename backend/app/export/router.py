@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import asdict
 from datetime import date
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, HTTPException, Path, Query, Request, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -14,9 +16,14 @@ from app.export.archive import (
     ApplicationNotFound,
     ApplicationRequest,
     ApplicationStatus,
+    ArchiveProtected,
     JobUrl,
+    PreparedArchive,
     export_document,
+    prepare_archive,
 )
+from app.export.attempts import ApplicationAttempts, AttemptConflict, AttemptNotFound
+from app.export.identity import job_key
 from app.export.events import ApplicationEvents, EventBody, EventNotFound
 from app.export.matching import find_earlier
 from app.export.fit import FitResult, tailor_to_fit
@@ -26,14 +33,13 @@ from app.letter.model import CoverLetter
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
 from app.preferences.router import apply_auto_reject
-from app.profile.store import ProfileStore
+from app.profile.store import ProfileStore, profile_version
 from app.tailor.compensation import Compensation, guess_compensation
 from app.tailor.plan import TailorOptions, tailor
 from app.tailor.posting import MAX_POSTING_CHARS
 from app.tailor.arrangement import Arrangement
 from app.tailor.rewordings import AddedTerms, Rewordings, WordingChoices
 from app.tailor.skill_edits import SkillEdits
-from app.to_apply.store import QueueNotFound
 
 __all__ = ["router"]
 
@@ -54,8 +60,8 @@ class CreateApplicationBody(ApplicationRequest):
     arrangement: Arrangement = Arrangement()
     # Sent along with the resume; every paragraph must pass its fact-check.
     cover_letter: CoverLetter | None = None
-    # The queued job this application is for; it is marked applied once the application is saved.
-    queue_id: str | None = Field(default=None, max_length=60)
+    # Optional queue association. Staging never marks this job applied.
+    queue_id: str | None = Field(default=None, pattern=r"^q_[A-Za-z0-9_-]{8,40}$")
 
     @model_validator(mode="after")
     def _options_need_posting(self) -> "CreateApplicationBody":
@@ -148,10 +154,12 @@ def profile_pdf(request: Request) -> Response:
     return Response(pdf, media_type="application/pdf", headers=_attachment(doc.filename))
 
 
-@router.post("/api/applications", status_code=status.HTTP_201_CREATED)
-def create_application(body: CreateApplicationBody, request: Request) -> dict:
-    resume = _profile(request)
-    compiler = _compiler(request)
+@router.post("/api/applications", status_code=status.HTTP_410_GONE)
+def create_application() -> None:
+    raise HTTPException(410, "direct archive creation was retired; stage and confirm an application attempt")
+
+
+def _prepare_stage(body: CreateApplicationBody, resume: Resume, compiler: Compiler) -> PreparedArchive:
     if body.cover_letter is not None:
         checks = check_letter(
             body.cover_letter, resume, default_lexicon(),
@@ -191,18 +199,138 @@ def create_application(body: CreateApplicationBody, request: Request) -> dict:
                 "arrangement": {} if body.arrangement.is_empty() else body.arrangement.model_dump(),
             }
             edits = {kind: edit for kind, edit in made.items() if edit}
-        record = _archive(request).create(
+        return prepare_archive(
             resume, body, compiler, tailored=body.posting is not None, coverage=coverage,
             posting=body.posting, report=report, edits=edits, pay=body.pay(), letter=body.cover_letter,
         )  # fmt: skip
     except CompileError as exc:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
-    if body.queue_id is not None:
-        try:
-            request.app.state.queue.mark_applied(body.queue_id, record.id)
-        except QueueNotFound:
-            pass  # removed from the queue meanwhile; the application stands on its own
-    return record.model_dump()
+
+
+AttemptId = Annotated[str, Path(pattern=r"^a_[0-9a-f]{32}$")]
+
+
+class ReviewBinding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    generation: int = Field(gt=0, strict=True)
+    manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class Approval(ReviewBinding):
+    decision: Literal["approve_for_manual_submission"]
+
+
+class Confirmation(ReviewBinding):
+    decision: Literal["submitted"]
+    note: str | None = Field(default=None, max_length=500)
+
+
+class Resolution(ReviewBinding):
+    decision: Literal["cancelled", "submission_unknown", "not_submitted"]
+
+
+class RestageBody(CreateApplicationBody):
+    previous_generation: int = Field(gt=0, strict=True)
+
+
+class EmptyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def _attempts(request: Request) -> ApplicationAttempts:
+    return request.app.state.attempts
+
+
+def _trusted_review(request: Request) -> None:
+    # The middleware has already validated the supplied Origin, UI header and JSON body.
+    # A client without Origin cannot use the human review/attestation surface.
+    if not request.headers.get("origin"):
+        raise HTTPException(403, "review actions require a trusted local UI Origin")
+
+
+def _attempt_action(action, *args, **kwargs):
+    try:
+        return action(*args, **kwargs)
+    except AttemptNotFound as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except AttemptConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (OSError, sqlite3.OperationalError, sqlite3.IntegrityError) as exc:
+        raise HTTPException(503, "local storage operation failed; inspect this attempt before retrying") from exc
+
+
+def _stage(request: Request, body: CreateApplicationBody, attempt_id: str | None = None,
+           previous_generation: int | None = None) -> dict:
+    service = _attempts(request)
+    queue_revision = None
+    if body.queue_id:
+        queued, queue_revision = _attempt_action(service.queue_snapshot, body.queue_id)
+        if (body.posting is not None and body.posting != queued["posting"]) or (
+            queued["job_url"] and body.job_url is not None and body.job_url != queued["job_url"]
+        ):
+            raise HTTPException(409, "posting and job URL must match the current queue item")
+        body = body.model_copy(update={"posting": queued["posting"], "job_url": queued["job_url"] or body.job_url})
+    try:
+        job_key(body.job_url, body.company, body.role)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    resume = _profile(request)
+    draft = _prepare_stage(body, resume, _compiler(request))
+    return _attempt_action(service.stage, draft, body.model_dump(mode="json", by_alias=True),
+                           queue_id=body.queue_id, queue_revision=queue_revision, profile_revision=profile_version(resume),
+                           attempt_id=attempt_id, previous_generation=previous_generation)
+
+
+@router.post("/api/application-attempts", status_code=201)
+def stage_application(body: CreateApplicationBody, request: Request) -> dict:
+    return _stage(request, body)
+
+
+@router.post("/api/application-attempts/{attempt_id}/restage", status_code=201)
+def restage_application(attempt_id: AttemptId, body: RestageBody, request: Request) -> dict:
+    stage = CreateApplicationBody.model_validate(body.model_dump(exclude={"previous_generation"}))
+    return _stage(request, stage, attempt_id, body.previous_generation)
+
+
+@router.get("/api/application-attempts")
+def list_attempts(request: Request) -> dict:
+    return {"attempts": _attempt_action(_attempts(request).list_attempts)}
+
+
+@router.get("/api/application-attempts/{attempt_id}")
+def get_attempt(attempt_id: AttemptId, request: Request) -> dict:
+    return _attempt_action(_attempts(request).get, attempt_id)
+
+
+@router.get("/api/application-attempts/{attempt_id}/generations/{number}/{kind}.pdf")
+def staged_pdf(attempt_id: AttemptId, number: Annotated[int, Path(gt=0)], kind: Literal["resume", "letter"], request: Request) -> Response:
+    pdf, filename = _attempt_action(_attempts(request).artifact, attempt_id, number, kind)
+    return Response(pdf, media_type="application/pdf", headers=_attachment(filename))
+
+
+@router.post("/api/application-attempts/{attempt_id}/approve")
+def approve_application(attempt_id: AttemptId, body: Approval, request: Request) -> dict:
+    _trusted_review(request)
+    resume = request.app.state.store.load()
+    return _attempt_action(_attempts(request).approve, attempt_id, body.generation, body.manifest_sha256,
+                           profile_version(resume) if resume else None)
+
+
+@router.post("/api/application-attempts/{attempt_id}/confirm")
+def confirm_application(attempt_id: AttemptId, body: Confirmation, request: Request) -> dict:
+    _trusted_review(request)
+    return _attempt_action(_attempts(request).confirm, attempt_id, body.generation, body.manifest_sha256, body.note)
+
+
+@router.post("/api/application-attempts/{attempt_id}/resolve")
+def resolve_application(attempt_id: AttemptId, body: Resolution, request: Request) -> dict:
+    _trusted_review(request)
+    return _attempt_action(_attempts(request).resolve, attempt_id, body.generation, body.manifest_sha256, body.decision)
+
+
+@router.post("/api/application-attempts/{attempt_id}/finalize")
+def finalize_application(attempt_id: AttemptId, body: EmptyBody, request: Request) -> dict:
+    return _attempt_action(_attempts(request).finalize, attempt_id)
 
 
 @router.get("/api/applications")
@@ -232,6 +360,11 @@ def earlier_applications(
 @router.put("/api/applications/{application_id}/status")
 def update_application_status(application_id: str, body: StatusBody, request: Request) -> dict:
     try:
+        if body.status == "applied":
+            existing = _archive(request).get(application_id)
+            if existing.status != "applied":
+                raise HTTPException(409, "the recruiting status endpoint cannot mark a submission applied")
+            return existing.model_dump()
         return _archive(request).set_status(application_id, body.status).model_dump()
     except ApplicationNotFound as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such application") from exc
@@ -243,6 +376,8 @@ def remove_application(application_id: str, request: Request) -> dict:
         _archive(request).remove(application_id)
     except ApplicationNotFound as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such application") from exc
+    except ArchiveProtected as exc:
+        raise HTTPException(409, str(exc)) from exc
     return {"removed": application_id}
 
 

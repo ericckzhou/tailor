@@ -1,5 +1,6 @@
 # Personal data, application records and generated documents: never commit
 private/
+.hermes/
 *.db
 *.db-journal
 *.sqlite3

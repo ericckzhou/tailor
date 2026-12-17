@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import os
 import secrets
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -15,6 +17,7 @@ from app.answers.store import AnswerStore
 from app.core.config import Settings
 from app.core.security import GuardMiddleware, GuardPolicy
 from app.export.archive import ApplicationArchive
+from app.export.attempts import ApplicationAttempts
 from app.export.router import router as export_router
 from app.extension.captures import CaptureBox
 from app.extension.pairing import PairingStore
@@ -78,10 +81,17 @@ def create_app(
     unfinished; off, they wait until ``app.state.prep.drain()`` (tests).
     """
     settings = settings or Settings.from_env()
-    app = FastAPI(title="tailor", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        await run_in_threadpool(app.state.attempts.recover)
+        yield
+
+    app = FastAPI(title="tailor", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.settings = settings
     app.state.store = ProfileStore(settings.home)
     app.state.applications = ApplicationArchive(settings.home)
+    app.state.attempts = ApplicationAttempts(app.state.applications)
     app.state.preferences = PreferencesStore(settings.home)
     app.state.answers = AnswerStore(settings.home)
     app.state.queue = JobQueue(settings.home)
