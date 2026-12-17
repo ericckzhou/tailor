@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
+from app.export.store import connect
 from app.latex.importer import import_resume
 from app.main import create_app
 from app.profile.store import ProfileStore
@@ -144,3 +145,87 @@ def test_routes_need_the_extension_token(client, ext, path):
     assert client.get(path, headers={"X-Tailor-Client": "ui"}).status_code == 401
     assert client.get(path, headers=UI).status_code == 403  # the app's own Origin is not an extension's
     assert client.get(path, headers=ext).status_code == 200
+
+
+# -- "I submitted this" from the extension -------------------------------------------------------
+
+
+def confirm(client: TestClient, ext: dict[str, str], staged: dict, **changes):
+    body = {"generation": staged["generation"], "manifest_sha256": staged["manifest_sha256"], "decision": "submitted", **changes}
+    return client.post(f"/api/ext/attempts/{staged['id']}/confirm", json=body, headers=ext)
+
+
+def test_confirm_archives_exactly_the_attached_generation(client, ext):
+    staged = stage(client, LEVER)
+    done = confirm(client, ext, staged)
+    assert done.status_code == 200, done.text
+    body = done.json()
+    assert body["attempt"]["state"] == "applied"
+    records = client.get("/api/applications", headers=UI).json()["applications"]
+    assert [r["id"] for r in records] == [body["record"]["id"]]
+    archived = client.get(f"/api/applications/{body['record']['id']}/resume.pdf", headers=UI)
+    assert hashlib.sha256(archived.content).hexdigest() == staged["manifest"]["resume"]["sha256"]
+    # Once applied the job is no longer offered for filling.
+    assert match(client, ext, LEVER).json() == {"match": None}
+
+
+def test_confirm_again_changes_nothing(client, ext):
+    staged = stage(client, LEVER)
+    first = confirm(client, ext, staged).json()
+    again = confirm(client, ext, staged)
+    assert again.status_code == 200
+    assert again.json()["record"] == first["record"] and again.json()["attempt"]["state"] == "applied"
+    assert len(client.get("/api/applications", headers=UI).json()["applications"]) == 1
+
+
+def test_confirm_notes_profile_drift_instead_of_refusing(client, ext, home, sample_tex):
+    staged = stage(client, LEVER)
+    ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-12-01"))  # edited after staging
+    review = {"generation": 1, "manifest_sha256": staged["manifest_sha256"], "decision": "approve_for_manual_submission"}
+    assert client.post(f"{ROOT}/{staged['id']}/approve", json=review, headers=UI).status_code == 409  # drift is real
+    done = confirm(client, ext, staged, note="sent from the form")
+    assert done.status_code == 200, done.text
+    attempt_id = staged["id"]
+    with connect(home / "tailor.db") as conn:  # the note isn't in any response
+        note = conn.execute("SELECT confirmation_note FROM application_attempts WHERE id = ?", (attempt_id,)).fetchone()[0]
+    assert note == "sent from the form | warning: profile changed since staging"
+
+
+def test_confirm_refuses_documents_from_an_earlier_generation(client, ext):
+    staged = stage(client, LEVER)
+    job = {"company": "Example", "role": "Analyst", "job_url": LEVER, "posting": "Python and SQL", "previous_generation": 1}
+    assert client.post(f"{ROOT}/{staged['id']}/restage", json=job, headers=UI).status_code == 201
+    refused = confirm(client, ext, staged)
+    assert refused.status_code == 409
+    assert "not the current generation" in refused.json()["detail"]
+    assert client.get("/api/applications", headers=UI).json()["applications"] == []
+
+
+def test_confirm_refuses_a_wrong_digest(client, ext):
+    staged = stage(client, LEVER)
+    assert confirm(client, ext, staged, manifest_sha256="0" * 64).status_code == 409
+
+
+def test_confirm_refuses_a_cancelled_attempt(client, ext):
+    staged = stage(client, LEVER)
+    cancel = {"decision": "cancelled", "generation": 1, "manifest_sha256": staged["manifest_sha256"]}
+    client.post(f"{ROOT}/{staged['id']}/resolve", json=cancel, headers=UI)
+    assert confirm(client, ext, staged).status_code == 409
+
+
+def test_confirm_body_is_strict(client, ext):
+    staged = stage(client, LEVER)
+    assert confirm(client, ext, staged, decision="approve_for_manual_submission").status_code == 422
+    assert confirm(client, ext, staged, state="applied").status_code == 422
+
+
+def test_confirm_needs_the_extension_token(client, ext):
+    staged = stage(client, LEVER)
+    body = {"generation": 1, "manifest_sha256": staged["manifest_sha256"], "decision": "submitted"}
+    path = f"/api/ext/attempts/{staged['id']}/confirm"
+    assert client.post(path, json=body).status_code == 401
+    assert client.post(path, json=body, headers={"X-Tailor-Client": "ui"}).status_code == 401
+    assert client.post(path, json=body, headers=UI).status_code == 403
+    agent = client.post("/api/agent/pair", json={}, headers=UI).json()["token"]
+    assert client.post(path, json=body, headers={"Authorization": f"Bearer {agent}"}).status_code in {401, 403}
+    assert client.get("/api/applications", headers=UI).json()["applications"] == []

@@ -23,7 +23,9 @@ from app.core.security import EXTENSION_PREFIX
 from app.export.archive import ApplicationArchive, ApplicationNotFound, ApplicationRecord, JobUrl
 from app.export.matching import find_earlier, normalize_url
 from app.export.identity import job_key
-from app.export.router import AttemptId, _attempt_action, _attempts, application_letter_pdf, application_pdf, staged_pdf
+from app.export.router import (
+    AttemptId, Confirmation, _attempt_action, _attempts, application_letter_pdf, application_pdf, staged_pdf,
+)
 from app.extension.captures import Capture, CaptureBox
 from app.to_apply.answers import prepared_drafts
 from app.to_apply.router import queue_job
@@ -34,7 +36,7 @@ from app.extension.pairing import PairingStore
 from app.letter.check import check_passage
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
-from app.profile.store import ProfileStore, _yaml
+from app.profile.store import ProfileStore, _yaml, profile_version
 from app.rewrite.provider import RewriterError, RewriterTimeout
 from app.rewrite.router import _required_rewriter
 from app.screening.draft import (
@@ -222,6 +224,15 @@ def extension_attempt_pdf(
     attempt_id: AttemptId, number: Annotated[int, Path(gt=0)], kind: Literal["resume", "letter"], request: Request,
 ) -> Response:
     return staged_pdf(attempt_id, number, kind, request)
+
+
+@ext_router.post("/attempts/{attempt_id}/confirm")
+def extension_attempt_confirm(attempt_id: AttemptId, body: Confirmation, request: Request) -> dict:
+    """The user clicked "I submitted this" in the extension, for the documents it attached in that tab:
+    approve, confirm and archive them as sent. Drift since staging is noted, not refused."""
+    resume = request.app.state.store.load()
+    return _attempt_action(_attempts(request).confirm_submitted, attempt_id, body.generation, body.manifest_sha256,
+                           body.note, profile_version(resume) if resume else None)
 
 
 @ext_router.get("/history")
