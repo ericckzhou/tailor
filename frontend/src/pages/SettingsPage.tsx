@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/endpoints";
+import { AgentCard } from "../components/AgentCard";
 import { ExtensionCard } from "../components/ExtensionCard";
 import { ErrorNotice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
@@ -111,10 +112,11 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader step="Configure" title="Settings">
-        <p className="lead">How tailor treats your applications, the browser extension, and pal.</p>
+        <p className="lead">How tailor treats your applications, the browser extension, the agent, and pal.</p>
       </PageHeader>
       <AutoReject />
       <ExtensionCard />
+      <AgentCard />
       <PalCard />
     </>
   );

@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.export.store import DB_FILE, connect, transaction
 
-__all__ = ["JobQueue", "PREP_PENDING", "QueueItem", "QueueNotFound", "AlreadyQueued", "same_link", "summarize", "within_link"]
+__all__ = ["JobQueue", "OUTCOMES", "PREP_PENDING", "QueueConflict", "QueueItem", "QueueNotFound", "AlreadyQueued", "same_link", "summarize", "within_link", "link_application"]
 
 log = logging.getLogger(__name__)
 
@@ -29,9 +29,19 @@ PREP_PENDING = ("waiting", "preparing")
 
 _ID = re.compile(r"^q_[A-Za-z0-9_-]{8,40}$")
 
+# What applying to a job came to, short of applying: set by POST /api/queue/{id}/outcome. "applied"
+# is only ever set together with ``application_id``, when the application is recorded.
+OUTCOMES = ("blocked", "failed")
+# Attempt states past approval: the submission may have happened, so the job's outcome is no longer open.
+_SUBMITTING = ("awaiting_confirmation", "submission_unknown", "confirmed_pending_archive", "applied")
+
 
 class QueueNotFound(LookupError):
     """No queued job has that id."""
+
+
+class QueueConflict(ValueError):
+    """The job is in a state that refuses this change."""
 
 
 class AlreadyQueued(ValueError):
@@ -55,6 +65,8 @@ class QueueItem(BaseModel):
     applied_at: str | None = None
     prep_status: str | None = None
     prep: dict | None = None
+    apply_status: str | None = None
+    apply_note: str | None = None
 
     @property
     def applied(self) -> bool:
@@ -113,6 +125,15 @@ def _prep(text: str | None) -> dict | None:
         log.warning("ignoring an unreadable prep")
         return None
     return data if isinstance(data, dict) else None
+
+
+def link_application(conn: sqlite3.Connection, item_id: str, application_id: str, applied_at: str | None = None) -> bool:
+    """Mark the queued job applied as ``application_id``, inside the caller's transaction; False if it is gone."""
+    cur = conn.execute(
+        "UPDATE queue SET application_id = ?, applied_at = ?, apply_status = 'applied', apply_note = NULL WHERE id = ?",
+        (application_id, applied_at or _now(), item_id),
+    )
+    return cur.rowcount > 0
 
 
 def _item(row: sqlite3.Row) -> QueueItem:
@@ -179,11 +200,34 @@ class JobQueue:
         current = self.get(item_id)
         applied_at = _now()
         with self._lock, connect(self.db_path) as conn, transaction(conn):
-            conn.execute(
-                "UPDATE queue SET application_id = ?, applied_at = ? WHERE id = ?",
-                (application_id, applied_at, item_id),
-            )
+            link_application(conn, item_id, application_id, applied_at)
         return current.model_copy(update={"application_id": application_id, "applied_at": applied_at})
+
+    def set_outcome(self, item_id: str, outcome: str, note: str | None) -> QueueItem:
+        """Record that applying to the job was blocked or failed, with why.
+
+        Raises QueueConflict once the job is applied, or once an attempt at it was approved (it may
+        have been submitted: confirm or resolve the attempt instead)."""
+        if outcome not in OUTCOMES:
+            raise ValueError(f"outcome must be one of {OUTCOMES}")
+        if outcome == "blocked" and not note:
+            raise ValueError("say why the job is blocked")
+        current = self.get(item_id)
+        marks = ", ".join("?" for _ in _SUBMITTING)
+        with self._lock, connect(self.db_path) as conn, transaction(conn):
+            cur = conn.execute(
+                f"UPDATE queue SET apply_status = ?, apply_note = ? WHERE id = ? AND application_id IS NULL "
+                f"AND NOT EXISTS (SELECT 1 FROM application_attempts WHERE queue_id = queue.id AND state IN ({marks}))",
+                (outcome, note, item_id, *_SUBMITTING),
+            )
+            if cur.rowcount == 0:
+                row = conn.execute("SELECT application_id FROM queue WHERE id = ?", (item_id,)).fetchone()
+                if row is None:
+                    raise QueueNotFound(item_id)
+                if row["application_id"] is not None:
+                    raise QueueConflict("this job was already applied to")
+                raise QueueConflict("an attempt at this job was approved; confirm or resolve it instead")
+        return current.model_copy(update={"apply_status": outcome, "apply_note": note})
 
     def set_prep(self, item_id: str, status: str, prep: dict | None, *, only_from: str | None = None) -> bool:
         """Record where the job's prep stands; ``prep`` replaces what was there (None clears it).

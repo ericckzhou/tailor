@@ -27,6 +27,7 @@ import re
 import sqlite3
 import tempfile
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -149,6 +150,10 @@ class ApplicationNotFound(LookupError):
     pass
 
 
+class ArchiveProtected(ValueError):
+    pass
+
+
 @dataclass(frozen=True)
 class ExportDocument:
     tex: str
@@ -229,6 +234,44 @@ def insert_row(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
     conn.execute(f"INSERT INTO applications ({', '.join(names)}) VALUES ({placeholders})", [row[n] for n in names])
 
 
+@dataclass(frozen=True)
+class PreparedArchive:
+    record: ApplicationRecord
+    row: dict[str, Any]
+    resume_pdf: bytes
+    letter_pdf: bytes | None
+    letter_tex: str | None
+
+
+def prepare_archive(
+    resume: Resume, request: ApplicationRequest, compiler: Compiler, *,
+    tailored: bool = False, coverage: float | None = None, posting: str | None = None,
+    report: dict[str, Any] | None = None, edits: dict[str, Any] | None = None,
+    pay: Compensation | None = None, letter: CoverLetter | None = None,
+) -> PreparedArchive:
+    """Render once for staging; never publishes an archive or records a submission."""
+    doc = export_document(resume, company=request.company)
+    pdf = compiler(doc.tex)
+    letter_doc = (
+        letter_document(resume.header, letter, company=request.company, on=request.on) if letter is not None else None
+    )
+    letter_pdf = compiler(letter_doc.tex) if letter_doc is not None else None
+    record = ApplicationRecord(
+        company=request.company, role=request.role, date=request.on.isoformat(), job_url=request.job_url,
+        created_at=_now(), profile_version=profile_version(resume), pdf_filename=doc.filename,
+        pdf_title=doc.title, pdf_sha256=hashlib.sha256(pdf).hexdigest(), pages=_pages_or_none(pdf),
+        tailored=tailored, coverage=coverage, letter_filename=letter_doc.filename if letter_doc is not None else None,
+        **_pay_fields(pay),
+    )
+    row = {
+        **record.model_dump(exclude={"id", "status_updated", "pdf_missing"}),
+        "tailored": int(tailored), "posting": posting, "report": _json_or_none(report),
+        "edits": _json_or_none(edits or None), "tex": doc.tex, "resume_yml": _yaml_text(resume),
+        "cover_letter": _json_or_none(letter.model_dump(mode="json") if letter is not None else None),
+    }
+    return PreparedArchive(record, row, pdf, letter_pdf, letter_doc.tex if letter_doc else None)
+
+
 class ApplicationArchive:
     def __init__(self, home: Path) -> None:
         self.home = Path(home)
@@ -255,43 +298,19 @@ class ApplicationArchive:
         edits: dict[str, Any] | None = None,
         pay: Compensation | None = None,
         letter: CoverLetter | None = None,
+        claim: Callable[[sqlite3.Connection, str], None] | None = None,
     ) -> ApplicationRecord:
         """Compile ``resume`` (and ``letter``, signed from its header) and archive them.
 
-        Raises whatever ``compiler`` raises, writing nothing.
+        ``claim(conn, application_id)`` runs in the same write transaction as the new row, so its
+        checks and updates commit with it or not at all. Raises whatever ``compiler`` or ``claim``
+        raises, writing nothing.
         """
-        doc = export_document(resume, company=request.company)
-        pdf = compiler(doc.tex)
-        letter_doc = (
-            letter_document(resume.header, letter, company=request.company, on=request.on) if letter is not None else None
+        draft = prepare_archive(
+            resume, request, compiler, tailored=tailored, coverage=coverage, posting=posting,
+            report=report, edits=edits, pay=pay, letter=letter,
         )
-        letter_pdf = compiler(letter_doc.tex) if letter_doc is not None else None
-        record = ApplicationRecord(
-            company=request.company,
-            role=request.role,
-            date=request.on.isoformat(),
-            job_url=request.job_url,
-            created_at=_now(),
-            profile_version=profile_version(resume),
-            pdf_filename=doc.filename,
-            pdf_title=doc.title,
-            pdf_sha256=hashlib.sha256(pdf).hexdigest(),
-            pages=_pages_or_none(pdf),
-            tailored=tailored,
-            coverage=coverage,
-            letter_filename=letter_doc.filename if letter_doc is not None else None,
-            **_pay_fields(pay),
-        )
-        row = {
-            **record.model_dump(exclude={"id", "status_updated", "pdf_missing"}),
-            "tailored": int(tailored),
-            "posting": posting,
-            "report": _json_or_none(report),
-            "edits": _json_or_none(edits or None),
-            "tex": doc.tex,
-            "resume_yml": _yaml_text(resume),
-            "cover_letter": _json_or_none(letter.model_dump(mode="json") if letter is not None else None),
-        }
+        record, row, pdf, letter_pdf = draft.record, draft.row, draft.resume_pdf, draft.letter_pdf
 
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
@@ -306,6 +325,8 @@ class ApplicationArchive:
                 with connect(self.db_path) as conn, transaction(conn):
                     application_id = self._free_id(conn, application_dir_name(request.on, request.company, request.role))
                     insert_row(conn, {**row, "id": application_id})
+                    if claim is not None:
+                        claim(conn, application_id)
                     for staging, _, where in files:
                         os.replace(staging, where(application_id))
                         placed.append(where(application_id))  # only the commit is left; if it fails, these go too
@@ -335,6 +356,7 @@ class ApplicationArchive:
             or self.letter_file(candidate).exists()
             or (self.root / candidate).exists()  # a folder from the older layout
             or self._live_row(conn, candidate) is not None
+            or conn.execute("SELECT 1 FROM application_attempts WHERE archive_id = ?", (candidate,)).fetchone() is not None
         ):
             n += 1
             candidate = f"{base}-{n}"
@@ -386,8 +408,11 @@ class ApplicationArchive:
     def remove(self, application_id: str) -> None:
         """Take an application off the list. The row is kept and its PDF moves to ``applications/.trash``."""
         with self._lock, connect(self.db_path) as conn, transaction(conn):
-            if self._live_row(conn, self._checked(application_id)) is None:
+            live = self._live_row(conn, self._checked(application_id))
+            if live is None:
                 raise ApplicationNotFound(application_id)
+            if conn.execute("SELECT 1 FROM application_attempts WHERE application_pk = ?", (live["pk"],)).fetchone():
+                raise ArchiveProtected("confirmed submission evidence cannot be removed")
             pdf, letter = self.pdf_file(application_id), self.letter_file(application_id)
             trash, trash_name = self.root / TRASH_DIR, None
             if pdf.is_file() or letter.is_file():

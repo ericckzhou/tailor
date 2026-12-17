@@ -434,6 +434,27 @@ export interface ApplicationRecord {
   letter_filename: string | null;
 }
 
+/** One staged PDF as frozen in an attempt's manifest. */
+export interface StagedPdf {
+  filename: string;
+  bytes: number;
+  pages: number | null;
+  sha256: string;
+}
+
+/** Documents staged for one job, waiting to go onto its application form; not yet a submitted application. */
+export interface ApplicationAttempt {
+  id: string;
+  state: "staged" | "awaiting_confirmation" | "submission_unknown" | "confirmed_pending_archive" | "applied" | "cancelled" | "not_submitted";
+  queue_id: string | null;
+  generation: number;
+  created_at: string;
+  /** Missing when the staged files failed their check; ``artifact_error`` says why. */
+  manifest?: { company: string; role: string; job_url: string | null; date: string; resume: StagedPdf; letter: StagedPdf | null };
+  manifest_sha256?: string;
+  artifact_error?: string;
+}
+
 export const EVENT_KINDS = ["assessment", "interview", "offer_deadline", "follow_up", "other"] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 

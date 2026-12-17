@@ -191,6 +191,7 @@ def test_saving_an_application_marks_the_job_applied(client: TestClient) -> None
     assert created.status_code == 201
     queued = client.get(f"/api/queue/{item['id']}", headers=UI).json()
     assert queued["application_id"] == created.json()["id"] and queued["applied_at"]
+    assert client.get(f"/api/applications/{queued['application_id']}/resume.pdf", headers=UI).status_code == 200
 
 
 def test_saving_for_a_removed_job_still_saves(client: TestClient) -> None:

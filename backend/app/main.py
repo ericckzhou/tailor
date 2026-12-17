@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import os
 import secrets
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__
+from app.agent.router import agent_pairing, router as agent_router
 from app.answers.router import router as answers_router
 from app.answers.store import AnswerStore
 from app.core.config import Settings
 from app.core.security import GuardMiddleware, GuardPolicy
 from app.export.archive import ApplicationArchive
+from app.export.attempts import ApplicationAttempts
 from app.export.router import router as export_router
 from app.extension.captures import CaptureBox
 from app.extension.pairing import PairingStore
@@ -78,14 +82,22 @@ def create_app(
     unfinished; off, they wait until ``app.state.prep.drain()`` (tests).
     """
     settings = settings or Settings.from_env()
-    app = FastAPI(title="tailor", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        await run_in_threadpool(app.state.attempts.recover)
+        yield
+
+    app = FastAPI(title="tailor", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.settings = settings
     app.state.store = ProfileStore(settings.home)
     app.state.applications = ApplicationArchive(settings.home)
+    app.state.attempts = ApplicationAttempts(app.state.applications)
     app.state.preferences = PreferencesStore(settings.home)
     app.state.answers = AnswerStore(settings.home)
     app.state.queue = JobQueue(settings.home)
     app.state.pairing = PairingStore(settings.home)
+    app.state.agent_pairing = agent_pairing(settings.home)
     app.state.captures = CaptureBox()
     app.state.compiler = find_compiler() if compiler is _DEFAULT else compiler
     app.state.ai = _ai_choice(settings, rewriter, local)
@@ -124,12 +136,16 @@ def create_app(
     app.include_router(queue_router)
     app.include_router(suggestions_router)
     app.include_router(extension_router)
+    app.include_router(agent_router)
     app.include_router(ext_router)
     if settings.ui_dir is not None and (settings.ui_dir / "index.html").is_file():
         # Mounted last, so every /api route above takes precedence.
         app.mount("/", StaticFiles(directory=settings.ui_dir, html=True), name="ui")
     # Added last so it runs first, before any routing or body parsing.
-    policy = GuardPolicy.for_port(settings.port, dev=settings.dev, extension_token=app.state.pairing.verify)
+    policy = GuardPolicy.for_port(
+        settings.port, dev=settings.dev,
+        extension_token=app.state.pairing.verify, agent_token=app.state.agent_pairing.verify,
+    )
     app.add_middleware(GuardMiddleware, policy=policy)
     return app
 

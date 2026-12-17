@@ -9,10 +9,10 @@ and never with the UI's own header alone.
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, HTTPException, Path, Query, Request, status
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app import __version__
@@ -22,7 +22,8 @@ from app.answers.store import AnswerStore
 from app.core.security import EXTENSION_PREFIX
 from app.export.archive import ApplicationArchive, ApplicationNotFound, ApplicationRecord, JobUrl
 from app.export.matching import find_earlier, normalize_url
-from app.export.router import application_letter_pdf, application_pdf
+from app.export.identity import job_key
+from app.export.router import AttemptId, _attempt_action, _attempts, application_letter_pdf, application_pdf, staged_pdf
 from app.extension.captures import Capture, CaptureBox
 from app.to_apply.answers import prepared_drafts
 from app.to_apply.router import queue_job
@@ -198,6 +199,29 @@ def extension_resume(application_id: str, request: Request) -> FileResponse:
 @ext_router.get("/applications/{application_id}/cover-letter.pdf")
 def extension_letter(application_id: str, request: Request) -> FileResponse:
     return application_letter_pdf(application_id, request)
+
+
+@ext_router.get("/attempts")
+def extension_attempts(request: Request) -> dict:
+    """Staged applications whose documents may still go onto a form, newest first."""
+    return {"attempts": _attempt_action(_attempts(request).attachable)}
+
+
+@ext_router.get("/attempts/match")
+def extension_attempt_match(request: Request, url: Annotated[str, Query(max_length=2000)]) -> dict:
+    """The one staged application for exactly this page's job, by its job key; never a guess."""
+    try:
+        key = job_key(url, "-", "-")
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    return {"match": _attempt_action(_attempts(request).match, key)}
+
+
+@ext_router.get("/attempts/{attempt_id}/generations/{number}/{kind}.pdf")
+def extension_attempt_pdf(
+    attempt_id: AttemptId, number: Annotated[int, Path(gt=0)], kind: Literal["resume", "letter"], request: Request,
+) -> Response:
+    return staged_pdf(attempt_id, number, kind, request)
 
 
 @ext_router.get("/history")

@@ -7,7 +7,7 @@ an application with ``queue_id`` marks the job applied (see ``app.export.router`
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -17,7 +17,7 @@ from app.tailor.fetch import FetchError, PostingFetcher
 from app.tailor.job import guess_job
 from app.tailor.posting import MAX_POSTING_CHARS
 from app.to_apply.prep import PrepWorker
-from app.to_apply.store import AlreadyQueued, JobQueue, QueueItem, QueueNotFound
+from app.to_apply.store import AlreadyQueued, JobQueue, QueueConflict, QueueItem, QueueNotFound
 
 __all__ = ["queue_job", "router"]
 
@@ -58,6 +58,21 @@ class UpdateBody(BaseModel):
     posting: Posting | None = None
     company: Name = None
     role: Name = None
+
+
+class OutcomeBody(BaseModel):
+    """What came of applying: ``applied`` isn't one; recording the application sets that."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    outcome: Literal["blocked", "failed"]
+    note: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=500), AfterValidator(_single_line)] = None
+
+    @model_validator(mode="after")
+    def _blocked_says_why(self) -> "OutcomeBody":
+        if self.outcome == "blocked" and self.note is None:
+            raise ValueError("say why the job is blocked")
+        return self
 
 
 def _queue(request: Request) -> JobQueue:
@@ -142,6 +157,19 @@ def prepare_queued(item_id: Annotated[str, Field(max_length=60)], request: Reque
         raise HTTPException(status.HTTP_409_CONFLICT, "this job was already applied to")
     _prep(request).enqueue(item_id)
     return _queue(request).get(item_id).summary()
+
+
+@router.post("/{item_id}/outcome")
+def set_queued_outcome(item_id: Annotated[str, Field(max_length=60)], body: OutcomeBody, request: Request) -> dict:
+    """Record that applying was blocked (the posting is gone, a login wall) or failed."""
+    _found(request, item_id)
+    try:
+        item = _queue(request).set_outcome(item_id, body.outcome, body.note)
+    except QueueNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "that job is not in your queue") from exc
+    except QueueConflict as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    return item.summary()
 
 
 @router.post("/{item_id}/remove")
