@@ -176,7 +176,7 @@ function StagedApplication({ attempt }: { attempt: ApplicationAttempt }) {
         {CHECK_MARK}
         <h3 id={`staged-${id}`}>Application staged</h3>
       </div>
-      <p>Staged: open the application form and Tailor fills it.</p>
+      <p>Not recorded as applied yet. Attach these PDFs on the job's application form.</p>
       {manifest && (
         <p className="saved-card-files">
           <DownloadButton className="link" path={links.stagedPdf(id, generation, "resume")} filename={manifest.resume.filename}>

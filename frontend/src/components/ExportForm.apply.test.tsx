@@ -65,7 +65,7 @@ describe("ExportForm Save and apply", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Save and apply" }));
     expect(open).toHaveBeenCalledWith("", "_blank");
-    expect(await screen.findByText("Staged: open the application form and Tailor fills it.")).toBeInTheDocument();
+    expect(await screen.findByText("Not recorded as applied yet. Attach these PDFs on the job's application form.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /A-Resume.pdf/ })).toBeInTheDocument();
     expect(tab.location.href).toBe(LINK);
     expect(tab.opener).toBeNull();
@@ -80,7 +80,7 @@ describe("ExportForm Save and apply", () => {
     render(form(LINK));
 
     await userEvent.click(screen.getByRole("button", { name: "Save and apply" }));
-    expect(await screen.findByText(/^Staged:/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Application staged" })).toBeInTheDocument();
     expect(calls.map((call) => call.path)).toEqual(["/api/application-attempts"]);
   });
 
