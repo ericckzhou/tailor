@@ -81,7 +81,7 @@ def _queue(request: Request) -> JobQueue:
 
 def _found(request: Request, item_id: str) -> QueueItem:
     try:
-        return _queue(request).get(item_id)
+        return _queue(request).get(item_id, readonly=request.state.principal == "agent")
     except QueueNotFound as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "that job is not in your queue") from exc
 
@@ -108,7 +108,8 @@ def queue_job(
 
 @router.get("")
 def list_queue(request: Request) -> dict:
-    return {"items": [item.summary() for item in _queue(request).list()]}
+    items = _queue(request).list(readonly=request.state.principal == "agent")
+    return {"items": [item.summary() for item in items]}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)

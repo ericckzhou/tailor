@@ -394,3 +394,39 @@ def test_questions_are_empty_off_greenhouse() -> None:
     assert fetch.questions("https://jobs.lever.co/initech/1") == ()
     assert fetch.questions(None) == ()
     assert web.asked == []
+
+
+def test_transport_dials_the_validated_address_with_original_tls_name(monkeypatch):
+    first = "https://jobs.example/1"
+    redirected = "https://other.example:8443/job"
+    requested = []
+
+    def send(_, request):
+        requested.append((request.url.host, request.headers["host"], request.extensions.get("sni_hostname")))
+        if request.url.path == "/1":
+            return httpx.Response(302, headers={"location": redirected})
+        return html_reply("page_plain.html")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", send)
+    fetch = PostingFetcher(resolve=lambda host: [PUBLIC if host == "jobs.example" else "2606:4700:4700::1111"])
+    assert fetch.fetch(first).url == first
+    assert requested == [
+        (PUBLIC, "jobs.example", "jobs.example"),
+        ("2606:4700:4700::1111", "other.example:8443", "other.example"),
+    ]
+
+
+def test_tcp_connection_uses_only_a_numeric_destination(monkeypatch):
+    import socket
+
+    connections = []
+
+    def unavailable(address, *args, **kwargs):
+        connections.append(address)
+        raise OSError("fixture records the address without opening a socket")
+
+    monkeypatch.setattr(socket, "create_connection", unavailable)
+    fetch = PostingFetcher(resolve=lambda host: [PUBLIC])
+    with pytest.raises(FetchError, match="couldn't reach"):
+        fetch.fetch("https://jobs.example/1")
+    assert connections == [(PUBLIC, 443)]

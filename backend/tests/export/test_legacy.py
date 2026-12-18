@@ -56,6 +56,7 @@ def test_folders_become_rows_and_only_the_pdf_stays(home: Path) -> None:
     assert record.coverage == 0.75  # taken from the report for records that predate the score
     assert (record.status, record.status_updated) == ("interviewing", "2026-12-01T00:00:00+00:00")
     assert record.pdf_missing is False
+    assert record.document_evidence == "historical"
     details = archive.details(record.id)
     assert details.posting == "We want C#"
     assert details.report == {"coverage": 0.75, "dropped_entries": ["proj.x"]}

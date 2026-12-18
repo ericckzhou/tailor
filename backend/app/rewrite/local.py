@@ -49,14 +49,19 @@ def validate_base_url(url: str) -> str:
     return url.rstrip("/")
 
 
+class _NoInferenceRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _urllib_transport(method: str, url: str, body: Any, timeout: float) -> Any:
     data = None if body is None else json.dumps(body).encode("utf-8")
     headers = {"Accept": "application/json"}
     if data is not None:
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
-    # No proxies: a local server must never be reached through HTTP(S)_PROXY.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    # The configured provider receives private profile data. Do not follow redirects or proxies.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoInferenceRedirect())
     with opener.open(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 

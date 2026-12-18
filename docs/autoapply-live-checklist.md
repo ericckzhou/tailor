@@ -33,10 +33,10 @@ The automated suites (backend pytest, frontend and extension `npm test`, typeche
    - [ ] Fields the site filled from the resume are left as they are; only empty fields are filled.
    - [ ] The checklist panel appears; nothing is clicked or submitted.
    - [ ] The attached file is the staged one (`Name-Resume-Company.pdf`).
-4. **Submit (Eric only).** Eric checks every field, answers what's left, and clicks Submit himself. Only for a posting he intends to apply to.
+4. **Review and submit (Eric only).** Eric checks every field and opens the extension to click **Review complete**. He clicks Submit himself, only for a posting he intends to apply to.
 5. **Confirm and close.**
-   - [ ] On the confirmation page the checklist offers **I submitted this** (if it doesn't, use the popup's button).
-   - [ ] Clicking it records the application, and the tab closes.
+   - [ ] A receipt in the same reviewed document allows **I submitted this** in the popup. Confirming records the application and closes the still-matching tab.
+   - [ ] After a redirect or unsupported receipt, the tab stays open. Check independent evidence before confirming from **To apply**. If it is unclear, choose **Unsure if submitted** and verify before sending again.
 6. **Verify the archive.**
    - [ ] The Applications tab lists the new record, and the queue item shows Applied.
    - [ ] The archived resume's sha256 equals the staged generation's (`manifest.resume.sha256` from `GET /api/application-attempts/{id}`):
@@ -56,7 +56,7 @@ The automated suites (backend pytest, frontend and extension `npm test`, typeche
 - [ ] **Stop:** on another staged job's form, press **Stop filling** during the wait; reload: nothing fills again in that tab.
 - [ ] **Off:** turn auto-fill off in Options; opening a staged job's form fills nothing.
 - [ ] **Not the job:** a different posting on the same board fills nothing.
-- [ ] **Restaged:** stage a job, open its form (files attach), restage it in Tailor, then click **I submitted this** without submitting: Tailor refuses (409), the tab stays open with the reason. Then **Cancel** it on To apply.
+- [ ] **Restaged:** stage a job, open its form (files attach), then restage in Tailor before approval. **Review complete** refuses the stale generation. The tab stays open and no application is recorded.
 - [ ] **From To apply:** stage a job, close its tab, and use **Cancel** on To apply.
 
 ## Afterwards

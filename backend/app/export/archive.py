@@ -273,7 +273,7 @@ def prepare_archive(
         **_pay_fields(pay),
     )
     row = {
-        **record.model_dump(exclude={"id", "status_updated", "pdf_missing", "document_evidence"}),
+        **record.model_dump(include=set(COLUMNS) - {"id", "status_updated"}),
         "tailored": int(tailored), "posting": posting, "report": _json_or_none(report),
         "edits": _json_or_none(edits or None), "tex": doc.tex, "resume_yml": _yaml_text(resume),
         "cover_letter": _json_or_none(letter.model_dump(mode="json") if letter is not None else None),
@@ -474,10 +474,10 @@ class ApplicationArchive:
 
     # -- reading ---------------------------------------------------------------
 
-    def list(self) -> list[ApplicationRecord]:
+    def list(self, *, readonly: bool = False) -> list[ApplicationRecord]:
         if not self.db_path.exists():
             return []
-        with connect(self.db_path) as conn:
+        with connect(self.db_path, readonly=readonly) as conn:
             rows = conn.execute(
                 f"SELECT {_RECORD_COLUMNS} FROM applications WHERE removed_at IS NULL ORDER BY date DESC, created_at DESC, pk DESC"
             ).fetchall()

@@ -1,0 +1,91 @@
+# Autoapply implementation plan
+
+P0 verified the `17054aa` working snapshot and the existing `origin/main` baseline at `a7030b3` on December 17, 2026. This plan supersedes the phase sequencing in the local Rev. 3 proposal. The original plans remain useful as design history.
+
+## Verified baseline
+
+- The working tree is still on `17054aa` with its pre-existing edits and untracked files. P0 copied the tracked baseline and overlaid every changed or untracked source file in an isolated snapshot. A separate snapshot came from `git archive a7030b3`. The reconciliation is an isolated comparison and a baseline decision. Applying it to the working checkout is pending approval.
+- No listener was present on the configured backend port 8417 in the host check. A connection to that port was refused. The checkout's code would use schema 11. The database in the default data directory, inspected through a consistent copy, is actually schema 8. It has 40 application rows and 11 queue rows and passed SQLite integrity checks.
+- A running Chrome process used the standard data directory. Chrome Default's registration points to this checkout's unpacked `extension/dist`. Its four JavaScript bundles match a clean build of `17054aa` byte for byte. The other assets match after line-ending normalization. The newer extension's attempt endpoints are absent from the registered bundle. Chrome's running service-worker code was outside the scope of the profile metadata check. There was no Tailor registration in the inspected Edge Default profile.
+
+## Reconciliation
+
+Use `a7030b3` as the P1 code base. Preserve the local working snapshot and bring forward an individual local change only after checking it against the upstream implementation. The previous plans and Hermes skill in `.hermes/` are local source material. Keep product edits on an isolated checkout until the deployment decision.
+
+| Area | Working snapshot and upstream comparison | Decision for P1 |
+| --- | --- | --- |
+| Schema 11 | Both sources have identical migration statements through version 11. Version 10 repairs older status-suggestion layouts. Version 11 adds attempts and immutable generations, unique live job and queue indexes, and the archive reservation. | Reuse the upstream migration chain. |
+| Schema 12 | Changes the generation-delete trigger so cancelled and not-submitted attempts can be explicitly purged. Generation updates remain forbidden, and the attempt row persists. | Keep the migration and its tests. Use a pre-upgrade snapshot for rollback if needed. |
+| Recording an application | The working snapshot returns `410` to the existing `POST /api/applications` caller and needs approval before confirmation. Upstream restores manual historical recording with transactional duplicate checks and supports attestation of a submission already made. | Keep historical recording available. Distinguish historical attestation from a connected, pre-reviewed submission. Label reconstructed material separately from exact source files. |
+| Attach and record | Both freeze and hash staged PDFs, persist confirmation before publication, and recover on startup. Upstream adds matching, attachment and confirmation routes, a queue and extension UI, and restricted agent authorization. | Extend the upstream workflow. Keep the current archive and state model. |
+| Existing tests | The working snapshot's queue tests still expect legacy create to return `201`. Two old-version fixture builders keep attempt tables while lowering the SQLite version. Upstream restores the legacy contract and removes new tables when constructing those old fixtures. | Use upstream tests. Retain regressions for real migrations and legacy behavior. |
+
+## Validation evidence
+
+| Check | Outcome |
+| --- | --- |
+| Working snapshot, focused backend suite | 111 passed, 4 failed. Two legacy-create expectations received `410`. Two legacy migration fixtures failed because the attempt table already existed. Reproduced under normal host access. |
+| `a7030b3`, full backend suite | 1,411 passed, 2 skipped under normal Windows access. The private-profile acceptance tests were skipped. The sandbox run hit MiKTeX registry restrictions and archive publication errors that cleared with normal access. |
+| `a7030b3`, frontend and extension | 400 frontend tests and 264 extension tests passed. Both typechecks and builds passed in the isolated snapshot. |
+| Copied schema-8 database | Direct 8 → 12 and chained 8 → 11 → 12 succeeded with identical resulting schema definitions and all original values preserved across the four existing tables. Integrity and foreign-key checks passed. The source database was read through a file copy made with an empty WAL and matching source hashes. |
+| Actual version-11 staged generation | The generation row, manifest and PDF bytes survived migration. Version 11 refused deleting a cancelled generation. Version 12 allowed explicit purge through the API after cancellation. |
+| Synthetic publication interruption, both schemas | Fault injection after PDF publication caused a 503. Confirmation persisted with zero history rows and an unlinked queue item. Startup then recovered to one linked record with the staged SHA-256. Repeat confirmation did not create another record. |
+| Confirmed attempt and queue deletion, upstream | Reproduced. A queue removal succeeds while the attempt is `confirmed_pending_archive`. Subsequent finalization returns 409 and leaves that attempt pending. |
+
+## P1 status
+
+| Requirement | Status at `a7030b3` |
+| --- | --- |
+| Immutable staging and crash-safe, idempotent publication | Implemented and verified in both snapshots. |
+| Agent token routes, user confirmation gesture, and close only after archive success | Implemented on the ordinary extension path. The local UI/browser trust model depends on restricting the agent's tools and filesystem access. |
+| Pre-submit review and uncertain submission recovery | Partial. The backend has approval and resolution states. The normal UI can confirm directly from staged and has no ordinary action for recording an uncertain submission. A user who already sent an older PDF generation needs an explicit reconciliation path. |
+| Job, tab, form and artifact binding | Partial. Exact ATS keys and digest checks exist. Bindings are mainly tab-scoped, use any reported attachment to establish the association, and can survive navigation. Each intended document and target frame needs its own check, including immediately before tab close. Existing values, user-cleared fields and Stop must survive rerenders and asynchronous work. |
+| Duplicates and active queue integrity | Partial. Exact DB uniqueness and legacy checks exist. The queue deletion defect is verified. Verified provider aliases can strengthen exact matches. Ambiguous URLs should stay a user decision and should never authorize autofill by themselves. |
+| Historical record provenance | Partial. Manual recording is duplicate-checked, but it can render fresh artifacts for a previously submitted application. Preserve provenance for exact sent files, user attestation, or reconstructed documents. |
+| Loopback fetch and agent data boundaries | Partial. Host/Origin checks, bearer principals, public-address checks and redirect/body limits exist. The fetcher's DNS validation is separate from its connection. Agent history GET can run auto-rejection. Minimize profile and PDF access to what the staging workflow needs. |
+| Live proof across the four ATS platforms | Pending. P0 used real local tooling with isolated data and synthetic browser fixtures in the existing suites. Live upload, candidate-session behavior and a human-reviewed real submission still need separate approval. |
+
+## Recommended implementation order
+
+1. **Protect active attempts and make recovery actionable.** Base the work on `a7030b3`. Put queue removal, reassignment and outcome guards under the same transaction as the state check. Reject removal while a live attempt needs its queue row. Surface **Needs verification**, **Not submitted** and **Finish saving** with the existing states. Add the reproduced 409 scenario as a regression and cover stale generations, repeat confirmation and interrupted publication.
+2. **Bind review, fill and close to the exact job and documents.** Use existing attempt IDs, manifests and state transitions. Record explicit review before the user clicks the ATS Submit button. Bind attachment authorization to verified requisition, tab, document and frame, and to each expected file. Recheck after navigation or replacement. Default to an explicit fill/attach gesture until an opt-in policy is approved. Keep historical attestation visibly distinct. Preserve the tab on ambiguous receipt, outdated generation, tab reuse or failed finalization.
+3. **Close the remaining local security gaps before live testing.** Make the agent's history reads side-effect-free and reduce sensitive reads. Bind public posting connections to their validated addresses while preserving TLS and rechecking redirects. Keep the existing localhost guards and token separation. Verify browser and agent denial paths alongside positive staging tests.
+4. **Gate rollout on existing suites, isolated migration and browser integration.** Repeat P0's checks on the candidate revision, then use a disposable browser with synthetic ATS fixtures for wrong-job navigation, conditional fields, resume rejection and manual handoff. Keep the live DB and registered extension at their current versions until separately approved deployment. Real applications require separate user approval and a human Submit click for each application.
+
+The P0 findings above describe the starting point. The verified P1 results follow.
+
+## P1 implementation and verification
+
+The implementation branch is `codex/tailor-p1-integrity`, based on `a7030b3`. It is separate from the original working tree and its P0 notes. The changes still use schema 12.
+
+| Stage | Verified result |
+| --- | --- |
+| P1.1 state integrity | Queue removal and reassignment are rejected in the transaction when an active attempt holds the queue row. Older already-stranded confirmations can publish their archive even if the queue row is gone. The attempt and duplicate reservation remain. The queue offers pre-submit approval, uncertain-submission resolution and Finish saving. Tests cover interrupted publication, retry, the missing-row case and duplicate reservation. |
+| P1.2 browser and document integrity | The staged fill is scoped to the exact requisition and top-level Chromium document. The extension checks each required attachment independently by SHA-256 before review. The server issues a review token bound to the job URL, document ID, attempt and immutable generation. The browser checks the reviewed form and its attachments when the user activates Submit. Recording requires a matching same-document receipt and a separate user confirmation. Tailor rechecks the receipt document before closing. History distinguishes browser-reviewed attachments, user-attested staged documents and historical records with potentially reconstructed PDFs. |
+| P1.3 security | Agent reads use read-only DB connections and history reads preserve existing status. The agent can still queue, prepare, stage and inspect workflow summaries. Its bearer cannot access raw profile, answer-bank, preview or PDF routes, use extension review, or submit, approve, confirm, cancel or delete. Posting HTTP and HTTPS requests connect to validated numeric addresses per hop and retain the original Host and TLS name. Tailor rejects redirects from the configured inference endpoint and the extension's paired loopback endpoint. |
+
+### Final test results
+
+| Check | Result |
+| --- | --- |
+| Backend | 1,422 passed, 2 skipped. The private-profile acceptance tests were skipped. |
+| Frontend | 401 tests passed. Typecheck and production build passed. |
+| Extension | 271 tests passed. Typecheck and production build passed. The fixtures cover attachment replacement, mismatched receipts, stale review, navigation and the submit gesture. |
+| Isolated schema 8 → 12 | Passed on a copy. All original values across the four existing tables were preserved. Integrity and foreign-key checks passed. |
+| Archive recovery | Passed on synthetic data with fault injection after PDF publication. The confirmation persisted, startup recovered one linked history record, the archived SHA-256 matched the staged file and repeat confirmation was idempotent. The older missing-queue case passed its regression. |
+
+The first full run found a legacy folder-import regression when a derived evidence label reached a database insert. Both archive writers now select stored columns explicitly. The seven affected import cases and the archive recovery check were rerun.
+
+### Remaining limits
+
+- Connected review is conservative. It requires a supported hosted form with its native file inputs still available and a recognizable receipt in the same browser document. Full navigations, frames, custom upload widgets that discard the file inputs and unsupported receipt patterns fall back to user attestation or uncertain status. The receipt and local hashes do not establish what bytes the ATS stored. Chrome exposes no atomic compare-and-close operation, so the extension rechecks the document and URL immediately before requesting tab closure.
+- The user still submits directly on the ATS. No real application or installed-browser test was run. The private-resume acceptance tests require personal data and were skipped.
+- The agent token limits Tailor API access. It cannot isolate another process running as the same Windows user with unrestricted OS credentials or browser access. Operating-system DNS and socket timeouts still apply. The posting fetcher's deadline is checked at operation boundaries and between body chunks.
+- An application that may have been sent holds its duplicate reservation until the user obtains evidence and resolves it. A confirmed attempt with a queue row linked to a different application still requires explicit repair.
+
+### Deployment prerequisites
+
+1. Obtain approval to merge and deploy. Preserve the dirty original checkout and keep a coherent pre-upgrade backup of its data and archive. Rehearse restore from the backup before opening the live database with the new backend.
+2. Build and deploy the backend, frontend and extension together after approval. The earlier extension lacks the review protocol. Keep autofill opt-in and verify the selected profile, pairing and registered extension version. Update the local Hermes skill to remove raw profile, answer-bank, preview and PDF calls before letting it use the narrower allowlist.
+3. Validate the workflow in a disposable browser profile and isolated data home. Exercise genuine ATS forms without submitting, including the manual path after a redirect, before separately approving a real submission.
+4. Keep this worktree for review. Clean it up only after its commits are confirmed merged and it contains no unmerged changes. Deployment, live migration and P2 are separate decisions.

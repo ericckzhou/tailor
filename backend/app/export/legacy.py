@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from app.export.archive import STATUSES, TRASH_DIR, ApplicationRecord, insert_row
-from app.export.store import connect, transaction
+from app.export.store import COLUMNS, connect, transaction
 
 if TYPE_CHECKING:
     from app.export.archive import ApplicationArchive
@@ -101,7 +101,7 @@ def _row(folder: Path, application_id: str) -> dict[str, Any] | None:
     edits = _edits(folder, report)
     status, status_updated = _status(folder)
     return {
-        **record.model_dump(exclude={"pdf_missing"}),
+        **record.model_dump(include=set(COLUMNS)),
         "tailored": int(record.tailored),
         "coverage": _coverage(meta, report),
         "status": status,

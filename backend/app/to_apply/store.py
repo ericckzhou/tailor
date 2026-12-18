@@ -146,21 +146,21 @@ class JobQueue:
         self.db_path = Path(home) / DB_FILE
         self._lock = threading.Lock()
 
-    def list(self) -> list[QueueItem]:
+    def list(self, *, readonly: bool = False) -> list[QueueItem]:
         """Waiting jobs oldest first, then applied ones newest first."""
         if not self.db_path.exists():
             return []
-        with connect(self.db_path) as conn:
+        with connect(self.db_path, readonly=readonly) as conn:
             rows = conn.execute("SELECT * FROM queue ORDER BY pk").fetchall()
         items = [_item(row) for row in rows]
         waiting = [i for i in items if not i.applied]
         applied = sorted((i for i in items if i.applied), key=lambda i: i.applied_at or "", reverse=True)
         return waiting + applied
 
-    def get(self, item_id: str) -> QueueItem:
+    def get(self, item_id: str, *, readonly: bool = False) -> QueueItem:
         if not _ID.match(item_id) or not self.db_path.exists():
             raise QueueNotFound(item_id)
-        with connect(self.db_path) as conn:
+        with connect(self.db_path, readonly=readonly) as conn:
             row = conn.execute("SELECT * FROM queue WHERE id = ?", (item_id,)).fetchone()
         if row is None:
             raise QueueNotFound(item_id)

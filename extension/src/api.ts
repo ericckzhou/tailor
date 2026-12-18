@@ -57,7 +57,7 @@ export async function call(settings: Settings, path: string, init: RequestInit =
   if (init.body !== undefined) headers.set("Content-Type", "application/json");
   let response: Response;
   try {
-    response = await fetch(`${checkBase(settings.base)}${path}`, { ...init, headers, credentials: "omit" });
+    response = await fetch(`${checkBase(settings.base)}${path}`, { ...init, headers, credentials: "omit", redirect: "error" });
   } catch {
     throw new ApiError(`Can't reach Tailor at ${settings.base}. Is it running?`);
   }

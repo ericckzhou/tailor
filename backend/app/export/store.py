@@ -305,9 +305,20 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
+class StorageNotReady(sqlite3.OperationalError):
+    pass
+
+
 @contextmanager
-def connect(path: Path) -> Iterator[sqlite3.Connection]:
-    """Open the database (creating and migrating it if needed) for one operation."""
+def connect(path: Path, *, readonly: bool = False) -> Iterator[sqlite3.Connection]:
+    """Open the database for one operation. A read-only caller never creates or migrates it."""
+    if readonly:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, isolation_level=None, timeout=10)) as conn:
+            conn.row_factory = sqlite3.Row
+            if conn.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                raise StorageNotReady("Tailor must finish its database migration before serving agent reads.")
+            yield conn
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path, isolation_level=None, timeout=10)) as conn:
         conn.row_factory = sqlite3.Row

@@ -50,13 +50,12 @@ VITE_PORT = 5417
 EXTENSION_PREFIX = "/api/ext/"
 _EXTENSION_ORIGINS = ("chrome-extension://", "moz-extension://")
 AGENT_TOKEN_PREFIX = "tla_"
+EXTENSION_TOKEN_PREFIX = "tlr_"
 
 # What the agent may call, as (method, route path); see the plan's "Who may call what".
 # GET also covers HEAD. Everything not listed is refused.
 AGENT_ALLOW: tuple[tuple[str, str], ...] = (
     ("GET", "/api/rewrite/status"),
-    ("GET", "/api/profile"),
-    ("GET", "/api/answers"),
     ("GET", "/api/extension"),
     ("GET", "/api/queue"),
     ("POST", "/api/queue"),
@@ -66,19 +65,20 @@ AGENT_ALLOW: tuple[tuple[str, str], ...] = (
     ("POST", "/api/queue/{item_id}/outcome"),  # blocked/failed only; never applied
     ("GET", "/api/applications"),
     ("GET", "/api/applications/earlier"),
-    ("POST", "/api/tailor/preview"),
-    ("POST", "/api/tailor/pdf"),
     ("POST", "/api/application-attempts"),
     ("POST", "/api/application-attempts/{attempt_id}/restage"),
     ("GET", "/api/application-attempts"),
     ("GET", "/api/application-attempts/{attempt_id}"),
-    ("GET", "/api/application-attempts/{attempt_id}/generations/{number}/{kind}.pdf"),
 )
 
 # Every other route, refused to the agent on purpose. A test fails when a route is in neither
 # list, so a new endpoint has to be classified before it ships.
 AGENT_DENY_DOCUMENTED: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/api/health"),
+    # Raw profile, answer bank and document contents are kept out of the agent's staging interface.
+    ("GET", "/api/profile"), ("GET", "/api/answers"),
+    ("POST", "/api/tailor/preview"), ("POST", "/api/tailor/pdf"),
+    ("GET", "/api/application-attempts/{attempt_id}/generations/{number}/{kind}.pdf"),
     # profile: import and editing are yours
     ("POST", "/api/profile/import/preview"), ("POST", "/api/profile/import"), ("GET", "/api/profile/rendered.tex"),
     ("GET", "/api/profile/bullets"), ("POST", "/api/profile/import/extract"), ("POST", "/api/profile/import/check"),
@@ -242,10 +242,13 @@ def check_request(
     """``headers`` keys must be lower-case. Returns None when the request may proceed."""
     if headers.get("host", "") not in policy.hosts:
         return Rejection(400, "unexpected Host header")
-    if _bearer(headers).startswith(AGENT_TOKEN_PREFIX):
+    token = _bearer(headers)
+    if token.startswith(AGENT_TOKEN_PREFIX):
         return _check_agent(policy, method, headers, path)
     if path.startswith(EXTENSION_PREFIX):
         return _check_extension(policy, method, headers)
+    if token.startswith(EXTENSION_TOKEN_PREFIX):
+        return Rejection(403, "the extension token is accepted only on extension routes")
     origin = headers.get("origin")
     if origin is not None and origin not in policy.origins:
         return Rejection(403, "cross-origin requests are not allowed")

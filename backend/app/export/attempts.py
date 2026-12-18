@@ -309,14 +309,16 @@ class ApplicationAttempts:
                          (attempt_id, number, manifest, _sha(manifest), frozen, draft.resume_pdf, draft.letter_pdf))
             return _summary(conn, _attempt(conn, attempt_id))
 
-    def get(self, attempt_id: str) -> dict:
-        with connect(self.db) as conn, conn_snapshot(conn):
+    def get(self, attempt_id: str, *, readonly: bool = False) -> dict:
+        if readonly and not self.db.exists():
+            raise AttemptNotFound("this application attempt does not exist")
+        with connect(self.db, readonly=readonly) as conn, conn_snapshot(conn):
             return _summary(conn, _attempt(conn, attempt_id))
 
-    def list_attempts(self) -> list[dict]:
+    def list_attempts(self, *, readonly: bool = False) -> list[dict]:
         if not self.db.exists():
             return []
-        with connect(self.db) as conn, conn_snapshot(conn):
+        with connect(self.db, readonly=readonly) as conn, conn_snapshot(conn):
             return [_summary(conn, row) for row in conn.execute("SELECT * FROM application_attempts ORDER BY rowid DESC")]
 
     def attachable(self, key: str | None = None) -> list[dict]:

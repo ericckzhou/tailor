@@ -41,9 +41,9 @@ Tailor listens on `127.0.0.1` only, and every request names one of three callers
 
 - **the app** (`X-Tailor-Client: ui`): everything, including recording, approving and confirming an application;
 - **the browser extension** (`Authorization: Bearer tlr_...`, from Settings -> Connect extension): only `/api/ext/...`;
-- **an agent** such as Hermes (`Authorization: Bearer tla_...`, from Settings -> Connect agent, shown once; keep it in the agent's own environment, e.g. `TAILOR_AGENT_TOKEN`): only the routes in `AGENT_ALLOW` in `backend/app/core/security.py`. It can queue, preview and stage, but never record, approve, confirm, cancel or delete an application, and never pair anything. Sent with `X-Tailor-Client` or an `Origin`, it is refused.
+- **an agent** such as Hermes (`Authorization: Bearer tla_...`, from Settings -> Connect agent, shown once; keep it in the agent's own environment, e.g. `TAILOR_AGENT_TOKEN`): only the routes in `AGENT_ALLOW` in `backend/app/core/security.py`. It can queue, prepare and stage documents, and read workflow summaries. Raw profiles, answer banks, PDF contents and submission actions are restricted to the app or extension where applicable. Sent with `X-Tailor-Client` or an `Origin`, it is refused.
 
-Applications are sent by you: **Save and apply** stages the documents, the extension attaches them and fills empty fields on the job's form (it never submits), you click Submit, and **I submitted this** (in the extension, or Confirm submitted on the To apply page) archives exactly what was attached.
+**Save and apply** stages the documents. Use the extension to fill the exact job's form and attach the PDFs. Check the final form, then click **Review complete** in the extension and submit on the ATS yourself. Use **I submitted this** when the extension sees a receipt in the reviewed document. For redirects, unsupported forms or lost browser state, use **Confirm submitted** or **Unsure if submitted** in To apply as appropriate. [Implementation and deployment notes](docs/autoapply-plan.md)
 
 ### Limits of protection against your own processes
 
