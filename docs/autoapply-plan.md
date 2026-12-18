@@ -89,3 +89,32 @@ The first full run found a legacy folder-import regression when a derived eviden
 2. Build and deploy the backend, frontend and extension together after approval. The earlier extension lacks the review protocol. Keep autofill opt-in and verify the selected profile, pairing and registered extension version. Update the local Hermes skill to remove raw profile, answer-bank, preview and PDF calls before letting it use the narrower allowlist.
 3. Validate the workflow in a disposable browser profile and isolated data home. Exercise genuine ATS forms without submitting, including the manual path after a redirect, before separately approving a real submission.
 4. Keep this worktree for review. Clean it up only after its commits are confirmed merged and it contains no unmerged changes. Deployment, live migration and P2 are separate decisions.
+
+## P2 browser validation
+
+The P2 worktree started from merged main at `aae0aae7bc793cc149a65199524cf41f71adaabe` after [P1 PR #3](https://github.com/ericckzhou/tailor/pull/3) was verified merged. Playwright loaded the actual bundled Manifest V3 extension in a disposable Chromium profile. An isolated FastAPI process used temporary SQLite, a synthetic profile and answer bank, and two valid fixture PDFs per application. The browser intercepted ATS requests and denied normal external DNS. Playwright used the extension's real action popup to exercise the extension messages and simulated user Submit clicks only on the mock forms.
+
+| Fixture, in run order | Correct autofill of eligible required values | Unresolved required questions visible | Confirmation and recovery |
+| --- | ---: | ---: | --- |
+| Greenhouse | 3/3 | 1/1 | Refused review after restaging, then filled the current version. A local archive fault preserved confirmation and kept the tab open. Retrying produced one archive and closed the reviewed tab. |
+| Lever | 3/3 | 2/2 | Filled a later conditional section after the user advanced it. The same-document receipt allowed confirmation and closure. |
+| Ashby | 2/2 | 1/1 | Left the cross-origin iframe untouched. The exact top-level application form filled, recorded and closed. |
+| Workday | 4/4 | 2/2 | Filled a later section. A full-document redirect required manual confirmation and left the tab open. The uncertain state blocked another attempt until resolved. |
+| **Total** | **12/12 (100%)** | **6/6 (100%)** | **8/8 files matched** staged, mock ATS-received and archived SHA-256. |
+
+Eligibility counts writable, supported required fields with a fixture-backed value, including conditional fields once visible. The four prefilled email values are counted separately and all were preserved. Attachments are measured by hash rather than in the text-field denominator. Every mock recipient received exactly one resume and one cover letter from the single intended fixture submission. No unattended submit, wrong-job fill, overwrite or duplicate record was observed.
+
+**Defect fixed:** Chromium can dispatch a deferred `change` event on blur after the value has already been taken into account during review. Tailor now compares the current form with the reviewed snapshot before invalidating on input/change. A real value or attachment change invalidates the review. The Chromium end-to-end test and the extension review fixture verify the distinction. The full extension suite passed 271 tests, and the typecheck and production build passed.
+
+### Public read-only observations
+
+- Greenhouse exposed name and contact controls, resume and cover letter slots, custom qualifiers, and a referral follow-up. The page was inspected without interaction. [Midi Health form](https://job-boards.greenhouse.io/midihealth/jobs/4412523005)
+- Lever's public training form exposed a resume slot, contact fields, and conditional pronoun entry. A cover-letter slot was absent in this sample. The fixture tests a tenant that supplies one. [Lever sample](https://jobs.lever.co/leverdemo-8/ae8bc3d9-37e2-44aa-b18a-256f74c1b9fe/apply)
+- The Ashby landing page rendered, but the Centivo form returned an error in the read-only session. A second Ashby posting returned Job not found. Public field verification remains open, although the hosted and embedded paths were exercised synthetically. [Centivo form](https://jobs.ashbyhq.com/centivo/15e6c578-b97a-4dbf-bda4-b19862b02be7/application)
+- The Workday apply route presented a sign-in entry point. Authenticated steps were inspected through the employer's instructions and exercised as fixtures. Account creation and sign-in were outside the inspection. [Workday apply route](https://workday.wd5.myworkdayjobs.com/en-US/Workday/job/Applied-AI-Architect_JR-0112127-1/apply) · [Public candidate instructions](https://www.wlu.edu/employment-opportunities/staff-positions/application-instructions-for-new-external-applicants)
+
+The fixtures establish behavior for the tested markup and navigation. Employer-specific questions, the end user's final review and Submit action, account gates, cross-origin embeds, redirects, and upload widgets that discard file inputs can still require manual intervention. The SHA-256 proof is for mock ATS endpoints. The live observations establish visible form structure only.
+
+### Reproduction
+
+From this worktree, build with `npm run build` in `extension/`, then run `node extension/test/browser.mjs` from the repository root. Provide a Playwright module installed for the test run and Python with Tailor's dev dependencies. `TAILOR_PLAYWRIGHT` can identify an installed Playwright module file and `TAILOR_TEST_PYTHON` can identify the project's Python executable. The run used Playwright 1.66.0-alpha-2026-11-18 with a cached Chromium executable selected via `TAILOR_TEST_CHROMIUM`. The test owns its temporary database and profile, and removes both on exit.

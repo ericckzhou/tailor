@@ -56,6 +56,8 @@ export async function prepareReview(
   let submitted = false;
   let intent: HTMLButtonElement | HTMLInputElement | null = null;
   const invalidate = () => { valid = false; submitted = false; intent = null; };
+  // Chromium may dispatch change on blur after a value was already included in review.
+  const onEdit = () => { if (!unchanged()) invalidate(); };
   const onClick = (event: Event) => {
     if (!(event.target instanceof Element) || !trusted(event)) return;
     const button = event.target.closest<HTMLButtonElement | HTMLInputElement>("button, input");
@@ -72,8 +74,8 @@ export async function prepareReview(
       !override && trusted(event) && unchanged() && !isConfirmationPage(url, doc);
     intent = null;
   };
-  doc.addEventListener("input", invalidate, true);
-  doc.addEventListener("change", invalidate, true);
+  doc.addEventListener("input", onEdit, true);
+  doc.addEventListener("change", onEdit, true);
   doc.addEventListener("click", onClick, true);
   doc.addEventListener("submit", onSubmit, true);
   return {
@@ -94,8 +96,8 @@ export async function prepareReview(
     },
     stop(): void {
       invalidate();
-      doc.removeEventListener("input", invalidate, true);
-      doc.removeEventListener("change", invalidate, true);
+      doc.removeEventListener("input", onEdit, true);
+      doc.removeEventListener("change", onEdit, true);
       doc.removeEventListener("click", onClick, true);
       doc.removeEventListener("submit", onSubmit, true);
     },
