@@ -8,6 +8,8 @@ and never with the UI's own header alone.
 
 from __future__ import annotations
 
+import hmac
+import json
 from dataclasses import asdict
 from typing import Annotated, Literal
 
@@ -24,7 +26,7 @@ from app.export.archive import ApplicationArchive, ApplicationNotFound, Applicat
 from app.export.matching import find_earlier, normalize_url
 from app.export.identity import job_key
 from app.export.router import (
-    AttemptId, Confirmation, _attempt_action, _attempts, application_letter_pdf, application_pdf, staged_pdf,
+    Approval, AttemptId, Confirmation, _attempt_action, _attempts, application_letter_pdf, application_pdf, staged_pdf,
 )
 from app.extension.captures import Capture, CaptureBox
 from app.to_apply.answers import prepared_drafts
@@ -213,7 +215,7 @@ def extension_attempts(request: Request) -> dict:
 def extension_attempt_match(request: Request, url: Annotated[str, Query(max_length=2000)]) -> dict:
     """The one staged application for exactly this page's job, by its job key; never a guess."""
     try:
-        key = job_key(url, "-", "-")
+        key = job_key(url, "-", "-", embedded_aliases=False)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     return {"match": _attempt_action(_attempts(request).match, key)}
@@ -226,13 +228,45 @@ def extension_attempt_pdf(
     return staged_pdf(attempt_id, number, kind, request)
 
 
+class BrowserDocument(BaseModel):
+    url: str = Field(max_length=2000, pattern=r"^https://")
+    document_id: str = Field(min_length=1, max_length=128)
+
+
+class BrowserApproval(Approval, BrowserDocument):
+    pass
+
+
+class BrowserConfirmation(Confirmation, BrowserDocument):
+    review_token: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def _review_token(request: Request, attempt_id: str, body: BrowserApproval | BrowserConfirmation) -> str:
+    binding = json.dumps([attempt_id, body.generation, body.manifest_sha256, body.url, body.document_id])
+    return hmac.digest(request.app.state.import_key, b"extension-review:" + binding.encode(), "sha256").hex()
+
+
+@ext_router.post("/attempts/{attempt_id}/approve")
+def extension_attempt_approve(attempt_id: AttemptId, body: BrowserApproval, request: Request) -> dict:
+    try:
+        key = job_key(body.url, "", "", embedded_aliases=False)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    resume = request.app.state.store.load()
+    approved = _attempt_action(_attempts(request).approve, attempt_id, body.generation, body.manifest_sha256,
+                               profile_version(resume) if resume else None, expected_job_key=key)
+    return {**approved, "review_token": _review_token(request, attempt_id, body)}
+
+
 @ext_router.post("/attempts/{attempt_id}/confirm")
-def extension_attempt_confirm(attempt_id: AttemptId, body: Confirmation, request: Request) -> dict:
+def extension_attempt_confirm(attempt_id: AttemptId, body: BrowserConfirmation, request: Request) -> dict:
     """The user clicked "I submitted this" in the extension, for the documents it attached in that tab:
-    approve, confirm and archive them as sent. Drift since staging is noted, not refused."""
+    confirm and archive after the user reviewed the same generation before sending."""
+    if not hmac.compare_digest(body.review_token, _review_token(request, attempt_id, body)):
+        raise HTTPException(409, "The documents attached in this tab lack a valid review for this browser document.")
     resume = request.app.state.store.load()
     return _attempt_action(_attempts(request).confirm_submitted, attempt_id, body.generation, body.manifest_sha256,
-                           body.note, profile_version(resume) if resume else None)
+                           body.note, profile_version(resume) if resume else None, browser_reviewed=True)
 
 
 @ext_router.get("/history")

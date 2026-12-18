@@ -61,6 +61,10 @@ export function ApplicationDetails({ application: a, onClose }: { application: A
                 <dd>{pay}</dd>
               </>
             )}
+            <dt>Document evidence</dt>
+            <dd>{a.document_evidence === "browser_reviewed" ? "Browser-reviewed attachments"
+              : a.document_evidence === "staged_attestation" ? "Staged documents confirmed by you"
+              : "Historical record. The PDF may have been reconstructed."}</dd>
             <dt>Resume</dt>
             <dd>
               {a.tailored ? "Tailored" : "Sent as is"}
@@ -116,9 +120,9 @@ export function ApplicationDetails({ application: a, onClose }: { application: A
           {shownDoc === "resume" && a.pdf_missing ? (
             <p className="hint">The resume PDF is no longer at private/applications/{a.id}.pdf.</p>
           ) : shownDoc === "resume" ? (
-            <DocPreview key={`r-${a.id}`} path={links.applicationPdf(a.id)} title="Resume sent" />
+            <DocPreview key={`r-${a.id}`} path={links.applicationPdf(a.id)} title="Archived resume" />
           ) : (
-            <DocPreview key={`l-${a.id}`} path={links.applicationLetterPdf(a.id)} title="Cover letter sent" />
+            <DocPreview key={`l-${a.id}`} path={links.applicationLetterPdf(a.id)} title="Archived cover letter" />
           )}
         </div>
       </div>

@@ -14,6 +14,9 @@ export interface Application {
 }
 
 /** Documents staged in Tailor for one job, not yet sent (``GET /api/ext/attempts``). */
+export interface AttachmentInfo { filename: string; sha256: string; bytes: number }
+export type ExpectedAttachments = Partial<Record<"resume" | "cover_letter", AttachmentInfo>>;
+
 export interface StagedAttempt {
   id: string;
   state: string;
@@ -24,13 +27,17 @@ export interface StagedAttempt {
     role: string;
     job_url: string | null;
     date: string;
-    resume: { filename: string };
-    letter: { filename: string } | null;
+    resume: AttachmentInfo;
+    letter: AttachmentInfo | null;
   };
 }
 
 /** What Tailor attached in one tab: the staged attempt and the exact generation, recorded when it went on. */
 export interface Attached {
+  documentId: string;
+  url: string;
+  expected: ExpectedAttachments;
+  reviewToken?: string;
   attemptId: string;
   generation: number;
   manifest_sha256: string;
@@ -48,6 +55,7 @@ export interface PageContext {
   attemptMatch: string | null;
   /** The staged documents Tailor attached in this tab, which "I submitted this" records as sent. */
   attached: Attached | null;
+  canConfirm: boolean;
   /** The posting's location line; "" when the page doesn't say. */
   place: string;
   /** The countries the user keeps work answers for, and which of them the job is in ("" when unknown). */
@@ -87,7 +95,7 @@ export type Request =
   | { type: "keepDraft"; tabId: number; id: string }
   | { type: "unstarDraft"; tabId: number; id: string }
   | { type: "clearDrafts"; tabId: number }
-  | { type: "confirm"; tabId: number };
+  | { type: "review" | "confirm"; tabId: number; documentId: string };
 
 /**
  * What the page itself may ask: to stop following the form (the checklist's Stop), to save an answer the
@@ -97,7 +105,7 @@ export type Request =
 export type PageRequest =
   | { type: "stopFollowing" }
   | { type: "saveAnswer"; question: string; answer: string }
-  | { type: "attached" }
+  | { type: "attached"; names: string[]; sessionId: string }
   | { type: "confirmSubmitted" };
 
 /** The job the form is for: the picked application, else what the page shows. */

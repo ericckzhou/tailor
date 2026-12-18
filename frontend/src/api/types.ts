@@ -405,6 +405,7 @@ export interface RewriteStatus {
 }
 
 export interface ApplicationRecord {
+  document_evidence?: "historical" | "staged_attestation" | "browser_reviewed";
   id: string;
   company: string;
   role: string;

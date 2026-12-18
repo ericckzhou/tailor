@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
-from app.export.archive import ApplicationArchive, PreparedArchive, _now, _pages_or_none, insert_row, write_file
+from app.export.archive import BROWSER_CONFIRMATION_PREFIX, ApplicationArchive, PreparedArchive, _now, _pages_or_none, insert_row, write_file
 from app.export.identity import job_key
 from app.export.naming import application_dir_name
 from app.export.store import connect, transaction
@@ -309,14 +309,16 @@ class ApplicationAttempts:
                          (attempt_id, number, manifest, _sha(manifest), frozen, draft.resume_pdf, draft.letter_pdf))
             return _summary(conn, _attempt(conn, attempt_id))
 
-    def get(self, attempt_id: str) -> dict:
-        with connect(self.db) as conn, conn_snapshot(conn):
+    def get(self, attempt_id: str, *, readonly: bool = False) -> dict:
+        if readonly and not self.db.exists():
+            raise AttemptNotFound("this application attempt does not exist")
+        with connect(self.db, readonly=readonly) as conn, conn_snapshot(conn):
             return _summary(conn, _attempt(conn, attempt_id))
 
-    def list_attempts(self) -> list[dict]:
+    def list_attempts(self, *, readonly: bool = False) -> list[dict]:
         if not self.db.exists():
             return []
-        with connect(self.db) as conn, conn_snapshot(conn):
+        with connect(self.db, readonly=readonly) as conn, conn_snapshot(conn):
             return [_summary(conn, row) for row in conn.execute("SELECT * FROM application_attempts ORDER BY rowid DESC")]
 
     def attachable(self, key: str | None = None) -> list[dict]:
@@ -348,8 +350,11 @@ class ApplicationAttempts:
                     return pdf, metadata["filename"]
             raise AttemptNotFound("this generation has no such attachment")
 
-    def approve(self, attempt_id: str, number: int, digest: str, profile_revision: str | None) -> dict:
+    def approve(self, attempt_id: str, number: int, digest: str, profile_revision: str | None,
+                *, expected_job_key: str | None = None) -> dict:
         with connect(self.db) as conn, transaction(conn):
+            if expected_job_key is not None and _attempt(conn, attempt_id)["job_key"] != expected_job_key:
+                raise AttemptConflict("This browser document is for a different requisition.")
             return self._approve(conn, attempt_id, number, digest, profile_revision, submitted=False)[0]
 
     def _approve(self, conn: sqlite3.Connection, attempt_id: str, number: int, digest: str,
@@ -360,10 +365,7 @@ class ApplicationAttempts:
         frozen = _generation(conn, attempt)
         if (attempt["generation"], frozen.digest) != (number, digest):
             raise AttemptConflict("review is stale: open the current generation")
-        if attempt["state"] == "awaiting_confirmation":
-            _bind(attempt, number, digest)
-            return _summary(conn, attempt), []
-        if attempt["state"] != "staged":
+        if attempt["state"] not in {"staged", "awaiting_confirmation"}:
             raise AttemptConflict("only a staged attempt can be approved")
         drift = []
         if profile_revision != frozen.frozen["profile_revision"]:
@@ -372,6 +374,9 @@ class ApplicationAttempts:
             drift.append("queue changed since staging")
         if drift and not submitted:
             raise AttemptConflict(f"{drift[0]}; restage before approval")
+        if attempt["state"] == "awaiting_confirmation":
+            _bind(attempt, number, digest)
+            return _summary(conn, attempt), drift
         manifest = frozen.manifest
         _historical_conflict(conn, attempt["job_key"], manifest["company"], manifest["role"])
         archive_id = self.archive._free_id(conn, application_dir_name(
@@ -415,7 +420,7 @@ class ApplicationAttempts:
             return _summary(conn, attempt)
 
     def confirm_submitted(self, attempt_id: str, number: int, digest: str, note: str | None,
-                          profile_revision: str | None) -> dict:
+                          profile_revision: str | None, *, browser_reviewed: bool = False) -> dict:
         """The user says they sent exactly this generation (from Tailor or from the extension's tab):
         approve if not yet approved, with drift since staging noted rather than refused, then confirm
         and finalize. Bound to the generation and digest; repeating it once applied changes nothing."""
@@ -424,10 +429,16 @@ class ApplicationAttempts:
             attempt = _attempt(conn, attempt_id)
             if attempt["generation"] != number:
                 raise AttemptConflict("the documents confirmed are not the current generation (it was staged again)")
+            if browser_reviewed and attempt["state"] not in {"awaiting_confirmation", "confirmed_pending_archive", "applied"}:
+                raise AttemptConflict("Review the current form before recording a browser submission.")
+            if note and note.startswith(BROWSER_CONFIRMATION_PREFIX):
+                note = f"User note: {note}"
             if attempt["state"] in {"staged", "awaiting_confirmation"}:
                 _, drift = self._approve(conn, attempt_id, number, digest, profile_revision, submitted=True)
                 warning = "; ".join(f"warning: {d}" for d in drift)
                 note = " | ".join(part for part in (note, warning) if part) or None
+                if browser_reviewed:
+                    note = BROWSER_CONFIRMATION_PREFIX + (note or "")
                 _confirm(conn, _attempt(conn, attempt_id), number, digest, note)
             elif attempt["state"] == "submission_unknown":
                 _confirm(conn, attempt, number, digest, note)
@@ -456,7 +467,9 @@ class ApplicationAttempts:
                 raise ArtifactConflict("archive reservation collides with an existing record")
             if attempt["queue_id"]:
                 queue = conn.execute("SELECT application_id FROM queue WHERE id = ?", (attempt["queue_id"],)).fetchone()
-                if attempt["state"] != "applied" and (queue is None or queue["application_id"] is not None):
+                # Older versions could delete the queue row after confirmation. Archive the
+                # evidence and keep the attempt reservation even when there is no row to update.
+                if attempt["state"] != "applied" and queue is not None and queue["application_id"] is not None:
                     raise AttemptConflict("confirmed attempt has a conflicting queue association")
                 if attempt["state"] == "applied" and queue is not None and queue["application_id"] != archive_id:
                     raise ArtifactConflict("queue no longer matches the archive; archive repair required")
@@ -480,6 +493,8 @@ class ApplicationAttempts:
                                  "apply_note = NULL WHERE id = ?", (archive_id, attempt["confirmed_at"], attempt["queue_id"]))
                 conn.execute("UPDATE application_attempts SET state = 'applied', application_pk = ? WHERE id = ?",
                              (existing["pk"], attempt_id))
+                existing = self.archive._live_row(conn, archive_id)
+                assert existing is not None
             return {"attempt": _summary(conn, _attempt(conn, attempt_id)), "record": self.archive._record(existing).model_dump()}
 
     def recover(self) -> None:

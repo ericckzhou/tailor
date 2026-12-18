@@ -49,18 +49,26 @@ describe("isConfirmationPage", () => {
 });
 
 describe("the checklist's button", () => {
-  let sendMessage: ReturnType<typeof vi.fn>;
+  let sendMessage: ReturnType<typeof vi.fn<(_: unknown) => Promise<{ ok: boolean; value?: string; error?: string }>>>;
   // The content script's own copy, loaded fresh with it below.
   let trust: typeof TRUST;
 
   beforeEach(async () => {
-    sendMessage = vi.fn(async () => ({ ok: true, value: "Analyst at Acme" }));
+    sendMessage = vi.fn(async (_: unknown) => ({ ok: true, value: "Analyst at Acme" }));
     (globalThis as { chrome?: unknown }).chrome = { runtime: { sendMessage } };
     delete (globalThis as { __tailor?: unknown }).__tailor;
     vi.resetModules();
     await import("../src/content/main");
     ({ TRUST: trust } = await import("../src/page/checklist"));
     document.body.innerHTML = "<main><h1>Thank you for applying</h1></main>";
+    const { offerConfirm: offer } = await import("../src/page/session");
+    globalThis.__tailor!.offerConfirm = () => offer(document, "p_", {
+      shown: () => true,
+      send: async () => {
+        const reply = await sendMessage({ type: "confirmSubmitted" });
+        return reply.ok ? null : (reply.error ?? "Unable to confirm.");
+      },
+    }, () => undefined);
   });
 
   it("shows on a confirmation page, and a real click sends only the message's type", async () => {
@@ -107,7 +115,12 @@ describe("the checklist's button", () => {
 
 // -- the background ---------------------------------------------------------------------------------
 
+const RECEIPT = "https://boards.greenhouse.io/acme/jobs/4012345/confirmation";
 const ATTACHED = {
+  documentId: "doc-7",
+  reviewToken: "e".repeat(64),
+  url: "https://boards.greenhouse.io/acme/jobs/4012345",
+  expected: { resume: { filename: "R.pdf", sha256: "f".repeat(64), bytes: 1 } },
   attemptId: "a_" + "2".repeat(32),
   generation: 3,
   manifest_sha256: "e".repeat(64),
@@ -125,20 +138,26 @@ describe("background confirm", () => {
     chrome = fakeChrome((path) => (path === CONFIRM ? reply() : json({ detail: "not found" }, 404)));
     await loadBackground();
     chrome.session["attached:7"] = { ...ATTACHED };
+    chrome.page.present = true;
+    chrome.page.hasReceipt.mockReturnValue(true);
+    chrome.navigate(7, RECEIPT);
   });
 
   it("confirms what was attached in the tab, ignoring the message's own fields, then closes the tab", async () => {
     const answer = await chrome.fromPage(7, { type: "confirmSubmitted", attemptId: "a_" + "9".repeat(32), generation: 1 });
     expect(answer).toEqual({ ok: true, value: "Analyst at Acme" });
     expect(chrome.fetched()).toEqual([CONFIRM]);
-    expect(chrome.sent[CONFIRM]).toEqual({ generation: 3, manifest_sha256: ATTACHED.manifest_sha256, decision: "submitted" });
+    expect(chrome.sent[CONFIRM]).toEqual({
+      generation: 3, manifest_sha256: ATTACHED.manifest_sha256, decision: "submitted",
+      url: ATTACHED.url, document_id: "doc-7", review_token: ATTACHED.reviewToken,
+    });
     expect(chrome.removed).toHaveBeenCalledTimes(1);
     expect(chrome.removed).toHaveBeenCalledWith(7);
     expect(chrome.session["attached:7"]).toBeUndefined();
   });
 
   it("confirms from the popup the same way", async () => {
-    expect(await chrome.fromPopup({ type: "confirm", tabId: 7 })).toEqual({ ok: true, value: "Analyst at Acme" });
+    expect(await chrome.fromPopup({ type: "confirm", tabId: 7, documentId: "doc-7" })).toEqual({ ok: true, value: "Analyst at Acme" });
     expect(chrome.removed).toHaveBeenCalledWith(7);
   });
 
@@ -175,6 +194,25 @@ describe("background confirm", () => {
     chrome.load(8, "https://boards.greenhouse.io/acme/jobs/4012345/confirmation");
     await settle();
     expect(chrome.page.offerConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a later document and keeps the tab open after a navigation during confirmation", async () => {
+    chrome.navigate(7, RECEIPT, "fresh");
+    expect(await chrome.fromPopup({ type: "confirm", tabId: 7, documentId: "doc-7" })).toMatchObject({ ok: false });
+    expect(chrome.fetched()).toEqual([]);
+    chrome.navigate(7, RECEIPT, "doc-7");
+    reply = () => {
+      chrome.navigate(7, "https://boards.greenhouse.io/acme/jobs/9999", "later");
+      return json({ attempt: { state: "applied" } });
+    };
+    expect(await chrome.fromPopup({ type: "confirm", tabId: 7, documentId: "doc-7" })).toMatchObject({ ok: true });
+    expect(chrome.removed).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the reviewed document has no receipt", async () => {
+    chrome.page.hasReceipt.mockReturnValue(false);
+    expect(await chrome.fromPopup({ type: "confirm", tabId: 7, documentId: "doc-7" })).toMatchObject({ ok: false });
+    expect(chrome.fetched()).toEqual([]);
   });
 
   it("forgets a tab's files when the tab closes", async () => {

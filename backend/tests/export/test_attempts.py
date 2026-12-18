@@ -327,3 +327,45 @@ def test_a_cancelled_attempt_cannot_be_confirmed(client, home):
     binding = {"generation": 1, "manifest_sha256": attempt["manifest_sha256"]}
     assert client.post(f"{ROOT}/{attempt['id']}/resolve", json={**binding, "decision": "cancelled"}, headers=UI).status_code == 200
     assert _confirm(client, attempt).status_code == 409
+
+def test_queue_cannot_strand_confirmed_attempt(client, monkeypatch):
+    queue_id = queued(client)
+    queue_url = f"/api/queue/{queue_id}"
+    attempt = client.post(ROOT, json={**JOB, "queue_id": queue_id}, headers=UI).json()
+    attempt_url = f"{ROOT}/{attempt['id']}"
+
+    def unavailable(*args):
+        raise OSError("archive temporarily unavailable")
+
+    with monkeypatch.context() as fault:
+        fault.setattr("app.export.attempts._publish", unavailable)
+        assert _confirm(client, attempt).status_code == 503
+    assert client.get(attempt_url).json()["state"] == "confirmed_pending_archive"
+    assert client.post(f"{queue_url}/remove", json={}, headers=UI).status_code == 409
+    assert client.put(queue_url, json={"role": "Different role"}, headers=UI).status_code == 409
+    assert client.post(ROOT, json=JOB, headers=UI).status_code == 409
+    first = client.post(f"{attempt_url}/finalize", json={}, headers=UI)
+    again = client.post(f"{attempt_url}/finalize", json={}, headers=UI)
+    assert first.status_code == again.status_code == 200
+    assert first.json()["record"]["id"] == again.json()["record"]["id"]
+
+
+def test_recover_confirmation_after_older_code_removed_queue(client, home, monkeypatch):
+    queue_id = queued(client)
+    attempt = client.post(ROOT, json={**JOB, "queue_id": queue_id}, headers=UI).json()
+
+    def unavailable(*args):
+        raise OSError("archive temporarily unavailable")
+
+    with monkeypatch.context() as fault:
+        fault.setattr("app.export.attempts._publish", unavailable)
+        assert _confirm(client, attempt).status_code == 503
+    with connect(home / "tailor.db") as conn, transaction(conn):
+        conn.execute("DELETE FROM queue WHERE id = ?", (queue_id,))
+
+    attempts = client.app.state.attempts
+    attempts.recover()
+    attempts.recover()
+    assert client.get(f"{ROOT}/{attempt['id']}").json()["state"] == "applied"
+    assert len(client.get("/api/applications").json()["applications"]) == 1
+    assert client.post(ROOT, json=JOB, headers=UI).status_code == 409

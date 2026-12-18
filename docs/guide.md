@@ -69,7 +69,8 @@ When you're ready for a job, click **Tailor** (or **Review**, once it's prepared
 
 - **Confirm submitted**: you sent it. The exact staged PDFs are archived as the application and the job moves to Applied. If your profile changed since staging, it is still archived as sent, with a warning noted.
 - **Cancel** (staged, not sent): releases the job; nothing is recorded.
-- **Not submitted**: for one already approved for sending that you didn't send.
+- **Unsure if submitted**: keep an approved job reserved while you check for a receipt.
+- **Not submitted**: release an approved or uncertain attempt after you verify it was not sent.
 - **Finish saving**: for one confirmed as sent whose files couldn't be saved the first time.
 
 On the application form, the extension's **Draft answers** uses the answers prepared for that job (found by the saved application, or by the form's link being the job's link) instead of asking the AI again; each is fact-checked again first, and only questions that weren't prepared go to the AI.
@@ -93,7 +94,7 @@ Then you can fine-tune the page:
 
 **Cover letter (optional):** tick **Let Claude read the job posting to write it**, add anything you want it to know ("keep it under 250 words", "I'm relocating to Toronto"), and click **Write cover letter**. Each paragraph names the experience it draws on and is fact-checked against your profile, like a bullet: it may only state numbers from the bullets it cites, technologies those bullets, their projects or your skills section name, and no more ownership than the bullets show ("led" needs a bullet that says led). Edit the paragraphs freely; each is checked again when you click outside it, and **Save application** waits until every paragraph passes or you untick **Send it with this application**. **Save PDF** saves it as `Firstname-Lastname-Cover-Letter.pdf`, with the same header and fonts as your resume.
 
-**Save application or Save and apply:** **Save application** records an application you have already sent. **Save and apply** (shown when there's a job link) stages the resume and cover letter instead, opens the job page in a new tab and clears the Tailor tab for the next job; nothing counts as applied yet. With the browser extension's auto-fill on, opening the job's application form on Greenhouse, Lever, Ashby or Workday attaches the staged PDFs first, waits while the site reads them, and fills the fields still empty. You check the form and click Submit yourself, then click **I submitted this** (on the site's confirmation page, or in the extension's popup): the exact staged PDFs are archived as the application, and the tab closes. See [extension/README.md](../extension/README.md).
+**Save application or Save and apply:** **Save application** records a historical submission and may reconstruct its PDF. **Save and apply** stages your files and opens the job page. Use the extension to fill the form and attach the staged PDFs. Check the final form and click **Review complete** in the extension. Submit on the ATS yourself. When Tailor sees a receipt in the reviewed document, **I submitted this** archives the reviewed generation. Use **To apply** to attest manually or resolve uncertainty after redirects and unsupported forms. [Extension guide](../extension/README.md)
 
 Your work on this tab, including the cover letter, survives switching tabs and reloading the page. Clearing the posting starts fresh.
 

@@ -20,6 +20,7 @@ from app.core.security import GuardMiddleware, GuardPolicy
 from app.export.archive import ApplicationArchive
 from app.export.attempts import ApplicationAttempts
 from app.export.router import router as export_router
+from app.export.store import StorageNotReady
 from app.extension.captures import CaptureBox
 from app.extension.pairing import PairingStore
 from app.extension.router import ext_router, ui_router as extension_router
@@ -114,6 +115,10 @@ def create_app(
         for key, value in _SECURITY_HEADERS.items():
             response.headers.setdefault(key, value)
         return response
+
+    @app.exception_handler(StorageNotReady)
+    async def storage_not_ready(_: Request, exc: StorageNotReady) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=503)
 
     @app.exception_handler(ProfileCorruptError)
     async def corrupt_profile(_: Request, exc: ProfileCorruptError) -> JSONResponse:

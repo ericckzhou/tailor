@@ -20,6 +20,7 @@ let page: PageContext = {
   attempts: [],
   attemptMatch: null,
   attached: null,
+  canConfirm: false,
 };
 
 // "Files from" values: a saved application's id, or a staged one as "staged:<id>:<generation>".
@@ -90,14 +91,23 @@ function offerConfirm(tabId: number, context: PageContext): void {
   const attached = context.attached;
   $("confirm").hidden = !attached;
   if (!attached) return;
-  $("confirm-job").textContent =
-    `Tailor attached the staged files for ${attached.role} at ${attached.company} here. ` +
-    "Once you have submitted the form yourself, this records them as sent and closes the tab.";
+  $("confirm-job").textContent = context.canConfirm
+    ? `Tailor found a receipt for the reviewed application to ${attached.company}. Confirm only if the ATS received it.`
+    : `Check the final form and staged attachments for ${attached.role} at ${attached.company} before submitting.`;
   const button = $<HTMLButtonElement>("confirm-submitted");
+  button.textContent = context.canConfirm ? "I submitted this" : "Review complete";
+  const documentId = attached.documentId;
   button.onclick = (event) => {
     if (!event.isTrusted) return;
+    if (!context.canConfirm) {
+      void busy(button, "Checking attachments…", async () => {
+        await ask({ type: "review", tabId, documentId });
+        $("status").textContent = "Reviewed. Submit the form yourself. If the page changes, confirm from To apply.";
+      });
+      return;
+    }
     void busy(button, "Recording…", async () => {
-      const what = await ask<string>({ type: "confirm", tabId });
+      const what = await ask<string>({ type: "confirm", tabId, documentId });
       $("status").textContent = `Recorded ${what} as applied.`;
       $("confirm").hidden = true;
     });

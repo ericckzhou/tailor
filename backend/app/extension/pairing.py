@@ -20,13 +20,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.core.files import atomic_write
+from app.core.security import EXTENSION_TOKEN_PREFIX as TOKEN_PREFIX
 
 __all__ = ["PAIRING_FILE", "TOKEN_PREFIX", "PairingStore"]
 
 log = logging.getLogger(__name__)
 
 PAIRING_FILE = "extension.json"
-TOKEN_PREFIX = "tlr_"  # easy to recognise when pasted in the wrong place
 
 
 def _digest(token: str) -> str:

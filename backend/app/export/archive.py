@@ -104,6 +104,14 @@ ApplicationStatus = Literal["applied", "assessment", "interviewing", "offer", "r
 STATUSES: frozenset[str] = frozenset(get_args(ApplicationStatus))
 
 
+BROWSER_CONFIRMATION_PREFIX = "[browser review] "
+_RECORD_COLUMNS = f"""applications.*, (
+    SELECT CASE WHEN substr(confirmation_note, 1, {len(BROWSER_CONFIRMATION_PREFIX)}) = '{BROWSER_CONFIRMATION_PREFIX}'
+                THEN 'browser_reviewed' ELSE 'staged_attestation' END
+    FROM application_attempts WHERE application_pk = applications.pk
+) AS document_evidence"""
+
+
 class ApplicationRecord(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -131,6 +139,7 @@ class ApplicationRecord(BaseModel):
     # The name the cover letter downloads as; None when no letter was sent with the application.
     letter_filename: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]+\.pdf$")] | None = None
     pdf_missing: bool = False  # the PDF is no longer at applications/<id>.pdf
+    document_evidence: Literal["historical", "staged_attestation", "browser_reviewed"] = "historical"
 
 
 class ApplicationDetails(BaseModel):
@@ -264,7 +273,7 @@ def prepare_archive(
         **_pay_fields(pay),
     )
     row = {
-        **record.model_dump(exclude={"id", "status_updated", "pdf_missing"}),
+        **record.model_dump(include=set(COLUMNS) - {"id", "status_updated"}),
         "tailored": int(tailored), "posting": posting, "report": _json_or_none(report),
         "edits": _json_or_none(edits or None), "tex": doc.tex, "resume_yml": _yaml_text(resume),
         "cover_letter": _json_or_none(letter.model_dump(mode="json") if letter is not None else None),
@@ -465,12 +474,12 @@ class ApplicationArchive:
 
     # -- reading ---------------------------------------------------------------
 
-    def list(self) -> list[ApplicationRecord]:
+    def list(self, *, readonly: bool = False) -> list[ApplicationRecord]:
         if not self.db_path.exists():
             return []
-        with connect(self.db_path) as conn:
+        with connect(self.db_path, readonly=readonly) as conn:
             rows = conn.execute(
-                "SELECT * FROM applications WHERE removed_at IS NULL ORDER BY date DESC, created_at DESC, pk DESC"
+                f"SELECT {_RECORD_COLUMNS} FROM applications WHERE removed_at IS NULL ORDER BY date DESC, created_at DESC, pk DESC"
             ).fetchall()
         return [self._record(row) for row in rows]
 
@@ -522,11 +531,12 @@ class ApplicationArchive:
     @staticmethod
     def _live_row(conn: sqlite3.Connection, application_id: str) -> sqlite3.Row | None:
         return conn.execute(
-            "SELECT * FROM applications WHERE id = ? AND removed_at IS NULL", (application_id,)
+            f"SELECT {_RECORD_COLUMNS} FROM applications WHERE id = ? AND removed_at IS NULL", (application_id,)
         ).fetchone()
 
     def _record(self, row: sqlite3.Row) -> ApplicationRecord:
         data = {key: row[key] for key in row.keys() if key in ApplicationRecord.model_fields}
+        data["document_evidence"] = data.get("document_evidence") or "historical"
         status = data.get("status")
         if status not in STATUSES:
             data["status"] = "applied"

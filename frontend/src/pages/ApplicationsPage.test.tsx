@@ -537,9 +537,9 @@ describe("ApplicationsPage", () => {
       expect(within(pane).getByRole("link", { name: "Job posting ↗" })).toHaveAttribute("href", "https://jobs.example/1");
       expect(within(pane).getByRole("link", { name: "Check status ↗" })).toHaveAttribute("href", "https://portal.example/me");
       expect(within(pane).getByText("2026-11-30")).toBeInTheDocument();
-      expect(await within(pane).findByTitle("Resume sent")).toHaveAttribute("src", expect.stringMatching(/^blob:pdf/));
+      expect(await within(pane).findByTitle("Archived resume")).toHaveAttribute("src", expect.stringMatching(/^blob:pdf/));
       fireEvent.click(within(pane).getByRole("button", { name: "Cover letter" }));
-      expect(await within(pane).findByTitle("Cover letter sent")).toBeInTheDocument();
+      expect(await within(pane).findByTitle("Archived cover letter")).toBeInTheDocument();
       fireEvent.click(within(pane).getByRole("button", { name: "Close" }));
       expect(screen.queryByRole("dialog", { name: "Application details" })).not.toBeInTheDocument();
     });

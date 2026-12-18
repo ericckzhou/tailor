@@ -344,12 +344,12 @@ def restage_application(attempt_id: AttemptId, body: RestageBody, request: Reque
 
 @router.get("/api/application-attempts")
 def list_attempts(request: Request) -> dict:
-    return {"attempts": _attempt_action(_attempts(request).list_attempts)}
+    return {"attempts": _attempt_action(_attempts(request).list_attempts, readonly=request.state.principal == "agent")}
 
 
 @router.get("/api/application-attempts/{attempt_id}")
 def get_attempt(attempt_id: AttemptId, request: Request) -> dict:
-    return _attempt_action(_attempts(request).get, attempt_id)
+    return _attempt_action(_attempts(request).get, attempt_id, readonly=request.state.principal == "agent")
 
 
 @router.get("/api/application-attempts/{attempt_id}/generations/{number}/{kind}.pdf")
@@ -397,6 +397,9 @@ def finalize_application(attempt_id: AttemptId, body: EmptyBody, request: Reques
 
 @router.get("/api/applications")
 def list_applications(request: Request) -> dict:
+    if request.state.principal == "agent":
+        fields = {"id", "company", "role", "date", "job_url", "status"}
+        return {"applications": [r.model_dump(include=fields) for r in _archive(request).list(readonly=True)]}
     apply_auto_reject(request)
     return {"applications": [r.model_dump() for r in _archive(request).list()]}
 
@@ -409,7 +412,8 @@ def earlier_applications(
     url: str | None = Query(default=None, max_length=2000),
 ) -> dict:
     """Applications already made for this job: the same posting link, or the same company and a similar role."""
-    found = find_earlier(_archive(request).list(), company=company, role=role, url=url)
+    records = _archive(request).list(readonly=request.state.principal == "agent")
+    found = find_earlier(records, company=company, role=role, url=url)
     return {
         "applications": [
             {"id": m.record.id, "company": m.record.company, "role": m.record.role, "date": m.record.date,

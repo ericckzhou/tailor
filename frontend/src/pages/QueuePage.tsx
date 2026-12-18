@@ -196,7 +196,7 @@ const STATE_TEXT: Partial<Record<ApplicationAttempt["state"], string>> = {
   staged: "Not sent yet",
   awaiting_confirmation: "Approved for sending, not confirmed yet",
   submission_unknown: "Not sure it was sent",
-  confirmed_pending_archive: "Confirmed sent; its files still need saving",
+  confirmed_pending_archive: "Confirmed sent. Finish saving the archive before trying again.",
 };
 
 /**
@@ -283,6 +283,18 @@ function OpenApplications({ onChange }: { onChange: () => void }) {
                             onClick={() => void confirmSent(attempt)}
                           >
                             Confirm submitted
+                          </button>
+                        )}
+                        {intact && attempt.state === "staged" && (
+                          <button type="button" disabled={disabled}
+                            onClick={() => void act(attempt, () => api.approveAttempt(bound(attempt)))}>
+                            Ready to submit
+                          </button>
+                        )}
+                        {intact && attempt.state === "awaiting_confirmation" && (
+                          <button type="button" disabled={disabled}
+                            onClick={() => void act(attempt, () => api.resolveAttempt(bound(attempt), "submission_unknown"))}>
+                            Unsure if submitted
                           </button>
                         )}
                         {attempt.state === "staged" ? (

@@ -121,7 +121,7 @@ def test_agent_stages_but_cannot_review_confirm_or_finalize(client, agent):
     attempt = staged.json()
     root = f"/api/application-attempts/{attempt['id']}"
     assert client.get(root, headers=agent).status_code == 200
-    assert client.get(f"{root}/generations/1/resume.pdf", headers=agent).status_code == 200
+    assert client.get(f"{root}/generations/1/resume.pdf", headers=agent).status_code == 403
     binding = {"generation": 1, "manifest_sha256": attempt["manifest_sha256"]}
     for action, body in (
         ("approve", {**binding, "decision": "approve_for_manual_submission"}),
@@ -219,3 +219,37 @@ def test_review_routes_refuse_the_agent_even_past_the_guard(app):
         with pytest.raises(HTTPException) as refused:
             route()
         assert refused.value.status_code == 403
+
+
+def test_agent_history_read_does_not_reject_old_application(client, agent):
+    from app.preferences.store import Preferences, PreferencesStore
+
+    assert client.post("/api/applications", json={**JOB, "date": "2020-01-01"}, headers=UI).status_code == 201
+    PreferencesStore(client.app.state.settings.home).save(Preferences(auto_reject_days=1))
+    rows = client.get("/api/applications", headers=agent).json()["applications"]
+    assert rows[0]["status"] == "applied"
+    assert "pdf_filename" not in rows[0]
+    assert client.get("/api/applications", headers=UI).json()["applications"][0]["status"] == "rejected"
+
+
+def test_agent_reads_do_not_create_the_database(client, agent, home):
+    assert client.get("/api/application-attempts/a_" + "0" * 32, headers=agent).status_code == 404
+    assert not (home / "tailor.db").exists()
+
+
+def test_agent_queue_read_does_not_migrate_existing_database(client, agent, home):
+    import sqlite3
+    from contextlib import closing
+
+    with closing(sqlite3.connect(home / "tailor.db")) as conn:
+        conn.execute("PRAGMA user_version = 8")
+    assert client.get("/api/queue", headers=agent).status_code == 503
+    with closing(sqlite3.connect(home / "tailor.db")) as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+
+
+def test_extension_token_cannot_be_combined_with_ui_header(client):
+    token = client.post("/api/extension/pair", json={}, headers=UI).json()["token"]
+    refused = client.post("/api/application-attempts", json=JOB,
+                          headers={**UI, "Authorization": f"Bearer {token}"})
+    assert refused.status_code == 403

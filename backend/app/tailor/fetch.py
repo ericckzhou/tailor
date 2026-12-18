@@ -9,9 +9,8 @@ asks the user to paste it instead.
 
 Besides the AI, these are the only requests the app makes to the internet.
 Only http(s) links to public addresses are fetched, checked again on every
-redirect, so a link can never reach the app itself or the local network. (A host
-that changes its DNS answer between the check and the connection could still
-reach the local network; the app itself refuses any request not addressed to it.)
+redirect. The network transport dials only the addresses checked for that hop
+and uses the original host for HTTP and TLS verification.
 """
 
 from __future__ import annotations
@@ -91,6 +90,40 @@ class _Reply:
             return self.body.decode("utf-8", errors="replace")
 
 
+def _remaining(deadline: float) -> float:
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise FetchError(f"the page took too long to load. {_PASTE}")
+    return seconds
+
+
+class _PinnedTransport(httpx.HTTPTransport):
+    """Use numeric connect targets, with no connection reuse across logical origins."""
+
+    def __init__(self) -> None:
+        super().__init__(trust_env=False, limits=httpx.Limits(max_keepalive_connections=0))
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        addresses = request.extensions["tailor_addresses"]
+        deadline = request.extensions["tailor_deadline"]
+        # httpcore uses sni_hostname for both SNI and certificate hostname verification.
+        for address in addresses:
+            remaining = _remaining(deadline)
+            extensions = {
+                "sni_hostname": request.url.raw_host.decode("ascii"),
+                "timeout": {name: min(value, remaining)
+                            for name, value in request.extensions["timeout"].items()},
+            }
+            pinned = httpx.Request(request.method, request.url.copy_with(host=address),
+                                   headers=request.headers, stream=request.stream, extensions=extensions)
+            try:
+                return super().handle_request(pinned)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                if address == addresses[-1]:
+                    raise
+        raise httpx.ConnectError("no verified address", request=request)
+
+
 class _Web:
     """GETs with redirects followed by hand, so every hop's address is checked first."""
 
@@ -99,27 +132,34 @@ class _Web:
         self._resolve = resolve
         self._deadline = time.monotonic() + TOTAL_SECONDS
 
-    def check(self, url: str) -> None:
+    def check(self, url: str) -> tuple[httpx.URL, tuple[str, ...]]:
+        _remaining(self._deadline)
         try:
             parts = urlsplit(url)
-            host = parts.hostname
-        except ValueError:
-            host = None
-            parts = None
-        if parts is None or parts.scheme not in ("http", "https") or not host:
-            raise FetchError(f"only http(s) links can be fetched. {_PASTE}")
+            parsed = httpx.URL(url)
+        except (ValueError, httpx.InvalidURL) as exc:
+            raise FetchError(f"invalid posting link. {_PASTE}") from exc
+        host = parsed.raw_host.decode("ascii")
+        if parsed.scheme not in ("http", "https") or not host or parts.username is not None or "\\" in parts.netloc:
+            raise FetchError(f"only http(s) links without credentials can be fetched. {_PASTE}")
         try:
-            addresses = [host] if _is_ip(host) else self._resolve(host)
-        except OSError as exc:
+            addresses = [ipaddress.ip_address(a) for a in ([host] if _is_ip(host) else self._resolve(host))]
+        except (OSError, ValueError) as exc:
             raise FetchError(f"couldn't find {host}. {_PASTE}") from exc
-        if not addresses or not all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses):
+        if not addresses or any(
+            not a.is_global or a.is_multicast or a.is_reserved or getattr(a, "scope_id", None) for a in addresses
+        ):
             raise FetchError(f"only public web addresses can be fetched, not {host}. {_PASTE}")
+        _remaining(self._deadline)
+        return parsed, tuple(dict.fromkeys(str(a) for a in addresses))
 
     def get(self, url: str, accept: str, max_bytes: int = MAX_PAGE_BYTES) -> _Reply:
         for _ in range(MAX_REDIRECTS + 1):
-            self.check(url)
+            parsed, addresses = self.check(url)
             try:
-                with self._client.stream("GET", url, headers={"accept": accept}) as response:
+                with self._client.stream("GET", parsed, headers={"accept": accept},
+                                         extensions={"tailor_addresses": addresses, "tailor_deadline": self._deadline}) as response:
+                    _remaining(self._deadline)
                     if response.is_redirect:
                         url = urljoin(url, response.headers["location"])
                         continue
@@ -134,12 +174,12 @@ class _Web:
         chunks: list[bytes] = []
         size = 0
         for chunk in response.iter_bytes():
-            if time.monotonic() > self._deadline:
-                raise FetchError(f"the page took too long to load. {_PASTE}")
+            _remaining(self._deadline)
             size += len(chunk)
             if size > max_bytes:
                 raise FetchError(f"the page is too large to be a job posting. {_PASTE}")
             chunks.append(chunk)
+        _remaining(self._deadline)
         return b"".join(chunks)
 
     def json(self, url: str) -> dict[str, Any]:
@@ -393,11 +433,13 @@ class PostingFetcher:
         self._transport = transport
         self._resolve = resolve
 
+    def _client(self) -> httpx.Client:
+        return httpx.Client(transport=self._transport or _PinnedTransport(), timeout=TIMEOUT, headers=HEADERS,
+                            follow_redirects=False, trust_env=False)
+
     def fetch(self, url: str) -> FetchedPosting:
         link = url.strip()
-        # trust_env=False: a proxy from the environment would resolve hosts itself, past the address check.
-        client = httpx.Client(transport=self._transport, timeout=TIMEOUT, headers=HEADERS, follow_redirects=False, trust_env=False)
-        with client:
+        with self._client() as client:
             web = _Web(client, self._resolve)
             web.check(link)
             posting = self._read(web, link)
@@ -409,8 +451,7 @@ class PostingFetcher:
         api = _greenhouse_job(url.strip()) if url else None
         if api is None:
             return ()
-        client = httpx.Client(transport=self._transport, timeout=TIMEOUT, headers=HEADERS, follow_redirects=False, trust_env=False)
-        with client:
+        with self._client() as client:
             web = _Web(client, self._resolve)
             web.check(api)
             return _written_questions(web.json(f"{api}?questions=true"))

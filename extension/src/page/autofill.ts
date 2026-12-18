@@ -15,6 +15,7 @@ export interface Watch {
 
 export interface WatchOptions {
   prefix: string;
+  stillCurrent?: () => boolean;
   /** Fields and sections tried so far, shared with the fill that started the watch. */
   seen: WeakSet<Element>;
   /** Each step's fill, as it finishes. */
@@ -40,7 +41,7 @@ export function hasNewWork(root: Document | HTMLElement, data: FillData, seen: W
 
 /** Watch ``doc`` and fill each new step with ``data``. */
 export function watchSteps(doc: Document, data: FillData, options: WatchOptions): Watch {
-  const { prefix, seen, onFill, onBusy, ignore = () => false } = options;
+  const { prefix, seen, onFill, onBusy, stillCurrent, ignore = () => false } = options;
   let filling = false;
   let stopped = false;
   let runs = 0;
@@ -55,7 +56,7 @@ export function watchSteps(doc: Document, data: FillData, options: WatchOptions)
 
   const run = async () => {
     clear();
-    if (stopped || filling || runs >= MAX_RUNS) return;
+    if (stopped || filling || runs >= MAX_RUNS || stillCurrent?.() === false) return;
     // The user has a dropdown open: filling now would pull focus out of it. Closing it changes the page.
     if (doc.querySelector(OPEN_POPUP)) return;
     if (!hasNewWork(doc, data, seen, prefix)) return;
@@ -63,7 +64,7 @@ export function watchSteps(doc: Document, data: FillData, options: WatchOptions)
     runs += 1;
     onBusy?.(true);
     try {
-      const report = await fillForm(doc, doc.location?.hostname ?? "", data, { prefix, seen });
+      const report = await fillForm(doc, doc.location?.hostname ?? "", data, { prefix, seen, stillCurrent: () => !stopped && stillCurrent?.() !== false });
       if (!stopped) onFill(report);
     } finally {
       filling = false;
