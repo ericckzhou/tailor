@@ -51,6 +51,8 @@ it("requires review, an unchanged trusted submit, and a receipt for this requisi
   const review = await prepareReview(document, URL, reviewed, () => true);
   try {
     expect(review.arm()).toBe(true);
+    // Chromium commits a previously edited field on blur, even if review already saw that value.
+    document.querySelector('[aria-label="Email"]')!.dispatchEvent(new Event("change", { bubbles: true }));
     submit();
     history.replaceState(null, "", "/acme/other/thanks");
     expect(review.receipt()).toBe(false);
