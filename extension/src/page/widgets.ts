@@ -148,7 +148,7 @@ function searchesFor(answer: string): string[] {
 }
 
 /** The option to press for ``answer`` among those showing for ``el``, opening, typing or searching as it must. */
-async function findOption(el: HTMLElement, widget: Widget, answer: string, pick: Picker): Promise<HTMLElement | null> {
+async function findOption(el: HTMLElement, widget: Widget, answer: string, pick: Picker, current: () => boolean): Promise<HTMLElement | null> {
   const chosen = (options: HTMLElement[]) => options[pick(options.map(optionText), answer)] ?? null;
   if (widget.enterSearches) {
     // Opening a Workday prompt shows its default list; the search's results replace it only once the server answers.
@@ -165,6 +165,7 @@ async function findOption(el: HTMLElement, widget: Widget, answer: string, pick:
   }
   // Read the whole list first: typing filters out options worded differently ("Asian" for "East Asian").
   const listed = await settledOptions(el, widget.typed ? WAIT.settle : WAIT.open);
+  if (!current()) return null;
   const found = chosen(listed);
   if (found) return found;
   if (!widget.typed) {
@@ -174,6 +175,7 @@ async function findOption(el: HTMLElement, widget: Widget, answer: string, pick:
     return chosen(await settledOptions(el));
   }
   for (const text of searchesFor(answer)) {
+    if (!current()) return null;
     setValue(el as HTMLInputElement, text);
     const option = chosen(await settledOptions(el, WAIT.open * 2));
     if (option) return option;
@@ -182,9 +184,14 @@ async function findOption(el: HTMLElement, widget: Widget, answer: string, pick:
 }
 
 /** Open ``el``, pick the option meaning ``answer`` and close it again; false when no option means it. */
-export async function fillWidget(el: HTMLElement, widget: Widget, answer: string, pick: Picker = pickOption): Promise<boolean> {
+export async function fillWidget(
+  el: HTMLElement, widget: Widget, answer: string, pick: Picker = pickOption, current = () => true,
+): Promise<boolean> {
+  const canWrite = () => el.isConnected && current();
+  if (!canWrite()) return false;
   press(el);
-  const option = await findOption(el, widget, answer, pick);
+  const option = await findOption(el, widget, answer, pick, canWrite);
+  if (!canWrite()) return false;
   if (!option) {
     await close(el, widget, false);
     return false;
@@ -193,6 +200,6 @@ export async function fillWidget(el: HTMLElement, widget: Widget, answer: string
   press(option);
   // A list that already holds answers must gain one; otherwise it must show one.
   const done = await waitFor(() => (before ? chosenCount(el) > before : widgetAnswered(el, widget)), WAIT.settle);
-  await close(el, widget, true);
+  if (canWrite()) await close(el, widget, true);
   return !!done;
 }

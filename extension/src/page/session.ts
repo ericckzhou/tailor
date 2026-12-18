@@ -15,6 +15,7 @@ export interface SessionOptions {
   /** The user closed the checklist or stopped the watch. */
   onStop?: () => void;
   setFiles?: SetFiles;
+  stillCurrent?: () => boolean;
   /** Save each short answer the user gives on the page, as they leave the field. */
   onAnswer?: (answer: CustomAnswer) => void;
   /** Offer "I submitted this" once the page says the application went in. */
@@ -58,6 +59,7 @@ export async function startSession(doc: Document, data: FillData, options: Sessi
     prefix: options.prefix,
     seen,
     setFiles: options.setFiles,
+    stillCurrent: options.stillCurrent,
   });
   const report = { ...filled, attached: [...(options.attached ?? []), ...filled.attached] };
   const stopSaving = options.onAnswer ? watchTyped(doc, data.custom, options.prefix, options.onAnswer) : () => undefined;
@@ -113,6 +115,7 @@ export async function startSession(doc: Document, data: FillData, options: Sessi
       prefix: options.prefix,
       seen,
       ignore: mine,
+      stillCurrent: options.stillCurrent,
       onBusy: (busy) => checklist?.busy(busy),
       onFill: show,
     });
@@ -123,7 +126,7 @@ export async function startSession(doc: Document, data: FillData, options: Sessi
 
 export interface AutoFillOptions extends SessionOptions {
   /** The staged files went onto the form: the background may now bind this tab to them. */
-  onAttached: () => void;
+  onAttached: (names: string[]) => void;
   /** The page's host, for its tracking system's field names; the document's own by default. */
   host?: string;
 }
@@ -149,11 +152,13 @@ export function armAutoFill(doc: Document, data: FillData, options: AutoFillOpti
 
   const go = async () => {
     observer?.disconnect();
+    if (options.stillCurrent && !options.stillCurrent()) { armed = null; return; }
     const seen = new WeakSet<Element>();
     const attached = attachFiles(doc, host, data.files, { prefix: options.prefix, setFiles: options.setFiles, seen });
-    if (attached.length) options.onAttached();
+    if (attached.length) options.onAttached(attached);
     await waitForQuiet(doc, ATTACH_QUIET, mine);
     if (stopped) return;
+    if (options.stillCurrent && !options.stillCurrent()) { armed = null; return; }
     armed = null;
     // "I submitted this" binds to what was attached here; with nothing attached there is nothing to confirm.
     const confirm = attached.length ? options.confirm : undefined;

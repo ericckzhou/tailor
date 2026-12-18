@@ -108,7 +108,7 @@ export function attachFiles(
 }
 
 /** Put ``value`` into ``field``; false when it can't (no option says the same). */
-async function put(field: FormField, value: string, pick: Picker = pickOption): Promise<boolean> {
+async function put(field: FormField, value: string, pick: Picker = pickOption, current = () => true): Promise<boolean> {
   const el = field.elements[0] as HTMLInputElement;
   switch (field.kind) {
     case "text":
@@ -149,7 +149,7 @@ async function put(field: FormField, value: string, pick: Picker = pickOption): 
       return false;
     case "choice":
     case "multi": {
-      if (!field.widget || !(await fillWidget(el, field.widget, value, pick))) return false;
+      if (!field.widget || !(await fillWidget(el, field.widget, value, pick, current))) return false;
       mark(el);
       return true;
     }
@@ -239,9 +239,11 @@ async function fillKnown(
   keyOf: (field: FormField) => string | null,
   data: FillData,
   setFiles: SetFiles,
+  stillCurrent = () => true,
 ): Promise<FillReport> {
   const report: FillReport = { filled: [], attached: [], kept: 0, left: [] };
   for (const field of fields) {
+    if (!stillCurrent()) break;
     if (hasAnswer(field)) {
       report.kept += 1;
       continue;
@@ -273,7 +275,7 @@ async function fillKnown(
         ? yearsOver(field.label, data)
         : answerFor(key, data) || (key === "former_employee" ? formerFromResume(field, data) : "");
     if (!value) report.left.push(left(field, "no_answer"));
-    else if (await put(field, value, PICKERS[key] ?? pickOption)) report.filled.push({ label: field.label, key });
+    else if (await put(field, value, PICKERS[key] ?? pickOption, stillCurrent)) report.filled.push({ label: field.label, key });
     else report.left.push(left(field, "no_option"));
   }
   return report;
@@ -299,10 +301,12 @@ export async function fillForm(
   {
     prefix = "f",
     setFiles = setFilesWithDataTransfer,
+    stillCurrent = () => true,
     seen,
   }: {
     prefix?: string;
     setFiles?: SetFiles;
+    stillCurrent?: () => boolean;
     /**
      * Fields and experience sections tried before, skipped this time and added to as this fill tries more.
      * Auto-fill passes the same set to each step's fill, so nothing is tried twice: a box the user empties
@@ -345,19 +349,19 @@ export async function fillForm(
   const leading = fields.filter((f) => LEADING.has(keyOf(f) ?? "") && !hasAnswer(f));
   let first: FillReport = { filled: [], attached: [], kept: 0, left: [] };
   if (leading.length) {
-    first = await fillKnown(leading, keyOf, data, setFiles);
+    first = await fillKnown(leading, keyOf, data, setFiles, stillCurrent);
     tried(leading);
     await sleep(WAIT.settle);
     ({ fields, keyOf } = plain());
   }
   const done = new Set(leading.map((f) => f.id));
   const remaining = fields.filter((f) => !done.has(f.id));
-  const rest = await fillKnown(remaining, keyOf, data, setFiles);
+  const rest = await fillKnown(remaining, keyOf, data, setFiles, stillCurrent);
   tried(remaining);
   const report = merged(first, rest);
-  if (!data.history || !Object.keys(sections).length) return report;
+  if (!stillCurrent() || !data.history || !Object.keys(sections).length) return report;
   Object.values(sections).forEach((section) => seen?.add(section));
-  const history = await fillHistory(root, sections, data.history, data.answers, prefix);
+  const history = await fillHistory(root, sections, data.history, data.answers, prefix, stillCurrent);
   return { ...report, added: history.added, problems: history.problems };
 }
 

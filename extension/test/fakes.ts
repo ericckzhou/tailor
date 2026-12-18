@@ -158,6 +158,7 @@ export interface FakePage {
   present: boolean;
   autoFill: ReturnType<typeof vi.fn>;
   offerConfirm: ReturnType<typeof vi.fn>;
+  hasReceipt: ReturnType<typeof vi.fn>;
   fill: ReturnType<typeof vi.fn>;
   stop: ReturnType<typeof vi.fn>;
   place: () => string;
@@ -174,8 +175,9 @@ export interface FakeChrome {
   sent: Record<string, unknown>;
   /** Tab ``tabId`` finished loading ``url``. */
   load: (tabId: number, url: string) => void;
+  navigate: (tabId: number, url: string, documentId?: string) => void;
   /** A message from a content script in ``tabId``; resolves to the reply (undefined when ignored). */
-  fromPage: (tabId: number, message: unknown, extensionId?: string) => Promise<unknown>;
+  fromPage: (tabId: number, message: unknown, extensionId?: string, frameId?: number) => Promise<unknown>;
   /** A message from the popup. */
   fromPopup: (message: unknown) => Promise<unknown>;
 }
@@ -190,6 +192,8 @@ export const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 export function fakeChrome(answer: (path: string, init?: RequestInit) => Response): FakeChrome {
   const listeners: Record<"message" | "updated" | "removed", Listener[]> = { message: [], updated: [], removed: [] };
   const urls = new Map<number, string>();
+  const documents = new Map<number, string>();
+  const documentOf = (id: number) => documents.get(id) ?? `doc-${id}`;
   const session: Record<string, unknown> = {};
   const local: Record<string, unknown> = { token: "tlr_test", base: "http://127.0.0.1:8417" };
   const paths: string[] = [];
@@ -198,6 +202,7 @@ export function fakeChrome(answer: (path: string, init?: RequestInit) => Respons
     present: false,
     autoFill: vi.fn(),
     offerConfirm: vi.fn(() => false),
+    hasReceipt: vi.fn(() => false),
     fill: vi.fn(async () => ({ filled: [], attached: [], kept: 0, left: [] })),
     stop: vi.fn(),
     place: () => "",
@@ -234,12 +239,16 @@ export function fakeChrome(answer: (path: string, init?: RequestInit) => Respons
     },
     storage: { session: area(session), local: area(local) },
     scripting: {
-      executeScript: async ({ files, func, args = [] }: { files?: string[]; func?: Listener; args?: unknown[] }) => {
+      executeScript: async ({ target, files, func, args = [] }: {
+        target: {tabId: number; documentIds?: string[]}; files?: string[]; func?: Listener; args?: unknown[];
+      }) => {
+        const documentId = documentOf(target.tabId);
+        if (target.documentIds && !target.documentIds.includes(documentId)) throw new Error("No such document");
         if (files) {
           page.present = true;
           return [];
         }
-        return [{ frameId: 0, result: await func!(...args) }];
+        return [{ frameId: 0, documentId, result: await func!(...args) }];
       },
     },
   };
@@ -266,7 +275,12 @@ export function fakeChrome(answer: (path: string, init?: RequestInit) => Respons
       urls.set(tabId, url);
       listeners.updated.forEach((l) => l(tabId, { status: "complete" }, { id: tabId, url }));
     },
-    fromPage: (tabId, msg, extensionId = "tailor-ext") => message(msg, { id: extensionId, tab: { id: tabId } }),
+    navigate: (tabId, url, documentId) => {
+      urls.set(tabId, url);
+      if (documentId) documents.set(tabId, documentId);
+    },
+    fromPage: (tabId, msg, extensionId = "tailor-ext", frameId = 0) =>
+      message(msg, { id: extensionId, frameId, documentId: documentOf(tabId), tab: { id: tabId } }),
     fromPopup: (msg) => message(msg, { id: "tailor-ext" }),
   };
 }

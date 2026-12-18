@@ -244,6 +244,7 @@ describe("background auto-fill", () => {
       if (path === "/api/ext/history") return json({ jobs: [], schools: [], skills: [] });
       return json({ detail: "not found" }, 404);
     });
+    chrome.local.autoFill = true;
     await loadBackground();
   });
 
@@ -257,8 +258,13 @@ describe("background auto-fill", () => {
     expect(chrome.fetched()).toContain(`/api/ext/attempts/${ATTEMPT.id}/generations/2/resume.pdf`);
     // Bound to the tab only once the page says the files went on.
     expect(chrome.session["attached:5"]).toBeUndefined();
-    await chrome.fromPage(5, { type: "attached" });
-    expect(chrome.session["attached:5"]).toEqual({ attemptId: ATTEMPT.id, generation: 2, manifest_sha256: ATTEMPT.manifest_sha256, company: "Acme", role: "Analyst" });
+    const sessionId = autoFills()[0]![2];
+    await chrome.fromPage(5, { type: "attached", names: ["R.pdf"], sessionId }, "tailor-ext", 1);
+    expect(chrome.session["attached:5"]).toBeUndefined();
+    await chrome.fromPage(5, { type: "attached", names: ["Different.pdf"], sessionId });
+    expect(chrome.session["attached:5"]).toBeUndefined();
+    await chrome.fromPage(5, { type: "attached", names: ["R.pdf"], sessionId });
+    expect(chrome.session["attached:5"]).toMatchObject({ documentId: "doc-5", attemptId: ATTEMPT.id, generation: 2 });
   });
 
   it("does nothing when no staged job is exactly this page's", async () => {
@@ -295,7 +301,7 @@ describe("background auto-fill", () => {
   it("fills a generation once per tab", async () => {
     chrome.load(5, FORM_URL);
     expect(await until(() => autoFills().length === 1)).toBe(true);
-    await chrome.fromPage(5, { type: "attached" });
+    await chrome.fromPage(5, { type: "attached", names: ["R.pdf"], sessionId: autoFills()[0]![2] });
     chrome.page.present = false; // a fresh page load
     chrome.load(5, FORM_URL);
     await settle();

@@ -118,8 +118,8 @@ function fitted(text: string, max: number | null): string {
 }
 
 /** Put ``value`` in an empty field; false when it can't. */
-async function put(field: FormField, value: string, pick: Picker = pickOption): Promise<boolean> {
-  if (!value || hasAnswer(field)) return false;
+async function put(field: FormField, value: string, pick: Picker = pickOption, current = () => true): Promise<boolean> {
+  if (!current() || !value || hasAnswer(field)) return false;
   const el = field.elements[0] as HTMLInputElement;
   switch (field.kind) {
     case "text":
@@ -138,7 +138,7 @@ async function put(field: FormField, value: string, pick: Picker = pickOption): 
     }
     case "choice":
     case "multi":
-      if (!field.widget || !(await fillWidget(el, field.widget, value, pick))) return false;
+      if (!field.widget || !(await fillWidget(el, field.widget, value, pick, current))) return false;
       mark(el);
       return true;
     default:
@@ -242,7 +242,7 @@ function fillDates(entry: HTMLElement, start: string | null, end: string | null,
 const DATE_WIDGET = /\b(month|year)\b/;
 
 /** Month and year dropdowns ("End date month"): the start or end month by name, the year as written. */
-async function fillDateWidgets(fields: FormField[], start: string | null, end: string | null): Promise<void> {
+async function fillDateWidgets(fields: FormField[], start: string | null, end: string | null, active: () => boolean): Promise<void> {
   const widgets = fields.filter((f) => f.widget && f.kind === "choice" && DATE_WIDGET.test(normalize(f.label)));
   const parts = [start, end].map(partsOf);
   for (const unit of ["month", "year"] as const) {
@@ -252,26 +252,26 @@ async function fillDateWidgets(fields: FormField[], start: string | null, end: s
       const part = parts[index];
       const field = widgets.find((f) => f.elements[0] === el);
       if (!part || !field) continue;
-      if (unit === "month") await put(field, monthName(Number(part.month)), pickMonth);
-      else await put(field, part.year, pickExact);
+      if (unit === "month") await put(field, monthName(Number(part.month)), pickMonth, active);
+      else await put(field, part.year, pickExact, active);
     }
   }
 }
 
 type Slot = [pattern: RegExp, value: string, pick?: Picker];
 
-async function fillSlots(fields: FormField[], slots: Slot[], skip: (f: FormField) => boolean): Promise<void> {
+async function fillSlots(fields: FormField[], slots: Slot[], skip: (f: FormField) => boolean, active: () => boolean): Promise<void> {
   for (const field of fields) {
     if (skip(field) || field.kind === "checkbox" || field.kind === "radio" || field.kind === "file") continue;
     const label = normalize(`${field.label} ${field.hints}`);
     const slot = slots.find(([pattern]) => pattern.test(label));
-    if (slot) await put(field, slot[1], slot[2]);
+    if (slot) await put(field, slot[1], slot[2], active);
   }
 }
 
 const CURRENT = /current(ly)?\s*(work|employed|job|role|position)|i\s*(currently\s*)?work\s*here|still\s*work/;
 
-async function fillJob(entry: HTMLElement, fields: FormField[], job: Job, listed = false): Promise<void> {
+async function fillJob(entry: HTMLElement, fields: FormField[], job: Job, active: () => boolean, listed = false): Promise<void> {
   const boxes = dateBoxes(entry);
   await fillSlots(
     fields,
@@ -282,7 +282,9 @@ async function fillJob(entry: HTMLElement, fields: FormField[], job: Job, listed
       [/description|responsibilit|duties|summary|achievement/, job.description],
     ],
     (f) => isDateBox(f, boxes) || DATE_WIDGET.test(normalize(f.label)),
+    active,
   );
+  if (!active()) return;
   const current = fields.find((f) => f.kind === "checkbox" && CURRENT.test(normalize(f.label)));
   const box = current?.elements[0] as HTMLInputElement | undefined;
   // A listed entry keeps its own answer to "I currently work here": ticking it would hide an end date it shows.
@@ -292,8 +294,9 @@ async function fillJob(entry: HTMLElement, fields: FormField[], job: Job, listed
     mark(box.closest("label") ?? box);
     await sleep(WAIT.settle); // the end date usually disappears
   }
+  if (!active()) return;
   fillDates(entry, job.start, job.current ? null : job.end);
-  await fillDateWidgets(fields, job.start, job.current ? null : job.end);
+  await fillDateWidgets(fields, job.start, job.current ? null : job.end, active);
 }
 
 // What a resume degree says, and what a form's degree option says for the same level.
@@ -324,7 +327,7 @@ export const pickDegree: Picker = (options, degree) => {
 // "GPA", "Overall Result (GPA)", "Cumulative GPA", "Grade point average".
 const GPA = /\bc?gpa\b|grade\s*point|overall\s*result|cumulative\s*average/;
 
-async function fillSchool(entry: HTMLElement, fields: FormField[], school: School): Promise<void> {
+async function fillSchool(entry: HTMLElement, fields: FormField[], school: School, active: () => boolean): Promise<void> {
   const boxes = dateBoxes(entry);
   await fillSlots(
     fields,
@@ -339,9 +342,11 @@ async function fillSchool(entry: HTMLElement, fields: FormField[], school: Schoo
       const label = normalize(f.label);
       return isDateBox(f, boxes) || DATE_WIDGET.test(label) || (!GPA.test(label) && /grade|average/.test(label));
     },
+    active,
   );
+  if (!active()) return;
   fillDates(entry, school.start, school.end, true);
-  await fillDateWidgets(fields, school.start, school.end);
+  await fillDateWidgets(fields, school.start, school.end, active);
 }
 
 interface Entry {
@@ -381,10 +386,10 @@ interface ListSpec<T> {
   titleOf?: (item: T) => string;
   describe: (item: T) => string;
   /** ``listed``: the page already had this entry, so only its empty boxes are filled. */
-  fill: (entry: HTMLElement, fields: FormField[], item: T, listed?: boolean) => Promise<void>;
+  fill: (entry: HTMLElement, fields: FormField[], item: T, active: () => boolean, listed?: boolean) => Promise<void>;
 }
 
-async function fillList<T>(section: HTMLElement, items: T[], spec: ListSpec<T>, prefix: string, report: HistoryReport): Promise<void> {
+async function fillList<T>(section: HTMLElement, items: T[], spec: ListSpec<T>, prefix: string, report: HistoryReport, active: () => boolean): Promise<void> {
   const read = () => entriesOf(section, spec.anchor, prefix);
   const textIn = (entry: Entry, pattern: RegExp) =>
     entry.fields
@@ -408,13 +413,15 @@ async function fillList<T>(section: HTMLElement, items: T[], spec: ListSpec<T>, 
   }
   // A listed entry (Workday copies them in from the uploaded resume) keeps what it says; only its empty boxes are filled.
   for (const { entry, item } of listed) {
+    if (!active()) return;
     const answered = () => entry.fields.filter(hasAnswer).length;
     const before = answered();
     if (before === entry.fields.length) continue;
-    await spec.fill(entry.el, entry.fields, item, true);
+    await spec.fill(entry.el, entry.fields, item, active, true);
     if (answered() > before) report.added.push(`${spec.describe(item)}: filled what was empty`);
   }
   for (const item of todo) {
+    if (!active()) return;
     const entries = read();
     let target = entries.find((e) => e.fields.every((f) => !hasAnswer(f)));
     if (!target) {
@@ -434,12 +441,13 @@ async function fillList<T>(section: HTMLElement, items: T[], spec: ListSpec<T>, 
         return;
       }
     }
-    await spec.fill(target.el, target.fields, item);
+    if (!active()) return;
+    await spec.fill(target.el, target.fields, item, active);
     report.added.push(spec.describe(item));
   }
 }
 
-async function fillSkills(root: Document | HTMLElement, section: HTMLElement | undefined, skills: string[], prefix: string, report: HistoryReport): Promise<void> {
+async function fillSkills(root: Document | HTMLElement, section: HTMLElement | undefined, skills: string[], prefix: string, report: HistoryReport, active: () => boolean): Promise<void> {
   const fields = collectFields(section ?? root, prefix);
   const box = fields.find((f) => f.kind === "multi" && /skill/.test(normalize(`${f.label} ${f.hints}`)));
   if (!box?.widget || !skills.length) return;
@@ -448,8 +456,9 @@ async function fillSkills(root: Document | HTMLElement, section: HTMLElement | u
   const added: string[] = [];
   const missing: string[] = [];
   for (const skill of skills.slice(0, MAX_SKILLS)) {
+    if (!active()) return;
     if (have.has(normalize(skill))) continue;
-    if (await fillWidget(el, box.widget, skill, pickExact)) added.push(skill);
+    if (await fillWidget(el, box.widget, skill, pickExact, active)) added.push(skill);
     else missing.push(skill);
   }
   if (added.length) {
@@ -473,6 +482,7 @@ export async function fillHistory(
   history: History,
   answers: SchoolAnswers,
   prefix: string,
+  active = () => true,
 ): Promise<HistoryReport> {
   const report: HistoryReport = { added: [], problems: [] };
   if (sections.jobs) {
@@ -489,6 +499,7 @@ export async function fillHistory(
       },
       prefix,
       report,
+      active,
     );
   }
   if (sections.schools) {
@@ -514,8 +525,9 @@ export async function fillHistory(
       },
       prefix,
       report,
+      active,
     );
   }
-  await fillSkills(root, sections.skills, history.skills, prefix, report);
+  await fillSkills(root, sections.skills, history.skills, prefix, report, active);
   return report;
 }

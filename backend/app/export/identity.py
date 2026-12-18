@@ -50,7 +50,7 @@ def _workday_requisition(segments: list[str]) -> str | None:
     return match.group(1).upper() if match else None
 
 
-def job_key(url: str | None, company: str, role: str) -> str:
+def job_key(url: str | None, company: str, role: str, *, embedded_aliases: bool = True) -> str:
     if not url:
         labels = (_label(company), _label(role))
         if not all(labels):
@@ -82,10 +82,11 @@ def job_key(url: str | None, company: str, role: str) -> str:
             if requisition:
                 return f"workday:{host.split('.', 1)[0]}:{requisition}"
         # Company career pages that embed a provider's board name the job in the query.
-        if gh_jid := _only(params, "gh_jid", _DIGITS):
-            return f"greenhouse:{gh_jid}"
-        if ashby_jid := _only(params, "ashby_jid", _UUID):
-            return f"ashby-jid:{ashby_jid.lower()}"
+        if embedded_aliases:
+            if gh_jid := _only(params, "gh_jid", _DIGITS):
+                return f"greenhouse:{gh_jid}"
+            if ashby_jid := _only(params, "ashby_jid", _UUID):
+                return f"ashby-jid:{ashby_jid.lower()}"
     # Do not discard arbitrary query params or fragments: either can carry the requisition.
     # Only remove known marketing keys. Other custom boards use this conservative fallback.
     query = urlencode(sorted((k, v) for k, v in params if not k.lower().startswith("utm_") and k.lower() not in {"fbclid", "gclid"}))
