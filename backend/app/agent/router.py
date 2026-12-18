@@ -27,13 +27,18 @@ def _store(request: Request) -> PairingStore:
 
 @router.get("/api/agent")
 def agent_status(request: Request) -> dict:
-    return _store(request).status()
+    store = _store(request)
+    if not request.app.state.settings.agent_enabled:
+        return {"paired": False, "paired_at": None, "enabled": False}
+    return store.status()
 
 
 @router.post("/api/agent/pair")
 def pair_agent(request: Request) -> dict:
     """A new agent token, shown once; any earlier one stops working."""
     store = _store(request)
+    if not request.app.state.settings.agent_enabled:
+        raise HTTPException(403, "Agent access is disabled for this runtime")
     token = store.pair()
     return {**store.status(), "token": token}
 

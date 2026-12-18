@@ -46,7 +46,7 @@ def rewriter() -> FakeRewriter:
 @pytest.fixture
 def client(home, sample_tex: str, rewriter: FakeRewriter) -> TestClient:
     ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-11-30"))
-    app = create_app(Settings(home=home, port=PORT), compiler=lambda tex: b"%PDF-1.5 fake", rewriter=rewriter)
+    app = create_app(Settings(home=home, port=PORT, ai_field_match=True), compiler=lambda tex: b"%PDF-1.5 fake", rewriter=rewriter)
     return TestClient(app, base_url=f"http://{HOST}")
 
 
@@ -306,7 +306,7 @@ def test_match_never_places_legal_or_self_id_answers() -> None:
 
 
 def test_match_fields_needs_ai(home) -> None:
-    app = create_app(Settings(home=home, port=PORT), compiler=None, rewriter=None, local=None)
+    app = create_app(Settings(home=home, port=PORT, ai_field_match=True), compiler=None, rewriter=None, local=None)
     client = TestClient(app, base_url=f"http://{HOST}")
     response = client.post("/api/ext/match-fields", json={"fields": [{"id": "a", "label": "x"}]}, headers=pair(client))
     assert response.status_code == 503

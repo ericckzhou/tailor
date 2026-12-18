@@ -7,14 +7,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.answers.model import CustomAnswer
 from app.core.config import Settings
 from app.latex.importer import import_resume
 from app.main import create_app
 from app.models.resume import Resume
 from app.profile.store import ProfileStore
 from app.rewrite.provider import RewriterError
-from app.tailor.fetch import FetchError
 from app.to_apply.prep import PrepDeps, PrepError, PrepWorker, prepare, summarize
 from app.to_apply.store import JobQueue
 
@@ -25,7 +23,6 @@ POSTING = "Backend Developer\nInitech\n\nWe use Python and PostgreSQL."
 LINK = "https://job-boards.greenhouse.io/initech/jobs/1"
 ACME = "b.acme-analytics.1"  # Cut report generation time by 35% ...
 LETTER = {"paragraphs": [{"text": "At Acme Analytics I cut report generation time by 35%.", "evidence": [ACME]}]}
-SAVED = (CustomAnswer(question="Why do you want to work here?", answer="I like building billing systems."),)
 
 
 class FakeRewriter:
@@ -36,8 +33,6 @@ class FakeRewriter:
     def __init__(self, answers: dict[str, Any] | None = None) -> None:
         self.answers = {
             "submit_cover_letter": LETTER,
-            "submit_answers": {"answers": [{"id": "q1", "text": "", "evidence": [], "same_as": 0}]},
-            "submit_term_fills": {"terms": []},
             **(answers or {}),
         }
         self.tools: list[str] = []
@@ -58,19 +53,8 @@ def resume(sample_tex: str) -> Resume:
     return import_resume(sample_tex, approved_at="2026-11-30")
 
 
-def deps(resume: Resume | None, rewriter: FakeRewriter | None, *, letters: bool = True, questions=("Why are you interested in Initech?",)) -> PrepDeps:
-    def asked(url: str | None) -> tuple[str, ...]:
-        if isinstance(questions, Exception):
-            raise questions
-        return tuple(questions)
-
-    return PrepDeps(
-        profile=lambda: resume,
-        rewriter=lambda: rewriter,
-        saved_answers=lambda: SAVED,
-        letters=lambda: letters,
-        questions=asked,
-    )
+def deps(resume: Resume | None, rewriter: FakeRewriter | None, *, letters: bool = True) -> PrepDeps:
+    return PrepDeps(profile=lambda: resume, rewriter=lambda: rewriter, letters=lambda: letters)
 
 
 def queued(home) -> tuple[JobQueue, str]:
@@ -82,18 +66,15 @@ def queued(home) -> tuple[JobQueue, str]:
 # -- the steps ------------------------------------------------------------------------
 
 
-def test_prepare_drafts_the_letter_and_answers(home, resume: Resume) -> None:
+def test_prepare_drafts_the_letter_only_when_enabled(home, resume: Resume) -> None:
     queue, item_id = queued(home)
     rewriter = FakeRewriter()
     prep = prepare(queue.get(item_id), deps(resume, rewriter))
     assert prep["model"] == "fake-model" and prep["notes"] == []
     assert prep["letter"]["paragraphs"][0]["text"].startswith("At Acme Analytics")
     assert [c["ok"] for c in prep["letter_checks"]] == [True]
-    [answer] = prep["answers"]
-    assert answer["question"] == "Why are you interested in Initech?"
-    assert answer["text"] == "I like building billing systems." and answer["saved_question"] == "Why do you want to work here?"
-    assert isinstance(prep["gaps"], list)
-    assert "submit_cover_letter" in rewriter.tools and "submit_answers" in rewriter.tools
+    assert prep["answers"] == [] and prep["gaps"] == []
+    assert rewriter.tools == ["submit_cover_letter"]
 
 
 def test_prepare_leaves_out_the_letter_when_it_is_off(home, resume: Resume) -> None:
@@ -103,27 +84,21 @@ def test_prepare_leaves_out_the_letter_when_it_is_off(home, resume: Resume) -> N
     assert prep["letter"] is None and "submit_cover_letter" not in rewriter.tools
 
 
-def test_no_questions_means_no_answers(home, resume: Resume) -> None:
-    queue, item_id = queued(home)
-    rewriter = FakeRewriter()
-    prep = prepare(queue.get(item_id), deps(resume, rewriter, questions=()))
-    assert prep["answers"] == [] and "submit_answers" not in rewriter.tools
-
-
-def test_a_failing_step_is_a_note_and_the_others_still_run(home, resume: Resume) -> None:
+def test_a_failed_optional_letter_preserves_deterministic_prep(home, resume: Resume) -> None:
     queue, item_id = queued(home)
     rewriter = FakeRewriter({"submit_cover_letter": RewriterError("the AI took too long to answer")})
-    prep = prepare(queue.get(item_id), deps(resume, rewriter, questions=FetchError("the board is down")))
+    prep = prepare(queue.get(item_id), deps(resume, rewriter))
     assert prep["letter"] is None and prep["answers"] == []
-    assert prep["notes"] == ["Cover letter: the AI took too long to answer", "Questions: the board is down"]
+    assert prep["coverage"] is not None
+    assert prep["notes"] == ["Cover letter: the AI took too long to answer"]
 
 
-def test_prepare_needs_a_profile_and_an_ai(home, resume: Resume) -> None:
+def test_prepare_needs_a_profile_and_works_with_ai_off(home, resume: Resume) -> None:
     queue, item_id = queued(home)
     with pytest.raises(PrepError, match="resume"):
         prepare(queue.get(item_id), deps(None, FakeRewriter()))
-    with pytest.raises(PrepError, match="AI"):
-        prepare(queue.get(item_id), deps(resume, None))
+    prep = prepare(queue.get(item_id), deps(resume, None))
+    assert prep["model"] == "deterministic" and prep["coverage"] is not None
 
 
 def test_summary_counts_what_was_prepared() -> None:
@@ -219,10 +194,9 @@ def test_added_jobs_are_prepared(app, client: TestClient) -> None:
     app.state.prep.drain()
     [listed] = client.get("/api/queue", headers=UI).json()["items"]
     assert listed["prep_status"] == "ready"
-    assert listed["prep_summary"]["letter"] is True
+    assert listed["prep_summary"]["letter"] is False
     full = client.get(f"/api/queue/{made['id']}", headers=UI).json()
-    assert full["prep"]["letter"]["paragraphs"]
-    assert full["prep"]["letter_filename"].endswith("-Cover-Letter-Initech.pdf")
+    assert full["prep"]["model"] == "deterministic" and full["prep"]["answers"] == []
 
 
 def test_prepare_again_and_not_found(app, client: TestClient) -> None:
@@ -233,10 +207,10 @@ def test_prepare_again_and_not_found(app, client: TestClient) -> None:
     assert client.post("/api/queue/q_nope12345/prepare", json={}, headers=UI).status_code == 404
 
 
-def test_cover_letters_can_be_turned_off(app, client: TestClient) -> None:
-    assert client.get("/api/preferences", headers=UI).json()["prep_letters"] is True
-    off = client.put("/api/preferences", json={"auto_reject_days": None, "prep_letters": False}, headers=UI)
-    assert off.json()["prep_letters"] is False
+def test_background_letters_require_opt_in(app, client: TestClient) -> None:
+    assert client.get("/api/preferences", headers=UI).json()["prep_letters"] is False
+    enabled = client.put("/api/preferences", json={"auto_reject_days": None, "prep_letters": True}, headers=UI)
+    assert enabled.json()["prep_letters"] is True
     made = client.post("/api/queue", json={"posting": POSTING}, headers=UI).json()
     app.state.prep.drain()
-    assert client.get(f"/api/queue/{made['id']}", headers=UI).json()["prep"]["letter"] is None
+    assert client.get(f"/api/queue/{made['id']}", headers=UI).json()["prep"]["letter"]["paragraphs"]

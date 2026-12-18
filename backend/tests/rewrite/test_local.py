@@ -238,3 +238,38 @@ def test_context_size(chars: int, size: int) -> None:
     from app.rewrite.local import context_size
 
     assert context_size(chars) == size
+
+
+def test_separate_local_clients_share_one_inference_slot():
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    entered = threading.Event()
+    tried_second = threading.Event()
+    entered_second = threading.Event()
+    release = threading.Event()
+
+    def first(*args):
+        entered.set()
+        assert release.wait(3)
+        return {"first": True}
+
+    def second(*args):
+        entered_second.set()
+        return {"second": True}
+
+    def call_second():
+        tried_second.set()
+        return LocalRewriter(URL, transport=second)._call("POST", "/chat/completions", {}, 3)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one = pool.submit(LocalRewriter(URL, transport=first)._call, "POST", "/chat/completions", {}, 3)
+        assert entered.wait(1)
+        two = pool.submit(call_second)
+        try:
+            assert tried_second.wait(1)
+            assert not entered_second.wait(0.10)
+        finally:
+            release.set()
+        assert one.result(timeout=2) == {"first": True}
+        assert two.result(timeout=2) == {"second": True}

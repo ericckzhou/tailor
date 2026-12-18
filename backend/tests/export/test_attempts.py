@@ -24,7 +24,7 @@ JOB = {"company": "Example", "role": "Analyst", "job_url": "https://jobs.lever.c
 @pytest.fixture
 def client(home, sample_tex):
     ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-11-30"))
-    app = create_app(Settings(home=home, port=8417), compiler=lambda tex: b"%PDF-1.5 stage", rewriter=None)
+    app = create_app(Settings(home=home, agent_enabled=True, port=8417), compiler=lambda tex: b"%PDF-1.5 stage", rewriter=None)
     return TestClient(app, base_url=UI["Origin"])
 
 

@@ -106,10 +106,25 @@ def queue_job(
     return _queue(request).get(item.id)
 
 
+def _agent_summary(item: QueueItem) -> dict:
+    summary = item.summary()
+    summary.pop("apply_note", None)
+    if prep := summary["prep_summary"]:
+        prep["notes"] = ["Preparation needs review."] if prep["notes"] else []
+        prep["error"] = "Preparation failed." if prep["error"] else ""
+    return summary
+
+
+def _queue_response(request: Request, item: QueueItem, *, summary: bool = False) -> dict:
+    if request.state.principal == "agent":
+        return _agent_summary(item)
+    return item.summary() if summary else item.model_dump()
+
+
 @router.get("")
 def list_queue(request: Request) -> dict:
     items = _queue(request).list(readonly=request.state.principal == "agent")
-    return {"items": [item.summary() for item in items]}
+    return {"items": [_queue_response(request, item, summary=True) for item in items]}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -128,12 +143,12 @@ def add_to_queue(body: AddBody, request: Request) -> dict:
         role = role or fetched.role
         job_url = fetched.url or job_url
     item = queue_job(request, posting=posting, company=company, role=role, job_url=job_url)
-    return item.model_dump()
+    return _queue_response(request, item)
 
 
 @router.get("/{item_id}")
 def read_queued(item_id: Annotated[str, Field(max_length=60)], request: Request) -> dict:
-    return _found(request, item_id).model_dump()
+    return _queue_response(request, _found(request, item_id))
 
 
 @router.put("/{item_id}")
@@ -152,7 +167,7 @@ def update_queued(item_id: Annotated[str, Field(max_length=60)], body: UpdateBod
     if "posting" in changes and not item.applied:
         _prep(request).enqueue(item_id)  # what was prepared was for the old posting
         item = _queue(request).get(item_id)
-    return item.model_dump()
+    return _queue_response(request, item)
 
 
 @router.post("/{item_id}/prepare", status_code=status.HTTP_202_ACCEPTED)
@@ -162,7 +177,7 @@ def prepare_queued(item_id: Annotated[str, Field(max_length=60)], request: Reque
     if item.applied:
         raise HTTPException(status.HTTP_409_CONFLICT, "this job was already applied to")
     _prep(request).enqueue(item_id)
-    return _queue(request).get(item_id).summary()
+    return _queue_response(request, _queue(request).get(item_id), summary=True)
 
 
 @router.post("/{item_id}/outcome")
@@ -175,7 +190,7 @@ def set_queued_outcome(item_id: Annotated[str, Field(max_length=60)], body: Outc
         raise HTTPException(status.HTTP_404_NOT_FOUND, "that job is not in your queue") from exc
     except QueueConflict as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
-    return item.summary()
+    return _queue_response(request, item, summary=True)
 
 
 @router.post("/{item_id}/remove")

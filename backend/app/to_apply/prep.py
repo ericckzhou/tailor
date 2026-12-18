@@ -1,14 +1,4 @@
-"""The prep agent: get each queued job ready to apply to, for the user to review.
-
-For a job it tailors the page (no AI), asks for gap fills (the same call as the Tailor
-tab's), drafts a cover letter when the user lets the AI read postings (``prep_letters``),
-and drafts answers to the application's written questions when the job board lists them,
-starred answers first. Nothing is applied or sent: every result waits for the user's review.
-
-One worker thread prepares one job at a time, so AI use stays predictable. A step that
-fails becomes a note and the others still run; a job that can't be prepared at all (no
-resume, no AI) is marked failed with the reason.
-"""
+"""Prepare each queued job for review using deterministic tailoring and optional cover letters."""
 
 from __future__ import annotations
 
@@ -19,15 +9,11 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 
-from app.answers.model import CustomAnswer
 from app.export.naming import letter_filename
 from app.letter.draft import draft_letter
 from app.lexicon import default_lexicon
 from app.models.resume import Resume
-from app.rewrite.gaps import fill_missing_terms
 from app.rewrite.provider import Rewriter, RewriterError
-from app.screening.draft import MAX_QUESTIONS, JobContext, ScreeningQuestion, draft_answers
-from app.tailor.fetch import FetchError
 from app.tailor.plan import TailorOptions, tailor
 from app.to_apply.store import JobQueue, QueueItem, QueueNotFound, summarize
 
@@ -46,9 +32,7 @@ class PrepDeps:
 
     profile: Callable[[], Resume | None]
     rewriter: Callable[[], Rewriter | None]
-    saved_answers: Callable[[], tuple[CustomAnswer, ...]]
     letters: Callable[[], bool]
-    questions: Callable[[str | None], tuple[str, ...]]
 
 
 def _now() -> str:
@@ -60,21 +44,22 @@ def prepare(item: QueueItem, deps: PrepDeps) -> dict:
     resume = deps.profile()
     if resume is None:
         raise PrepError("Import your resume on the Profile tab first.")
-    rewriter = deps.rewriter()
-    if rewriter is None:
-        raise PrepError("AI is off: choose Claude or a local model in the top right.")
+    rewriter = deps.rewriter() if deps.letters() else None
     lexicon = default_lexicon()
     company, role = item.company or "", item.role or ""
     result = tailor(resume, item.posting, lexicon, TailorOptions())
     notes: list[str] = []
-    prep: dict = {"model": rewriter.model, "gaps": [], "letter": None, "letter_checks": [], "answers": [], "notes": notes}
+    prep: dict = {
+        "model": rewriter.model if rewriter is not None else "deterministic",
+        "coverage": result.report.coverage,
+        "gaps": [],
+        "letter": None,
+        "letter_checks": [],
+        "answers": [],
+        "notes": notes,
+    }
 
-    try:
-        prep["gaps"] = [asdict(fill) for fill in fill_missing_terms(result, rewriter, lexicon)]
-    except RewriterError as exc:
-        notes.append(f"Gap fills: {exc}")
-
-    if deps.letters():
+    if rewriter is not None:
         try:
             letter, checks = draft_letter(result, resume, item.posting, company, role, rewriter, lexicon)
             prep["letter"] = letter.model_dump(mode="json")
@@ -82,21 +67,6 @@ def prepare(item: QueueItem, deps: PrepDeps) -> dict:
             prep["letter_filename"] = letter_filename(resume.header.name, item.company)
         except RewriterError as exc:
             notes.append(f"Cover letter: {exc}")
-
-    try:
-        asked = deps.questions(item.job_url)[:MAX_QUESTIONS]
-    except FetchError as exc:
-        notes.append(f"Questions: {exc}")
-        asked = ()
-    if asked:
-        questions = tuple(ScreeningQuestion(id=f"q{i}", question=q) for i, q in enumerate(asked, start=1))
-        try:
-            drafts = draft_answers(
-                questions, resume, JobContext(company, role, item.posting), rewriter, lexicon, saved=deps.saved_answers()
-            )
-            prep["answers"] = [{"question": q.question, **asdict(d)} for q, d in zip(questions, drafts, strict=True)]
-        except RewriterError as exc:
-            notes.append(f"Answers: {exc}")
 
     prep["prepared_at"] = _now()
     return prep

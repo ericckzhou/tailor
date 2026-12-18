@@ -14,7 +14,7 @@ UI = {"X-Tailor-Client": "ui"}
 
 @pytest.fixture
 def app(home):
-    return create_app(Settings(home=home, port=8417), compiler=None, rewriter=None)
+    return create_app(Settings(home=home, agent_enabled=True, port=8417), compiler=None, rewriter=None)
 
 
 @pytest.fixture

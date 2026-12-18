@@ -25,7 +25,7 @@ ASHBY = "https://jobs.ashbyhq.com/example/9f8e7d6c"
 @pytest.fixture
 def client(home, sample_tex: str) -> TestClient:
     ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-11-30"))
-    app = create_app(Settings(home=home, port=PORT), compiler=lambda tex: PDF, rewriter=None)
+    app = create_app(Settings(home=home, agent_enabled=True, port=PORT), compiler=lambda tex: PDF, rewriter=None)
     return TestClient(app, base_url=UI["Origin"])
 
 
@@ -245,6 +245,15 @@ def test_confirm_body_is_strict(client, ext):
     staged = stage(client, LEVER)
     assert confirm(client, ext, staged, decision="approve_for_manual_submission").status_code == 422
     assert confirm(client, ext, staged, state="applied").status_code == 422
+
+
+def test_legacy_confirmation_payload_fails_closed(client, ext):
+    staged = stage(client, LEVER)
+    body = {"generation": 1, "manifest_sha256": staged["manifest_sha256"], "decision": "submitted"}
+    path = f"/api/ext/attempts/{staged['id']}/confirm"
+    assert client.post(path, json=body, headers=ext).status_code == 422
+    assert client.get(f"{ROOT}/{staged['id']}", headers=UI).json()["state"] == staged["state"]
+    assert client.get("/api/applications", headers=UI).json()["applications"] == []
 
 
 def test_confirm_needs_the_extension_token(client, ext):

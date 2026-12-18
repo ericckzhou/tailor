@@ -151,3 +151,84 @@ Hands-on effort was compared through review actions for the same two jobs, witho
 The synthetic authorization suite verified that a paired agent can queue, prepare, stage and inspect workflow state. It rejects submission and confirmation paths, extension pairing and extension-only review routes, raw profile and answer-bank reads, previews and PDFs, and attempts to mix agent authorization with UI headers or browser origins. Tailor exposes no browser credential API to the agent. It does not prove that a Hermes process with OS-level access is unable to read a browser profile, impersonate the local UI, or drive a browser. The existing local Hermes skill still lists profile, answer-bank and PDF calls that the current server denies. Update that skill before rollout. Keep Hermes restricted to the staging capability, without job-browser or generic local filesystem/shell access. Queue details can expose prepared answers, including reused personal values. Review that remaining read surface before enabling Hermes against real data.
 
 **Verification:** 697 focused backend tests passed, including agent authorization and the screening, rewrite, cover-letter and queue paths. Reproduce the synthetic benchmark using `PYTHONPATH=backend` with the project's Python and `python backend/tests/calibrate_local.py` from this worktree while the Strata slot is idle. The calibration script writes no application records and uses the repository fixture. Deployment, live applicant inference, and any change to production AI defaults remain pending review.
+
+
+## Deployment readiness
+
+P3 merged through [PR #5](https://github.com/ericckzhou/tailor/pull/5) at `585d16a8c49c7601b784e61c42b789516b889eb0` after 186 focused tests passed. The readiness candidate is on `codex/tailor-rollout-readiness`, based on that merge. Deployment requires separate approval.
+
+### Initial configuration
+
+- Run one loopback-only Tailor backend and retain explicit user review, approval and submission. Keep `TAILOR_AGENT_ENABLED=0` and `TAILOR_AI_FIELD_MATCH=0`. The server refuses existing agent bearer tokens and new pairing in this configuration.
+- Keep deterministic tailoring and queue preparation enabled. Set `TAILOR_AI_PROVIDER=off` for the first startup and migration checks. Existing saved preferences can override the new `prep_letters=false` default. Verify the background cover-letter preference is off before selecting a provider.
+- After explicit approval for applicant-data inference, use `TAILOR_AI_PROVIDER=local`, `TAILOR_LOCAL_LLM_URL=http://127.0.0.1:8081/v1` and `TAILOR_LOCAL_LLM_MODEL=qwen4-35b-a3b-gsq-rco-iq3_s` for user-requested screening drafts. Keep resume rewording unused by default and verify evidence on any explicitly requested rewording. Keep gap suggestions advisory. Keep background letters and AI field matching off. Reserve Strata's single slot for Tailor while inference is enabled. The process-wide request lock applies inside one Tailor backend process.
+- During a synthetic decoding probe, Strata reported `answering` with eight generated tokens. Disconnecting the test client freed its single slot in 0.274 seconds. The queue was empty afterward. This verifies one decoding-phase disconnect and complements the P3 timeout and prompt-reading checks.
+- Leave the active Hermes skill disconnected for the initial rollout. The [revised skill](hermes-job-application.md) is the source for a future `.hermes/skills/job-application/SKILL.md` update. Agent queue responses expose summary fields and counts without prepared answers, drafts, raw postings, or free-form notes. The Tailor API guard does not isolate a same-user Hermes process with general shell, browser or filesystem tools. Before enabling Hermes, prove it can call only the restricted API through a bounded client and has no access to the UI principal, browser profile, session credentials or private data. The active local skill file was preserved.
+
+### Rehearsal results
+
+The schema-8 baseline contained 40 application rows (34 visible and six removed), 11 queue rows (nine linked), four history events and 71 archive files. The backup manifest records the SQLite SHA-256 and a hash per archive file. The database was copied with an empty WAL and an unchanged source SHA-256. All 34 active resume PDFs matched their stored hashes and all ten expected active cover letters were present.
+
+The disposable schema 8 → 12 startup preserved every original application, queue and event column value. SQLite integrity and foreign-key checks passed, queue-to-application links remained valid, and migration created no submission attempts. The candidate served the built React UI and returned the expected queue and history counts. The schema-8 backend rejected the upgraded copy. Starting `17054aa` on a separately restored copy returned the original counts and schema. All 71 archive paths and hashes matched in both directions.
+
+The matched extension and backend passed the Greenhouse, Lever, Ashby and Workday fixtures. All 12 eligible required fields filled correctly, all six unresolved required fields were visible, user-entered values and both attachment hashes were preserved, and wrong-job operations were refused. Workday's cross-origin redirect stayed open through uncertainty and required manual resolution. An authenticated legacy confirmation missing the current review and document identifiers was rejected without recording a submission. The legacy backend refused the current staged-attempt route. Treat extension and backend as a matched release even when their displayed extension version is unchanged.
+
+Candidate extension SHA-256 values for this build: `manifest.json` `858b655323b028fde81e48d75ca7982511eacfe93b7d46fc3f22568c8a6bc569` and `background.js` `383999c34d2f1f4866d5eef72d0253e6267178e73156859f7e4df17e0e16a2ab`. Retain the whole built extension and frontend with the source revision.
+
+Verification passed with 1,425 backend tests, 401 frontend tests and 271 extension tests. Two private-profile acceptance tests were skipped. Both TypeScript checks and builds passed. Backend coverage included interrupted archive finalization, idempotent recovery and duplicate reservations.
+
+### Rollout and rollback procedure after approval
+
+1. At cutover, pause application work and identify the current backend PID, original `TAILOR_HOME`, active loopback port and installed extension source. Verify there are no in-flight submissions or preparation jobs. Make a fresh, access-restricted backup of the database and its `applications` directory after writes are quiesced. Verify SQLite integrity and the complete hash manifest. Preserve the private profile, answer bank and preferences separately if the upgrade needs them. Keep agent credentials out of the new runtime. Reconcile any baseline changes since this rehearsal before proceeding.
+2. Build and retain a matched UI and unpacked extension with `npm ci` then `npm run build` in `frontend` and `extension` from the reviewed source. Verify the ready-to-release files and toolchain, including the PDF compiler. Upgrade a separate copy of the private data by setting `TAILOR_HOME` explicitly and launching `python -B -m app.main` from the reviewed `backend` directory. Enter the initial settings above in the launch environment. Keep auto-reject disabled during record-parity checks. Leave the schema-8 store intact. Confirm the health endpoint, queue counts and archive access before switching browser builds. Reload the extension only during the approved cutover.
+3. Rehearse from the candidate root using `python -B backend/tests/rehearse_release.py <verified-backup-root>`. Use the project's Python environment, a built UI and local Git object `17054aa`. The input directory contains `verification.json`, `data/tailor.db` and `data/applications`. The script owns and discards its working copies.
+4. If rollback is needed, stop application activity, record any applications or queue changes made since cutover, and preserve the entire schema-12 data directory. Stop only the verified release backend PID. Restore a fresh schema-8 data directory from the verified cutover backup using the commands below, or select the untouched pre-cutover store after verifying it. Restore private profile, answer and preference files from the corresponding pre-cutover snapshot as needed. Keep new submissions in the reconciliation list so they cannot be repeated.
+5. Use a clean `17054aa` checkout and its matching legacy frontend/extension. Start it against the restored schema-8 `TAILOR_HOME`. Verify health, visible application count, queue count and archive access. Revert the browser to the verified legacy build in the same maintenance window. Keep staged or uncertain activity stopped until the schema-12 records and any ATS receipts have been reconciled.
+
+```powershell
+# Run only during approved rollback. Populate these from the cutover record.
+$backupRoot = '<verified-cutover-backup-root>'
+$restoreData = '<new-absolute-private-restore-directory>'
+$repo = 'C:\Users\Eric\Documents\Projects\tailor'
+$legacySource = '<new-absolute-legacy-release-directory>'
+$python = '<absolute-project-python-executable>'
+$releasePid = [int](Read-Host "Verified release backend PID")
+$legacyPort = '<recorded-loopback-port>'
+
+Get-CimInstance Win32_Process -Filter "ProcessId=$releasePid" | Select-Object ProcessId,CommandLine
+# Verify the PID and command line against the cutover record before stopping.
+Stop-Process -Id $releasePid -ErrorAction Stop
+if (Test-Path -LiteralPath $restoreData) { throw 'Restore target already exists' }
+New-Item -ItemType Directory -Path $restoreData -ErrorAction Stop | Out-Null
+robocopy "$backupRoot\data" $restoreData /E /XJ /R:1 /W:1 /NFL /NDL
+if ($LASTEXITCODE -ge 8) { throw 'Restore copy failed' }
+$verify = Get-Content -LiteralPath "$backupRoot\verification.json" -Raw | ConvertFrom-Json
+if ((Get-FileHash -LiteralPath "$restoreData\tailor.db").Hash -ne $verify.database_sha256) { throw 'Database hash mismatch' }
+if (@(Get-ChildItem -LiteralPath "$restoreData\applications" -Recurse -File -Force).Count -ne $verify.files.Count) { throw 'Archive count mismatch' }
+foreach ($entry in $verify.files) {
+    $file = Join-Path "$restoreData\applications" $entry.path
+    if ((Get-FileHash -LiteralPath $file -ErrorAction Stop).Hash -ne $entry.sha) { throw 'Archive hash mismatch' }
+}
+& $python -B -c 'import pathlib, sqlite3, sys; p=pathlib.Path(sys.argv[1]).resolve().as_uri(); c=sqlite3.connect(p+"?mode=ro",uri=True); assert c.execute("PRAGMA user_version").fetchone()==(8,); assert c.execute("PRAGMA integrity_check").fetchall()==[("ok",)]' "$restoreData\tailor.db"
+if ($LASTEXITCODE -ne 0) { throw 'Expected intact schema 8' }
+
+# If the clean legacy source has not already been prepared and built.
+git -C $repo worktree add --detach $legacySource 17054aa
+if ($LASTEXITCODE -ne 0) { throw 'Legacy checkout failed' }
+foreach ($package in @('frontend', 'extension')) {
+    Push-Location (Join-Path $legacySource $package)
+    npm ci
+    if ($LASTEXITCODE -ne 0) { throw 'Dependency restore failed' }
+    npm run build
+    if ($LASTEXITCODE -ne 0) { throw 'Legacy build failed' }
+    Pop-Location
+}
+$env:TAILOR_HOME = $restoreData
+$env:TAILOR_PORT = $legacyPort
+$env:TAILOR_AI_PROVIDER = 'off'
+$env:TAILOR_UI_DIR = Join-Path $legacySource 'frontend\dist'
+Push-Location (Join-Path $legacySource 'backend')
+& $python -B -m app.main
+```
+
+Check `GET /api/health`, `GET /api/applications` and `GET /api/queue` from the local UI after restart. The rollback rehearsal verified the API and database with the committed schema-8 backend. The installed legacy browser session, profile-specific PDF compilation, live ATS submission and post-cutover reconciliation remain outside the rehearsal.
