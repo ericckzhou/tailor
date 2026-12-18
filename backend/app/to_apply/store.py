@@ -2,7 +2,7 @@
 
 A job waits in the queue until its application is saved; it then stays, marked
 applied and linked to that application, so the queue shows what came of it. Removing
-a job deletes its row: nothing else points at it.
+a job deletes its row after any active attempt is settled.
 """
 
 from __future__ import annotations
@@ -183,23 +183,33 @@ class JobQueue:
             )
         return item
 
+    def _require_unreserved(self, conn: sqlite3.Connection, item_id: str) -> QueueItem:
+        row = conn.execute("SELECT * FROM queue WHERE id = ?", (item_id,)).fetchone()
+        if row is None:
+            raise QueueNotFound(item_id)
+        if conn.execute(
+            "SELECT 1 FROM application_attempts WHERE queue_id = ? "
+            "AND state IN ('staged', 'awaiting_confirmation', 'submission_unknown', 'confirmed_pending_archive')",
+            (item_id,),
+        ).fetchone():
+            raise QueueConflict("Resolve the active application attempt before changing this queued job.")
+        return _item(row)
+
     def update(self, item_id: str, changes: dict) -> QueueItem:
         """Change the company, role, link or posting; keys absent from ``changes`` stay as they are."""
         allowed = {k: v for k, v in changes.items() if k in ("company", "role", "job_url", "posting")}
-        current = self.get(item_id)
         if not allowed:
-            return current
+            return self.get(item_id)
         sets = ", ".join(f"{key} = ?" for key in allowed)
         with self._lock, connect(self.db_path) as conn, transaction(conn):
-            cur = conn.execute(f"UPDATE queue SET {sets} WHERE id = ?", (*allowed.values(), item_id))
-            if cur.rowcount == 0:
-                raise QueueNotFound(item_id)
-        return current.model_copy(update=allowed)
+            current = self._require_unreserved(conn, item_id)
+            conn.execute(f"UPDATE queue SET {sets} WHERE id = ?", (*allowed.values(), item_id))
+            return current.model_copy(update=allowed)
 
     def mark_applied(self, item_id: str, application_id: str) -> QueueItem:
-        current = self.get(item_id)
         applied_at = _now()
         with self._lock, connect(self.db_path) as conn, transaction(conn):
+            current = self._require_unreserved(conn, item_id)
             link_application(conn, item_id, application_id, applied_at)
         return current.model_copy(update={"application_id": application_id, "applied_at": applied_at})
 
@@ -271,6 +281,6 @@ class JobQueue:
         return None
 
     def remove(self, item_id: str) -> None:
-        self.get(item_id)
         with self._lock, connect(self.db_path) as conn, transaction(conn):
+            self._require_unreserved(conn, item_id)
             conn.execute("DELETE FROM queue WHERE id = ?", (item_id,))

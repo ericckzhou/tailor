@@ -235,8 +235,13 @@ export const api = {
       `/api/application-attempts/${encodeURIComponent(id)}/confirm`,
       { generation, manifest_sha256, decision: "submitted" },
     ),
-  /** Cancel a staged application, or say an approved one was not sent. */
-  resolveAttempt: ({ id, generation, manifest_sha256 }: AttemptBinding, decision: "cancelled" | "not_submitted") =>
+  approveAttempt: ({ id, generation, manifest_sha256 }: AttemptBinding) =>
+    postJson<ApplicationAttempt>(
+      `/api/application-attempts/${encodeURIComponent(id)}/approve`,
+      { generation, manifest_sha256, decision: "approve_for_manual_submission" },
+    ),
+  /** Cancel a staged application or resolve an approved submission. */
+  resolveAttempt: ({ id, generation, manifest_sha256 }: AttemptBinding, decision: "cancelled" | "not_submitted" | "submission_unknown") =>
     postJson<ApplicationAttempt>(`/api/application-attempts/${encodeURIComponent(id)}/resolve`, { generation, manifest_sha256, decision }),
   /** Finish archiving a confirmed application whose files couldn't be saved the first time. */
   finalizeAttempt: (id: string) =>

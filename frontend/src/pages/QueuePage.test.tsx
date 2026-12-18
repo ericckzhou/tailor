@@ -307,6 +307,25 @@ describe("QueuePage staged applications", () => {
     expect(calls.some((c) => c.path.endsWith("/approve"))).toBe(false);
   });
 
+  it("holds an uncertain application for resolution", async () => {
+    let pending = attempt({ state: "awaiting_confirmation" });
+    const calls = mockApi({
+      "GET /api/queue": { body: { items: [] } },
+      [`GET ${ROOT}`]: () => ({ body: { attempts: [pending] } }),
+      [`POST ${ROOT}/${A}/resolve`]: () => {
+        pending = attempt({ state: "submission_unknown" });
+        return { body: pending };
+      },
+    });
+    render(<QueuePage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Unsure if submitted" }));
+    expect(await screen.findByText("Not sure it was sent")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === `${ROOT}/${A}/resolve`)?.body).toEqual({
+      ...BINDING, decision: "submission_unknown",
+    });
+    expect(screen.queryByRole("button", { name: /^Cancel/ })).not.toBeInTheDocument();
+  });
+
   it("finishes saving one confirmed but not yet archived", async () => {
     const calls = mockApi({
       "GET /api/queue": { body: { items: [] } },

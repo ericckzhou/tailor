@@ -456,7 +456,9 @@ class ApplicationAttempts:
                 raise ArtifactConflict("archive reservation collides with an existing record")
             if attempt["queue_id"]:
                 queue = conn.execute("SELECT application_id FROM queue WHERE id = ?", (attempt["queue_id"],)).fetchone()
-                if attempt["state"] != "applied" and (queue is None or queue["application_id"] is not None):
+                # Older versions could delete the queue row after confirmation. Archive the
+                # evidence and keep the attempt reservation even when there is no row to update.
+                if attempt["state"] != "applied" and queue is not None and queue["application_id"] is not None:
                     raise AttemptConflict("confirmed attempt has a conflicting queue association")
                 if attempt["state"] == "applied" and queue is not None and queue["application_id"] != archive_id:
                     raise ArtifactConflict("queue no longer matches the archive; archive repair required")

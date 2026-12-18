@@ -142,7 +142,12 @@ def update_queued(item_id: Annotated[str, Field(max_length=60)], body: UpdateBod
     changes = body.model_dump(exclude_unset=True)
     if changes.get("posting", "") is None:
         del changes["posting"]  # a job always keeps a posting
-    item = _queue(request).update(item_id, changes)
+    try:
+        item = _queue(request).update(item_id, changes)
+    except QueueNotFound as exc:
+        raise HTTPException(404, "that job is not in your queue") from exc
+    except QueueConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     if "posting" in changes and not item.applied:
         _prep(request).enqueue(item_id)  # what was prepared was for the old posting
         item = _queue(request).get(item_id)
@@ -174,6 +179,10 @@ def set_queued_outcome(item_id: Annotated[str, Field(max_length=60)], body: Outc
 
 @router.post("/{item_id}/remove")
 def remove_queued(item_id: Annotated[str, Field(max_length=60)], request: Request) -> dict:
-    _found(request, item_id)
-    _queue(request).remove(item_id)
+    try:
+        _queue(request).remove(item_id)
+    except QueueNotFound as exc:
+        raise HTTPException(404, "that job is not in your queue") from exc
+    except QueueConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     return {"removed": item_id}
