@@ -290,6 +290,8 @@ def extension_history(request: Request, application_id: str | None = None) -> di
 @ext_router.post("/match-fields")
 def extension_match_fields(body: MatchRequest, request: Request) -> dict:
     """Which saved answer each leftover field asks for; the AI is shown labels, never answers."""
+    if not request.app.state.settings.ai_field_match:
+        raise HTTPException(403, "AI field matching is disabled for this runtime")
     rewriter = _required_rewriter(request)
     store: AnswerStore = request.app.state.answers
     try:

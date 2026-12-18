@@ -31,7 +31,7 @@ class Preferences(BaseModel):
     # status change. None leaves applications alone.
     auto_reject_days: int | None = Field(default=None, ge=1, le=MAX_AUTO_REJECT_DAYS)
     # Let the prep agent draft a cover letter for each queued job: the AI then reads its posting.
-    prep_letters: bool = True
+    prep_letters: bool = False
     # Let pal (the user's assistant) see the application list and suggest status changes it reads
     # in their mail, through tailor-mcp. Off until the user turns it on; a suggestion never changes
     # anything until the user accepts it.

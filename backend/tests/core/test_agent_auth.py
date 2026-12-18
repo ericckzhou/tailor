@@ -30,7 +30,7 @@ SAMPLES = {"attempt_id": "a_" + "0" * 32, "number": "1", "kind": "resume"}
 @pytest.fixture
 def app(home, sample_tex):
     ProfileStore(home).save(import_resume(sample_tex, approved_at="2026-11-30"))
-    return create_app(Settings(home=home, port=PORT), compiler=lambda tex: b"%PDF-1.5 agent", rewriter=None)
+    return create_app(Settings(home=home, agent_enabled=True, port=PORT), compiler=lambda tex: b"%PDF-1.5 agent", rewriter=None)
 
 
 @pytest.fixture
@@ -253,3 +253,34 @@ def test_extension_token_cannot_be_combined_with_ui_header(client):
     refused = client.post("/api/application-attempts", json=JOB,
                           headers={**UI, "Authorization": f"Bearer {token}"})
     assert refused.status_code == 403
+
+
+def test_agent_queue_responses_expose_counts_only(client, agent, app):
+    made = client.post("/api/queue", json={"posting": "Job description"}, headers=agent)
+    assert made.status_code == 201
+    item_id = made.json()["id"]
+    app.state.queue.set_prep(item_id, "ready", {
+        "answers": [{"question": "private question", "text": "private synthetic answer"}],
+        "notes": ["private error"], "error": "private error",
+    })
+    path = f"/api/queue/{item_id}"
+    for result in [
+        client.get(path, headers=agent).json(),
+        client.get("/api/queue", headers=agent).json()["items"][0],
+        client.put(path, json={"role": "Analyst"}, headers=agent).json(),
+    ]:
+        assert "posting" not in result and "prep" not in result
+        assert result["prep_summary"]["answers"] == 1
+        assert "private" not in json.dumps(result)
+    assert client.get(path, headers=UI).json()["prep"]["answers"][0]["text"] == "private synthetic answer"
+
+
+def test_release_defaults_disable_agent_even_with_a_stored_token(home):
+    from app.agent.router import agent_pairing
+
+    token = agent_pairing(home).pair()
+    app = create_app(Settings(home=home, port=PORT), compiler=None, rewriter=None, local=None)
+    client = TestClient(app, base_url=BASE)
+    assert client.get("/api/queue", headers={"Authorization": f"Bearer {token}"}).status_code in {401, 403}
+    assert client.get("/api/agent", headers=UI).json()["enabled"] is False
+    assert client.post("/api/agent/pair", headers=UI, json={}).status_code == 403

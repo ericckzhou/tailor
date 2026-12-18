@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
+from contextlib import nullcontext
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -28,6 +30,7 @@ log = logging.getLogger(__name__)
 PROBE_TIMEOUT_SECONDS = 2.0
 TIMEOUT_SECONDS = 600.0  # local models on a laptop can be slow
 UNRESOLVED_LABEL = "local model"
+_INFERENCE_SLOT = threading.Lock()
 _MAX_ERROR_CHARS = 300
 # Ollama context sizing: a cautious token estimate for the prompt, room for the
 # longest structured answer (a dozen missing terms with tweaks), and bounds.
@@ -119,7 +122,9 @@ class LocalRewriter:
     def _call(self, method: str, path: str, body: Any, timeout: float, *, absolute: bool = False) -> Any:
         url = path if absolute else f"{self.base_url}{path}"
         try:
-            return self._transport(method, url, body, timeout)
+            # All Tailor local callers, including the worker and interactive requests, share one slot.
+            with _INFERENCE_SLOT if method == "POST" else nullcontext():
+                return self._transport(method, url, body, timeout)
         except urllib.error.HTTPError as exc:
             raise RewriterError(f"the local model server refused the request ({_http_error_message(exc)})") from exc
         except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:

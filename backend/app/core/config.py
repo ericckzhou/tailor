@@ -24,6 +24,8 @@ class Settings:
     home: Path = DEFAULT_HOME
     port: int = DEFAULT_PORT
     dev: bool = False
+    agent_enabled: bool = False
+    ai_field_match: bool = False
     ai_provider: str = "auto"  # auto | anthropic | claude-code | local | off
     ai_model: str | None = None  # Claude model; None: each provider's default
     local_llm_url: str = DEFAULT_LOCAL_LLM_URL
@@ -50,6 +52,8 @@ class Settings:
             home=Path(os.environ.get("TAILOR_HOME", DEFAULT_HOME)).expanduser().resolve(),
             port=port,
             dev=os.environ.get("TAILOR_DEV", "").lower() in {"1", "true", "yes"},
+            agent_enabled=os.environ.get("TAILOR_AGENT_ENABLED", "").lower() in {"1", "true", "yes"},
+            ai_field_match=os.environ.get("TAILOR_AI_FIELD_MATCH", "").lower() in {"1", "true", "yes"},
             ai_provider=os.environ.get("TAILOR_AI_PROVIDER", "auto").strip().lower() or "auto",
             ai_model=os.environ.get("TAILOR_AI_MODEL", "").strip() or None,
             local_llm_url=os.environ.get("TAILOR_LOCAL_LLM_URL", "").strip() or DEFAULT_LOCAL_LLM_URL,

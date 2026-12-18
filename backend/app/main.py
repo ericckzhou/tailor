@@ -149,7 +149,8 @@ def create_app(
     # Added last so it runs first, before any routing or body parsing.
     policy = GuardPolicy.for_port(
         settings.port, dev=settings.dev,
-        extension_token=app.state.pairing.verify, agent_token=app.state.agent_pairing.verify,
+        extension_token=app.state.pairing.verify,
+        agent_token=app.state.agent_pairing.verify if settings.agent_enabled else None,
     )
     app.add_middleware(GuardMiddleware, policy=policy)
     return app
@@ -159,7 +160,7 @@ def _ai_choice(settings: Settings, rewriter: object, local: object) -> AiChoice:
     provider = settings.ai_provider
     claude_given = rewriter is not _DEFAULT
     if not claude_given:
-        claude_provider = provider if provider in ("anthropic", "claude-code", "off") else "auto"
+        claude_provider = {"local": "off", "off": "off", "anthropic": "anthropic", "claude-code": "claude-code"}.get(provider, "auto")
         rewriter = find_rewriter(claude_provider, settings.ai_model)  # type: ignore[arg-type]
     if local is _DEFAULT:
         # Tests that inject a Claude backend never reach for a real local server.
@@ -174,7 +175,7 @@ def _ai_choice(settings: Settings, rewriter: object, local: object) -> AiChoice:
 
 def _extractor(settings: Settings, rewriter: object) -> ClaudeCodeRewriter | None:
     """AI import always runs through the Claude Code CLI, whichever backend rewording uses."""
-    if settings.ai_provider == "off" or rewriter is not _DEFAULT:
+    if settings.ai_provider in {"off", "local"} or rewriter is not _DEFAULT:
         return None
     cli = find_claude_cli(os.environ.get("TAILOR_CLAUDE_BIN") or None)
     return ClaudeCodeRewriter(cli, settings.ai_model) if cli is not None else None
@@ -186,9 +187,7 @@ def _prep_deps(app: FastAPI) -> PrepDeps:
     return PrepDeps(
         profile=lambda: state.store.load(),
         rewriter=lambda: state.ai.current(),
-        saved_answers=lambda: state.answers.load().custom,
         letters=lambda: state.preferences.load().prep_letters,
-        questions=lambda url: state.posting_fetcher.questions(url),
     )
 
 
