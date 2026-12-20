@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { checkBundledLicenses } from "./check-bundled-licenses.mjs";
 
 const packageName = basename(process.cwd());
 const verify = process.argv.includes("--check");
@@ -41,6 +42,12 @@ const lockedRuntime = Object.keys(packages).filter((path) => path && !packages[p
 const reviewedRuntime = Object.keys(config.runtime).map((name) => "node_modules/" + name).sort();
 check(JSON.stringify(lockedRuntime) === JSON.stringify(reviewedRuntime), "review the changed runtime dependency licenses");
 
+const reviewed = { ...config.runtime, ...config.build };
+if (packageName === "frontend") {
+  const bundled = JSON.parse(readFileSync("dist/.vite/bundled-licenses.json", "utf8"));
+  checkBundledLicenses(bundled, reviewed, packages);
+}
+
 const files = new Map([["LICENSE", readFileSync("../LICENSE")]]);
 const summary = [
   "# Tailor third-party notices",
@@ -49,7 +56,7 @@ const summary = [
   "They retain the licenses listed below.",
   "",
 ];
-for (const [name, expected] of Object.entries({ ...config.runtime, ...config.build })) {
+for (const [name, expected] of Object.entries(reviewed)) {
   const dir = join("node_modules", name);
   const locked = packages["node_modules/" + name];
   const installed = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
