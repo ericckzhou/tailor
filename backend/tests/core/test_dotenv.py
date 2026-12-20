@@ -8,7 +8,7 @@ def test_parses_simple_lines() -> None:
 # a comment
 TAILOR_PORT=8417
 export TAILOR_DEV = 1
-TAILOR_HOME="C:/Users/me/tailor data"
+TAILOR_HOME="C:/work/tailor data"
 TAILOR_AI_MODEL='claude-sonnet-5-5'
 TAILOR_AI_PROVIDER=local  # keep it on this machine
 EMPTY=
@@ -16,7 +16,7 @@ EMPTY=
     assert parse_env(text) == {
         "TAILOR_PORT": "8417",
         "TAILOR_DEV": "1",
-        "TAILOR_HOME": "C:/Users/me/tailor data",
+        "TAILOR_HOME": "C:/work/tailor data",
         "TAILOR_AI_MODEL": "claude-sonnet-5-5",
         "TAILOR_AI_PROVIDER": "local",
         "EMPTY": "",

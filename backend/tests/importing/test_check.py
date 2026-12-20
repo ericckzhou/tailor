@@ -26,7 +26,7 @@ def test_moderncv_needs_decisions_before_it_is_ready(moderncv) -> None:
     result = check_draft(tex, draft, approved_at=TODAY)
     assert not result.ready
     leftovers = [s.text for s in result.segments if s.status == "leftover"]
-    assert leftovers == ["Software Engineer", "12 Main St", "[mobile]"]
+    assert leftovers == ["Software Engineer", "12 Example St", "[mobile]"]
     assert sorted(f.kind for f in result.flags) == ["formatting", "used_twice"]
     assert {f.path for f in result.flags} == {"header.name", "header.links.0.url"}
 

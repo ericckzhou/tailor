@@ -8,7 +8,7 @@ const HISTORY: History = {
   jobs: [
     {
       title: "Software Developer",
-      company: "Morningstar DBRS",
+      company: "Northwind Research",
       location: "Toronto, ON",
       start: "2024-05",
       end: null,
@@ -24,7 +24,7 @@ const HISTORY: History = {
 };
 
 const DATA: FillData = {
-  answers: { email: "alex@example.com", current_company: "Morningstar DBRS" },
+  answers: { email: "alex@example.com", current_company: "Northwind Research" },
   custom: [],
   files: {},
   history: HISTORY,
@@ -108,7 +108,7 @@ describe("experience step", () => {
 
     expect(value("#email")).toBe("alex@example.com");
     expect(value("#t1")).toBe("Software Developer");
-    expect(value("#c1")).toBe("Morningstar DBRS");
+    expect(value("#c1")).toBe("Northwind Research");
     expect(value("#d1")).toBe("- Built the pricing service\n- Cut build time in half");
     expect((document.querySelector("#cur1") as HTMLInputElement).checked).toBe(true);
     const start1 = document.querySelectorAll("[data-automation-id^='formField-start1'] input");
@@ -132,7 +132,7 @@ describe("experience step", () => {
     expect(skills.map((s) => s.textContent)).toEqual(["JavaScript", "Python"]);
 
     expect(report.added).toEqual([
-      "Software Developer at Morningstar DBRS",
+      "Software Developer at Northwind Research",
       "Intern at Acme",
       "University of Toronto",
       "Skills: JavaScript, Python",
@@ -146,17 +146,17 @@ describe("experience step", () => {
     page();
     document.querySelector<HTMLButtonElement>("[data-automation-id=add-button]")!.click();
     (document.querySelector("#t1") as HTMLInputElement).value = "Developer";
-    (document.querySelector("#c1") as HTMLInputElement).value = "Morningstar";
+    (document.querySelector("#c1") as HTMLInputElement).value = "Northwind";
     const report = await fillForm(document.body, "example.com", { ...DATA, history: { ...HISTORY, schools: [], skills: [] } });
     expect(value("#t1")).toBe("Developer");
-    expect(value("#c1")).toBe("Morningstar");
+    expect(value("#c1")).toBe("Northwind");
     expect(value("#d1")).toBe(HISTORY.jobs[0]!.description);
     expect(value("#l1")).toBe("Toronto, ON");
     // The page's own answer to "I currently work here" stands.
     expect((document.querySelector("#cur1") as HTMLInputElement).checked).toBe(false);
     expect(value("#c2")).toBe("Acme");
     expect(document.querySelector("#t3")).toBeNull();
-    expect(report.added).toEqual(["Software Developer at Morningstar DBRS: filled what was empty", "Intern at Acme"]);
+    expect(report.added).toEqual(["Software Developer at Northwind Research: filled what was empty", "Intern at Acme"]);
   });
 
   it("fills the description of a job copied in from the resume without changing its other boxes", async () => {
@@ -164,7 +164,7 @@ describe("experience step", () => {
     document.querySelector<HTMLButtonElement>("[data-automation-id=add-button]")!.click();
     const set = (sel: string, v: string) => ((document.querySelector(sel) as HTMLInputElement).value = v);
     set("#t1", "Software Engineer Intern");
-    set("#c1", "Morningstar DBRS");
+    set("#c1", "Northwind Research");
     set("#l1", "Toronto, ON, Canada");
     const jobs = [{ ...HISTORY.jobs[0]!, title: "Software Engineer Intern", current: false, end: "2022-04" }];
     await fillForm(document.body, "example.com", { ...DATA, history: { jobs, schools: [], skills: [] } });

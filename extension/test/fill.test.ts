@@ -9,7 +9,7 @@ const DATA: FillData = {
     last_name: "Example",
     email: "alex@example.com",
     phone: "555-0100",
-    linkedin: "https://linkedin.com/in/alex",
+    linkedin: "https://linkedin.example/in/alex",
     needs_sponsorship: "No",
     work_authorization: "Yes",
     gender: "Decline to self-identify",
@@ -84,7 +84,7 @@ describe("fillForm", () => {
     expect(value("#first_name")).toBe("Alex");
     expect(value("#email")).toBe("alex@example.com");
     expect(value("#phone")).toBe("already typed");
-    expect(value("#q1")).toBe("https://linkedin.com/in/alex");
+    expect(value("#q1")).toBe("https://linkedin.example/in/alex");
     expect(value("#q2")).toBe("0");
     expect(value("#q3")).toBe("The mission.");
     expect(value("#q5")).toBe("5");
@@ -101,7 +101,7 @@ describe("fillForm", () => {
   it("doesn't upload again when the page already shows an uploaded file", async () => {
     const setFiles = vi.fn();
     form(`<div class="field"><label>Resume/CV *</label>
-      <div class="chosen"><span>Eric-Resume-Magna.pdf</span><button type="button">Remove</button></div>
+      <div class="chosen"><span>Applicant-Resume-Acme.pdf</span><button type="button">Remove</button></div>
       <input type="file" id="resume" style="display:none"></div>`);
     const report = await fillForm(document.body, "example.com", DATA, { setFiles });
     expect(setFiles).not.toHaveBeenCalled();
@@ -132,7 +132,7 @@ describe("fillForm", () => {
   it("doesn't upload again when the file name sits right beside the Remove button", async () => {
     const setFiles = vi.fn();
     form(`<div class="field"><label>Resume/CV *</label>
-      <div>Eric Resume (1).pdf<button type="button">Remove</button></div>
+      <div>Applicant Resume (1).pdf<button type="button">Remove</button></div>
       <input type="file" id="resume" style="display:none"></div>`);
     await fillForm(document.body, "example.com", DATA, { setFiles });
     expect(setFiles).not.toHaveBeenCalled();
@@ -235,7 +235,7 @@ describe("worked here before", () => {
 
   it("answers with the saved answer for a company not on the resume", async () => {
     form(QUESTION);
-    const report = await fillForm(document.body, "example.com", { ...saved, employers: ["Morningstar DBRS"] });
+    const report = await fillForm(document.body, "example.com", { ...saved, employers: ["Northwind Research"] });
     expect(report.filled.map((f) => f.key)).toEqual(["former_employee"]);
     expect((document.querySelector("input[value=n]") as HTMLInputElement).checked).toBe(true);
   });
@@ -247,20 +247,20 @@ describe("worked here before", () => {
     expect((document.querySelector("input[value=n]") as HTMLInputElement).checked).toBe(false);
   });
 
-  const MAGNA = `<fieldset><legend>If you are a former MAGNA employee, please select Yes and enter all the applicable information below. If you are not a former MAGNA employee, please select No.</legend>
+  const CONTOSO = `<fieldset><legend>If you are a former CONTOSO employee, select Yes and provide the requested details. Otherwise, select No.</legend>
     <label><input type="radio" name="prev" value="y"> Yes</label>
     <label><input type="radio" name="prev" value="n"> No</label></fieldset>`;
 
   it("answers No from the resume when nothing is saved and the company isn't on it", async () => {
-    form(MAGNA);
-    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: ["Morningstar DBRS"] });
+    form(CONTOSO);
+    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: ["Northwind Research"] });
     expect(report.filled.map((f) => f.key)).toEqual(["former_employee"]);
     expect((document.querySelector("input[value=n]") as HTMLInputElement).checked).toBe(true);
   });
 
   it("still leaves it to the user when the named company is on the resume", async () => {
-    form(MAGNA);
-    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: ["Magna International"] });
+    form(CONTOSO);
+    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: ["Contoso International"] });
     expect(report.left.map((f) => f.reason)).toEqual(["yours"]);
   });
 
@@ -268,7 +268,7 @@ describe("worked here before", () => {
     form(`<fieldset><legend>Are you a former employee?</legend>
       <label><input type="radio" name="prev" value="y"> Yes</label>
       <label><input type="radio" name="prev" value="n"> No</label></fieldset>`);
-    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: ["Morningstar DBRS"] });
+    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: ["Northwind Research"] });
     expect(report.left.map((f) => f.reason)).toEqual(["no_answer"]);
   });
 
@@ -276,12 +276,12 @@ describe("worked here before", () => {
     form(`<fieldset><legend>Have you worked at a startup before?</legend>
       <label><input type="radio" name="prev" value="y"> Yes</label>
       <label><input type="radio" name="prev" value="n"> No</label></fieldset>`);
-    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: ["Morningstar DBRS"] });
+    const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: ["Northwind Research"] });
     expect(report.left.map((f) => f.reason)).toEqual(["no_answer"]);
   });
 
   it("doesn't guess without the resume's employers", async () => {
-    form(MAGNA);
+    form(CONTOSO);
     const report = await fillForm(document.body, "example.com", { ...DATA, answers: {}, employers: [] });
     expect(report.left.map((f) => f.reason)).toEqual(["no_answer"]);
   });

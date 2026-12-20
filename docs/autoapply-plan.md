@@ -92,7 +92,7 @@ The first full run found a legacy folder-import regression when a derived eviden
 
 ## P2 browser validation
 
-The P2 worktree started from merged main at `aae0aae7bc793cc149a65199524cf41f71adaabe` after [P1 PR #3](https://github.com/ericckzhou/tailor/pull/3) was verified merged. Playwright loaded the actual bundled Manifest V3 extension in a disposable Chromium profile. An isolated FastAPI process used temporary SQLite, a synthetic profile and answer bank, and two valid fixture PDFs per application. The browser intercepted ATS requests and denied normal external DNS. Playwright used the extension's real action popup to exercise the extension messages and simulated user Submit clicks only on the mock forms.
+The P2 worktree started from merged main at `aae0aae7bc793cc149a65199524cf41f71adaabe` after P1 PR #3 was verified merged. Playwright loaded the actual bundled Manifest V3 extension in a disposable Chromium profile. An isolated FastAPI process used temporary SQLite, a synthetic profile and answer bank, and two valid fixture PDFs per application. The browser intercepted ATS requests and denied normal external DNS. Playwright used the extension's real action popup to exercise the extension messages and simulated user Submit clicks only on the mock forms.
 
 | Fixture, in run order | Correct autofill of eligible required values | Unresolved required questions visible | Confirmation and recovery |
 | --- | ---: | ---: | --- |
@@ -110,8 +110,8 @@ Eligibility counts writable, supported required fields with a fixture-backed val
 
 - Greenhouse exposed name and contact controls, resume and cover letter slots, custom qualifiers, and a referral follow-up. The page was inspected without interaction. [Midi Health form](https://job-boards.greenhouse.io/midihealth/jobs/4412523005)
 - Lever's public training form exposed a resume slot, contact fields, and conditional pronoun entry. A cover-letter slot was absent in this sample. The fixture tests a tenant that supplies one. [Lever sample](https://jobs.lever.co/leverdemo-8/ae8bc3d9-37e2-44aa-b18a-256f74c1b9fe/apply)
-- The Ashby landing page rendered, but the Centivo form returned an error in the read-only session. A second Ashby posting returned Job not found. Public field verification remains open, although the hosted and embedded paths were exercised synthetically. [Centivo form](https://jobs.ashbyhq.com/centivo/15e6c578-b97a-4dbf-bda4-b19862b02be7/application)
-- The Workday apply route presented a sign-in entry point. Authenticated steps were inspected through the employer's instructions and exercised as fixtures. Account creation and sign-in were outside the inspection. [Workday apply route](https://workday.wd5.myworkdayjobs.com/en-US/Workday/job/Applied-AI-Architect_JR-0112127-1/apply) · [Public candidate instructions](https://www.wlu.edu/employment-opportunities/staff-positions/application-instructions-for-new-external-applicants)
+- The Ashby landing page rendered, but one employer form returned an error in the read-only session. A second Ashby posting returned Job not found. Public field verification remains open, although the hosted and embedded paths were exercised synthetically.
+- The Workday apply route presented a sign-in entry point. Authenticated steps were inspected through the employer's instructions and exercised as fixtures. Account creation and sign-in were outside the inspection.
 
 The fixtures establish behavior for the tested markup and navigation. Employer-specific questions, the end user's final review and Submit action, account gates, cross-origin embeds, redirects, and upload widgets that discard file inputs can still require manual intervention. The SHA-256 proof is for mock ATS endpoints. The live observations establish visible form structure only.
 
@@ -121,7 +121,7 @@ From this worktree, build with `npm run build` in `extension/`, then run `node e
 
 ## P3 local AI calibration
 
-P2 merged through [PR #4](https://github.com/ericckzhou/tailor/pull/4) at `8753d7c`. P3 is isolated from that revision. The run used Tailor's current `LocalRewriter` against Strata at `http://127.0.0.1:8081/v1` with `qwen4-35b-a3b-gsq-rco-iq3_s`. Only the repository's synthetic resume, synthetic job postings, screening questions and saved answers went to the model. No production architecture or concurrency settings changed.
+P2 merged through PR #4 at `8753d7c`. P3 is isolated from that revision. The run used Tailor's current `LocalRewriter` against Strata at `http://127.0.0.1:8081/v1` with `qwen4-35b-a3b-gsq-rco-iq3_s`. Only the repository's synthetic resume, synthetic job postings, screening questions and saved answers went to the model. No production architecture or concurrency settings changed.
 
 ### Reliability and cost
 
@@ -155,7 +155,7 @@ The synthetic authorization suite verified that a paired agent can queue, prepar
 
 ## Deployment readiness
 
-P3 merged through [PR #5](https://github.com/ericckzhou/tailor/pull/5) at `585d16a8c49c7601b784e61c42b789516b889eb0` after 186 focused tests passed. The readiness candidate is on `codex/tailor-rollout-readiness`, based on that merge. Deployment requires separate approval.
+P3 merged through PR #5 at `585d16a8c49c7601b784e61c42b789516b889eb0` after 186 focused tests passed. The readiness candidate is, based on that merge. Deployment requires separate approval.
 
 ### Initial configuration
 
@@ -189,7 +189,7 @@ Verification passed with 1,425 backend tests, 401 frontend tests and 271 extensi
 # Run only during approved rollback. Populate these from the cutover record.
 $backupRoot = '<verified-cutover-backup-root>'
 $restoreData = '<new-absolute-private-restore-directory>'
-$repo = 'C:\Users\Eric\Documents\Projects\tailor'
+$repo = '<absolute-tailor-checkout>'
 $legacySource = '<new-absolute-legacy-release-directory>'
 $python = '<absolute-project-python-executable>'
 $releasePid = [int](Read-Host "Verified release backend PID")

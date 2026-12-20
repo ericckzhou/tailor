@@ -239,7 +239,7 @@ export function collectFields(root: Document | HTMLElement, prefix = "f"): FormF
 }
 
 /** Whether ``field`` already holds an answer, the user's or an earlier fill's. */
-// A whole text node that is a file name: "Eric Resume (1).pdf". "Accepted types: .pdf, .docx" has no name
+// A whole text node that is a file name: "Applicant Resume (1).pdf". "Accepted types: .pdf, .docx" has no name
 // before the dot; a hint's example ("e.g. MyResume.pdf", "Example: resume.docx") sits inside a sentence.
 const UPLOADED_NAME = /^(?!(e\.?g|i\.?e|example)\b)[^:]*[\p{L}\p{N}_)\]-]\.(pdf|docx?|rtf|odt|txt|pages)$/iu;
 const UPLOADED_ITEM = "[data-automation-id='file-upload-item'], [data-automation-id='file-upload-item-name']";
