@@ -2,9 +2,11 @@
   "name": "tailor-extension",
   "private": true,
   "version": "0.1.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "build": "node build.mjs",
+    "build": "node build.mjs && node ../scripts/web-licenses.mjs",
+    "check:licenses": "node ../scripts/web-licenses.mjs --check",
     "watch": "node build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/vitest.mjs run"

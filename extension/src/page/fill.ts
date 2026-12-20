@@ -183,7 +183,7 @@ function yearsOver(label: string, data: FillData): string {
   return "No";
 }
 
-/** "Have you worked for Morningstar before?" when Morningstar is on the resume: only the user can answer that. */
+/** "Have you worked for Northwind before?" when Northwind is on the resume: only the user can answer that. */
 function namesFormerEmployer(key: string, field: FormField, data: FillData): boolean {
   if (key !== "former_employee") return false;
   const label = ` ${normalize(field.label)} `;
@@ -201,7 +201,7 @@ const NOT_A_NAME = new Set([
 ]); // prettier-ignore
 
 /**
- * The company a "worked here before?" question names ("former MAGNA employee", "worked for Acme or any of
+ * The company a "worked here before?" question names ("former CONTOSO employee", "worked for Acme or any of
  * its affiliates"), or "" when it only says "us" or "the company".
  */
 function namedCompany(label: string): string {
@@ -219,14 +219,14 @@ function namedCompany(label: string): string {
 }
 
 /**
- * "Are you a former MAGNA employee?" with nothing saved: "No" when it names a company that isn't on the
+ * "Are you a former CONTOSO employee?" with nothing saved: "No" when it names a company that isn't on the
  * resume, since every past employer is there. "" when it names none or Tailor doesn't have the resume.
  */
 function formerFromResume(field: FormField, data: FillData): string {
   if (!data.employers?.length) return "";
   const first = namedCompany(field.label).split(" ")[0];
   if (!first) return "";
-  // A company is written as a name ("MAGNA", "Acme"); "worked at a startup" is not one.
+  // A company is written as a name ("CONTOSO", "Acme"); "worked at a startup" is not one.
   const proper = field.label.split(/[^\p{L}\p{N}]+/u).some((w) => w.toLowerCase() === first && /^\p{Lu}/u.test(w));
   return proper ? "No" : "";
 }

@@ -57,7 +57,7 @@ describe("classify", () => {
     ["Have you worked for Acme before?", "former_employee"],
     ["Are you a former employee?", "former_employee"],
     [
-      "If you are a former MAGNA employee, please select Yes and enter all the applicable information below. If you are not a former MAGNA employee, please select No.",
+      "If you are a former CONTOSO employee, select Yes and provide the requested details. Otherwise, select No.",
       "former_employee",
     ],
     ["Are you an ex-employee of Acme?", "former_employee"],

@@ -54,13 +54,13 @@ def test_header_without_phone_round_trips(sample_tex: str) -> None:
 
 
 def test_mismatched_email_text_fails(sample_tex: str) -> None:
-    tex = sample_tex.replace(r"\underline{alex@example.com}", r"\underline{someone@else.com}")
+    tex = sample_tex.replace(r"\underline{alex@example.com}", r"\underline{another@example.org}")
     with pytest.raises(TexImportError, match="email"):
         import_resume(tex, approved_at=APPROVED_AT)
 
 
 def test_url_with_escaped_percent_round_trips(sample_tex: str) -> None:
-    tex = sample_tex.replace("https://github.com/alex-example/notes", r"https://example.com/a\%20b")
+    tex = sample_tex.replace("https://github.example/alex-example/notes", r"https://example.com/a\%20b")
     resume = _roundtrip(tex)
     assert resume.projects[0].url == "https://example.com/a%20b"
 

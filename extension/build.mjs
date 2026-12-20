@@ -9,7 +9,7 @@ rmSync(outdir, { recursive: true, force: true });
 mkdirSync(outdir, { recursive: true });
 cpSync("static", outdir, { recursive: true });
 
-const common = { bundle: true, target: "chrome116", outdir, logLevel: "info", legalComments: "none" };
+const common = { bundle: true, target: "chrome116", outdir, logLevel: "info", legalComments: "eof" };
 const builds = [
   // Pages and the worker are ES modules.
   { ...common, entryPoints: ["src/background.ts", "src/popup.ts", "src/options.ts"], format: "esm" },
@@ -20,5 +20,12 @@ const builds = [
 if (watch) {
   for (const options of builds) await (await context(options)).watch();
 } else {
-  await Promise.all(builds.map((options) => build(options)));
+  const results = await Promise.all(builds.map((options) => build({ ...options, metafile: true })));
+  for (const { metafile } of results) {
+    for (const input of Object.keys(metafile.inputs)) {
+      if (input.split(/[\\/]/).includes("node_modules")) {
+        throw new Error(`Review licenses before distributing bundled extension input: ${input}`);
+      }
+    }
+  }
 }

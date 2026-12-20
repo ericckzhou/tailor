@@ -46,7 +46,7 @@ def test_prompt_sends_the_job_and_the_page_but_no_contact_details(resume: Resume
     assert payload["projects"][0]["id"] == "proj.notebook" and "Docker" in payload["projects"][0]["tech"]
     assert any(e["id"].startswith("edu.") for e in payload["education"])
     text = json.dumps(payload)
-    for private in ("Alex Example", "alex@example.com", "555", "linkedin.com", "Springfield"):
+    for private in ("Alex Example", "alex@example.com", "555", "linkedin.example", "Springfield"):
         assert private not in text
     system = letter_system_prompt()
     assert LETTER_TOOL["name"] in system and "evidence" in system

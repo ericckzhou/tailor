@@ -21,8 +21,8 @@ def test_header(resume) -> None:
     assert h.phone == "(555)-010-0199"
     assert h.email == "alex@example.com"
     assert [(link.label, link.url) for link in h.links] == [
-        ("LinkedIn", "https://linkedin.com/in/alex-example"),
-        ("GitHub", "https://github.com/alex-example"),
+        ("LinkedIn", "https://linkedin.example/in/alex-example"),
+        ("GitHub", "https://github.example/alex-example"),
     ]
 
 
@@ -94,7 +94,7 @@ def test_every_number_becomes_a_metric_claim(resume) -> None:
 def test_projects(resume) -> None:
     notebook, trail = resume.projects
     assert notebook.name == "Notebook"
-    assert notebook.url == "https://github.com/alex-example/notes"
+    assert notebook.url == "https://github.example/alex-example/notes"
     assert notebook.tech == ("Python", "FastAPI", "SQLite", "Docker")
     assert notebook.dates.end == "present"
     assert trail.name == "Trail Planner"
