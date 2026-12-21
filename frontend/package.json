@@ -2,10 +2,12 @@
   "name": "tailor-ui",
   "private": true,
   "version": "0.1.0",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node ../scripts/web-licenses.mjs",
+    "check:licenses": "node ../scripts/web-licenses.mjs --check",
     "typecheck": "tsc -b",
     "test": "node scripts/vitest.mjs run",
     "test:watch": "node scripts/vitest.mjs",

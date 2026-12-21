@@ -55,7 +55,7 @@ def test_resume_header_fills_name_contact_place_and_links() -> None:
         email="alex@example.com",
         phone="555",
         links=(
-            Link(label="LinkedIn", url="https://linkedin.com/in/alex"),
+            Link(label="LinkedIn", url="https://linkedin.example/in/alex"),
             Link(label="GitHub", url="github.com/alex"),
             Link(label="alex.dev", url="alex.dev"),
             Link(label="Email", url="mailto:alex@example.com"),
@@ -70,7 +70,7 @@ def test_resume_header_fills_name_contact_place_and_links() -> None:
         "city": "Springfield",
         "region": "ON",
         "country": "Canada",
-        "linkedin": "https://linkedin.com/in/alex",
+        "linkedin": "https://linkedin.example/in/alex",
         "github": "https://github.com/alex",
         "website": "https://alex.dev",
     }
@@ -102,7 +102,7 @@ def test_get_lists_fields_saved_answers_and_resume_defaults(client: TestClient) 
     assert body["answers"] == {}
     assert body["custom"] == []
     assert body["from_resume"]["email"] == "alex@example.com"
-    assert body["from_resume"]["linkedin"] == "https://linkedin.com/in/alex-example"
+    assert body["from_resume"]["linkedin"] == "https://linkedin.example/in/alex-example"
 
 
 def test_put_replaces_the_bank(client: TestClient, home) -> None:

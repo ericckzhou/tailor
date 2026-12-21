@@ -20,7 +20,11 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: { "/api": { target: api, changeOrigin: true } },
     },
-    build: { outDir: "dist", sourcemap: false },
+    build: {
+      outDir: "dist",
+      sourcemap: false,
+      license: { fileName: ".vite/bundled-licenses.json" },
+    },
     test: {
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],

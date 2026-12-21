@@ -129,7 +129,7 @@ Deleting an application takes it off the list but keeps its details in the datab
 
 ## Status changes from your mail (optional, with pal)
 
-Tailor can't see your email. [pal](https://github.com/ericckzhou/pal), your own assistant, can: it reads replies to your applications ("next steps", "unfortunately", interview invites) and suggests the new status. Tailor works the same without it.
+Tailor can't see your email. pal, your own assistant, can: it reads replies to your applications ("next steps", "unfortunately", interview invites) and suggests the new status. Tailor works the same without it.
 
 **Turn it on:** on the **Settings** tab, tick **Let pal suggest statuses**. Then, in pal, add Tailor as a connection and give it this `tailor` folder. pal starts `tailor-mcp` from it (`backend/.venv/Scripts/python -m app.palbridge`), so Tailor doesn't need to be running.
 

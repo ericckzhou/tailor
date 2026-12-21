@@ -19,7 +19,7 @@ It runs only on `127.0.0.1`, and your data stays in `private/`, which git ignore
 
 ## Run it
 
-Needs Python 3.12, [uv](https://docs.astral.sh/uv/), Node 22+ and [MiKTeX](https://miktex.org/download) or [TeX Live](https://tug.org/texlive/).
+Needs Python 3.12, [uv](https://docs.astral.sh/uv/), Node 24 LTS (24.15 or newer) and [MiKTeX](https://miktex.org/download) or [TeX Live](https://tug.org/texlive/).
 
 On Windows, double-click `run-tailor.cmd` or run it from the repo root:
 
@@ -72,3 +72,22 @@ extension/     browser extension
 ```
 
 The [full guide](docs/guide.md) covers each screen, what each AI call sends, settings, troubleshooting and dev mode.
+
+## Licensing and distribution
+
+Tailor is licensed under the [GNU Affero General Public License, version 3 only](LICENSE).
+The backend includes an adapted LaTeX template with its own [MIT notices](backend/THIRD_PARTY_NOTICES.md).
+The frontend and extension builds include the project license and their third-party notices.
+Inter and Source Serif 4 remain under the SIL Open Font License.
+
+For a source release, export a reviewed commit with `git archive`. The backend's
+standard packages are built with `uv build` from `backend/`. Build the frontend
+and extension separately with `npm ci` and `npm run build` in each directory.
+Distribute their `dist/` directories with the notices intact and provide the
+Corresponding Source for the exact distributed revision under the AGPL.
+For modified versions that users can access over a network, provide those users
+with the source offer required by section 13.
+
+Python dependencies, browsers, TeX distributions, inference runtimes and model
+weights are obtained separately. Application data, configuration secrets and
+browser profiles belong outside the release artifacts.
