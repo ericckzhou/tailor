@@ -21,12 +21,18 @@ It runs only on `127.0.0.1`, and your data stays in `private/`, which git ignore
 
 Needs Python 3.12, [uv](https://docs.astral.sh/uv/), Node 22+ and [MiKTeX](https://miktex.org/download) or [TeX Live](https://tug.org/texlive/).
 
+On Windows, double-click `run-tailor.cmd` or run it from the repo root:
+
 ```powershell
-Copy-Item .env.example .env
-cd backend;  uv sync --extra dev
-cd ../frontend;  npm install;  npm run build
-cd ../backend;  uv run python -m app.main     # http://127.0.0.1:8417
+.\run-tailor.cmd
 ```
+
+The launcher installs missing dependencies, builds the frontend and extension, and runs the backend,
+which also serves the frontend at `http://127.0.0.1:8417` by default. Use Ctrl+C to stop it.
+Tailor reads its existing `.env` if present; the launcher does not change it.
+
+In Chrome or Edge, [load and pair the unpacked extension](extension/README.md#install) from
+`extension/dist` once. On later runs, click **Reload** on the extension card to pick up the rebuilt files.
 
 ## Test it
 
